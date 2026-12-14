@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5fff0">
+  <title>La granjita feliz</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="La granjita feliz, inicio">
+      <span class="brand-icon" aria-hidden="true">🌻</span>
+      <span>La granjita <strong>feliz</strong></span>
+    </a>
+    <div class="top-stats" aria-label="Estado de la granja">
+      <div class="stat-pill money-pill">
+        <span aria-hidden="true">💰</span>
+        <span id="money">20 €</span>
+      </div>
+      <div class="stat-pill goal-pill">
+        <span aria-hidden="true">🏆</span>
+        <span id="goal">Meta: 1.000 €</span>
+      </div>
+      <div class="stat-pill production-pill">
+        <span aria-hidden="true">📈</span>
+        <span id="production">0 €/s</span>
+      </div>
+      <div class="stat-pill inventory-pill">
+        <span aria-hidden="true">🧺</span>
+        <span id="inventory-total">0 en la mochila</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="game-layout">
+    <section class="welcome-card">
+      <div class="welcome-copy">
+        <p class="eyebrow">¡Un campo lleno de posibilidades!</p>
+        <h1>Tu granjita feliz <span aria-hidden="true">🌱</span></h1>
+        <p>Planta, cosecha y haz crecer tu pequeño paraíso.</p>
+      </div>
+      <div class="sun-art" aria-hidden="true">☀️</div>
+      <div class="progress-wrap">
+        <div class="progress-label"><span>Progreso hacia la meta</span><strong id="goal-progress-label">20 / 1.000 €</strong></div>
+        <div class="goal-track"><div id="goal-progress" class="goal-fill"></div></div>
+      </div>
+    </section>
+
+    <div class="game-columns">
+      <section class="panel farm-panel">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Manos a la tierra</p>
+            <h2>Mis parcelas <span aria-hidden="true">🪴</span></h2>
+          </div>
+          <span class="count-badge" id="plot-count">2 parcelas</span>
+        </div>
+        <div class="world-stage">
+          <canvas id="farm-canvas" role="img" aria-label="Granja tridimensional. Muévete con WASD o las flechas y pulsa E para interactuar."></canvas>
+          <div class="world-label world-label-player">TÚ 🧑‍🌾</div>
+          <div class="world-label world-label-market">VENTA 💰</div>
+          <div class="world-label world-label-worker" id="worker-label" hidden>OPERARIO 🧑‍🌾</div>
+          <div class="world-label world-label-tractor" id="tractor-label" hidden>TRACTOR DORADO 🚜</div>
+          <div class="world-label world-label-customers" id="visitor-label" hidden>CLIENTES 🛍️</div>
+          <div class="world-label world-label-town">PUEBLO → 🏘️</div>
+          <div class="webgl-message" id="webgl-message" hidden>Tu navegador no puede mostrar la escena 3D.</div>
+        </div>
+        <div class="interaction-panel" aria-live="polite">
+          <div class="interaction-copy">
+            <strong id="interaction-title">¡Bienvenido a la granja!</strong>
+            <span id="interaction-description">Acércate a una parcela y pulsa E para plantar o recoger.</span>
+          </div>
+          <button class="interact-button" id="interact-button" disabled>Interactuar <kbd>E</kbd></button>
+          <button class="cow-sale-button" id="sell-cow-button" hidden>Vender vaca para carne</button>
+        </div>
+        <div class="farm-tools">
+          <div class="seed-picker" aria-label="Elegir semilla">
+            <span>Semilla:</span>
+            <button class="seed-choice selected" id="select-vegetables" aria-pressed="true">🥕 Verduras · 5 €</button>
+            <button class="seed-choice rose-choice" id="select-roses" aria-pressed="false">🌹 Rosas · 15 €</button>
+            <button class="seed-choice" id="select-cereals" aria-pressed="false">🌾 Cereales · 8 €</button>
+            <button class="seed-choice" id="select-corn" aria-pressed="false">🌽 Maíz · 10 €</button>
+            <button class="seed-choice" id="select-tomatoes" aria-pressed="false">🍅 Tomates · 12 €</button>
+            <button class="seed-choice" id="select-lettuce" aria-pressed="false">🥬 Lechugas · 8 €</button>
+            <button class="seed-choice" id="select-potatoes" aria-pressed="false">🥔 Papas · 10 €</button>
+          </div>
+          <div class="move-pad" aria-label="Controles para mover al personaje">
+            <button data-direction="up" aria-label="Avanzar">▲</button>
+            <button data-direction="left" aria-label="Mover a la izquierda">◀</button>
+            <button data-direction="down" aria-label="Retroceder">▼</button>
+            <button data-direction="right" aria-label="Mover a la derecha">▶</button>
+          </div>
+        </div>
+        <p class="tiny-note game-instructions">Mover: WASD o flechas · Interactuar: E · Acércate al puesto para vender lo que llevas.</p>
+        <button class="buy-plot-button" id="buy-plot">
+          <span class="button-icon" aria-hidden="true">➕</span>
+          <span><strong>Comprar parcela</strong><small id="plot-price">50 €</small></span>
+          <span class="button-arrow" aria-hidden="true">→</span>
+        </button>
+      </section>
+
+      <aside class="side-column">
+        <section class="panel coop-panel">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">Cacareo y alegría</p>
+              <h2>Gallinero <span aria-hidden="true">🐔</span></h2>
+            </div>
+            <span class="count-badge" id="hen-count">0 gallinas</span>
+          </div>
+          <div class="coop-scene">
+            <div class="coop-hen-flock" id="coop-hens-visual" aria-hidden="true">🐣</div>
+            <div class="coop-message">
+              <strong>¡Huevos fresquitos!</strong>
+              <span id="egg-status">Compra una gallina para empezar.</span>
+            </div>
+            <div class="egg-button" id="egg-display" aria-label="Huevos listos para recoger">
+              <span aria-hidden="true">🥚</span><span id="egg-count">0</span>
+            </div>
+          </div>
+          <button class="action-button chicken-button" id="buy-hen" aria-label="Comprar 10 gallinas por 300 euros">
+            <span aria-hidden="true">🐣</span> Comprar 10 gallinas <strong>300 €</strong>
+          </button>
+          <p class="tiny-note">Se compran en lotes de 10. Cada gallina pone un huevo cada 5 segundos y cada huevo vale 20 €.</p>
+        </section>
+
+        <section class="panel livestock-panel">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">Leche y lana de la granja</p>
+              <h2>Establo y pradera <span aria-hidden="true">🐄</span></h2>
+            </div>
+          </div>
+          <article class="animal-row">
+            <span class="animal-icon" aria-hidden="true">🐄</span>
+            <div class="animal-info">
+              <strong>Vacas · <span id="cow-count">0</span></strong>
+              <span id="cow-status">Acércate al establo para recoger leche.</span>
+            </div>
+            <button class="upgrade-button" id="buy-cow" aria-label="Comprar una vaca por 180 euros">180 €</button>
+          </article>
+          <article class="animal-row">
+            <span class="animal-icon sheep-icon" aria-hidden="true">🐑</span>
+            <div class="animal-info">
+              <strong>Ovejas · <span id="sheep-count">0</span></strong>
+              <span id="sheep-status">Acércate a la pradera para recoger lana.</span>
+            </div>
+            <button class="upgrade-button" id="buy-sheep" aria-label="Comprar una oveja por 130 euros">130 €</button>
+          </article>
+          <p class="tiny-note">Cada vaca da leche cada 8 segundos y cada oveja produce lana cada 10 segundos. En el restaurante puedes cambiar una vaca por carne.</p>
+        </section>
+
+        <section class="panel town-panel">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">Tu granja también da vida al pueblo</p>
+              <h2>Tiendas del pueblo <span aria-hidden="true">🏘️</span></h2>
+            </div>
+          </div>
+          <p class="town-instructions">Sal por el camino a la derecha y acércate a cada tienda. Pulsa E para entregar productos; sus obradores preparan y venden productos a los vecinos.</p>
+          <article class="business-row business-bakery">
+            <span class="business-icon" aria-hidden="true">🥖</span>
+            <div><strong>Panadería</strong><span id="bakery-status">Harina, pan y tartas: 0</span></div>
+          </article>
+          <article class="business-row business-restaurant">
+            <span class="business-icon" aria-hidden="true">🍲</span>
+            <div><strong>Restaurante</strong><span id="restaurant-status">Platos preparados: 0</span></div>
+          </article>
+          <article class="business-row business-clothing">
+            <span class="business-icon" aria-hidden="true">🧵</span>
+            <div><strong>Tienda de ropa</strong><span id="clothing-status">Prendas tejidas: 0</span></div>
+          </article>
+          <p class="tiny-note">Cereales, leche y huevos hacen harina, pan y tartas · los ingredientes del campo y la carne hacen platos · la lana se convierte en ropa.</p>
+        </section>
+
+        <section class="panel upgrades-panel">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">La granja trabaja por ti</p>
+              <h2>Mejoras <span aria-hidden="true">✨</span></h2>
+            </div>
+          </div>
+          <div class="upgrade-list">
+            <article class="upgrade-card">
+              <div class="upgrade-icon worker-icon" aria-hidden="true">🧑‍🌾</div>
+              <div class="upgrade-info">
+                <strong>Operarios</strong>
+                <span id="worker-description">Recoge cultivos y huevos automáticamente.</span>
+              </div>
+              <button class="upgrade-button" id="buy-workers" aria-label="Contratar operarios por 80 euros">80 €</button>
+            </article>
+            <article class="upgrade-card">
+              <div class="upgrade-icon water-icon" aria-hidden="true">💧</div>
+              <div class="upgrade-info">
+                <strong>Regador automático</strong>
+                <span>¡Tus cultivos crecen el doble de rápido!</span>
+              </div>
+              <button class="upgrade-button" id="buy-watering" aria-label="Comprar regador automático por 150 euros">150 €</button>
+            </article>
+            <article class="upgrade-card tractor-card">
+              <div class="upgrade-icon tractor-icon" aria-hidden="true">🚜</div>
+              <div class="upgrade-info">
+                <strong>Tractor Dorado</strong>
+                <span>Duplica el valor de venta y gana la partida.</span>
+              </div>
+              <button class="upgrade-button gold-button" id="buy-tractor" aria-label="Comprar Tractor Dorado por 1000 euros">1.000 €</button>
+            </article>
+          </div>
+          <p class="tiny-note">Todo se consigue con euros ganados jugando. No hay pagos reales.</p>
+        </section>
+      </aside>
+    </div>
+    <footer>
+      Hecho con <span aria-label="amor">💚</span> y un poquito de tierra.
+      <span class="save-status" id="save-status" role="status">Progreso guardado en este dispositivo.</span>
+    </footer>
+  </main>
+
+  <div class="modal-backdrop" id="victory-modal" hidden>
+    <section class="victory-modal" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+      <div class="victory-confetti" aria-hidden="true">🌟 🎉 🌼</div>
+      <div class="victory-medal" aria-hidden="true">🏆</div>
+      <p class="eyebrow">¡Lo has conseguido!</p>
+      <h2 id="victory-title">¡Granjero de oro!</h2>
+      <p id="victory-message">Has alcanzado tu primera gran meta. ¡Tu granjita es un éxito!</p>
+      <div class="modal-actions">
+        <button class="action-button continue-button" id="continue-game">Seguir jugando 🌱</button>
+        <button class="restart-button" id="restart-game">Empezar de nuevo ↻</button>
+      </div>
+    </section>
+  </div>
+  <div class="sr-only" id="announcements" aria-live="polite"></div>
+  <script src="script.js"></script>
+</body>
+</html>
