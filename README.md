@@ -6,6 +6,14 @@ Juego 3D de gestión y simulación de granja hecho con **HTML, CSS, JavaScript y
 
 👉 **Jugar ahora online:** [https://granja-silk.vercel.app/](https://granja-silk.vercel.app/)
 
+## 📸 Capturas del juego
+
+### Vista general de la granja 3D
+![Vista general de La Granjita Feliz](assets/granja-mapa.jpg)
+
+### Registro e inicio de sesión por usuario
+<img src="assets/cuenta-granjero.png" alt="Cuenta de granjero - Iniciar sesión y registrarse" width="380">
+
 ---
 
 ## 🎮 ¿En qué consiste el juego?
