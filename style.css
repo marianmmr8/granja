@@ -440,3 +440,348 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   .seed-picker { max-width: calc(100% - 105px); }
   .seed-choice { padding: 6px; font-size: 9px; }
 }
+
+.bulk-buy-bar {
+  display: inline-flex;
+  gap: 0.25rem;
+  background: rgba(255, 255, 255, 0.7);
+  padding: 0.2rem;
+  border-radius: 999px;
+  border: 1px solid rgba(58, 92, 48, 0.16);
+}
+
+.bulk-btn {
+  border: 0;
+  background: transparent;
+  color: #2f4d27;
+  font-weight: 700;
+  font-size: 0.75rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.bulk-btn.selected {
+  background: #3d7d34;
+  color: #fff;
+}
+
+.event-pill {
+  background: linear-gradient(135deg, #fff3b0, #ffd166);
+  color: #5a3800;
+  border-color: #f4a261;
+  font-weight: 700;
+}
+
+.prestige-card {
+  background: linear-gradient(135deg, #fffdf0, #fff4cc);
+  border-color: #e9c46a;
+}
+
+.seed-group-label {
+  flex-basis: 100%;
+  margin-top: 0.25rem;
+  font-weight: 700;
+  color: #9c2b59;
+}
+
+.flower-choice {
+  border-color: rgba(214, 72, 126, 0.35);
+  background: #fff5f8;
+}
+
+.flower-choice.selected {
+  background: #c83e74;
+  color: #fff;
+  border-color: #a62b5c;
+}
+
+.business-florist {
+  background: linear-gradient(135deg, #fff5f8, #fce8f0);
+  border-color: rgba(214, 72, 126, 0.28);
+}
+
+.zone-signs-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 3;
+}
+
+.zone-sign {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  border: 2px solid #8a5a2b;
+  background: rgba(255, 250, 236, 0.94);
+  color: #3a2612;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.zone-sign:hover {
+  transform: translate(-50%, -108%) scale(1.04);
+  background: #fff;
+}
+
+.zone-sign.has-ready {
+  background: #fff3b0;
+  border-color: #d97706;
+  color: #6c3800;
+}
+
+.zone-sign.shop-ready {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #14532d;
+}
+
+.orders-list {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.order-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 14px;
+  background: #fffdf5;
+  border: 1px solid rgba(154, 108, 42, 0.22);
+}
+
+.order-card.ready {
+  background: #ecfdf5;
+  border-color: #22c55e;
+}
+
+.order-copy {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.85rem;
+}
+
+.order-copy strong {
+  color: #2d4224;
+}
+
+.order-copy span {
+  color: #5b6852;
+  font-size: 0.78rem;
+}
+
+.order-btn {
+  border: 0;
+  border-radius: 10px;
+  padding: 0.45rem 0.75rem;
+  font-weight: 800;
+  font-size: 0.8rem;
+  background: #2f8f3b;
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.order-btn:disabled {
+  background: #cbd5c0;
+  color: #6b7663;
+  cursor: not-allowed;
+}
+
+.account-pill {
+  cursor: pointer;
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1e3a8a;
+  font-weight: 700;
+}
+
+.account-pill:hover {
+  background: #dbeafe;
+}
+
+.auth-modal {
+  width: min(92vw, 390px);
+  background: #fffef9;
+  border-radius: 22px;
+  padding: 1.4rem;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.25);
+  border: 2px solid #d9e7c8;
+  display: grid;
+  gap: 0.85rem;
+}
+
+.auth-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.auth-header h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.auth-close {
+  border: 0;
+  background: transparent;
+  font-size: 1.2rem;
+  cursor: pointer;
+  color: #4f6346;
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+  background: #eef5e6;
+  padding: 0.25rem;
+  border-radius: 12px;
+}
+
+.auth-tab {
+  border: 0;
+  background: transparent;
+  padding: 0.5rem;
+  border-radius: 9px;
+  font-weight: 700;
+  cursor: pointer;
+  color: #3a5232;
+}
+
+.auth-tab.selected {
+  background: #3d7d34;
+  color: #fff;
+}
+
+.auth-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.auth-form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #324829;
+}
+
+.auth-form input {
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid #bfd2ad;
+  font-size: 0.95rem;
+}
+
+.auth-error {
+  margin: 0;
+  color: #b91c1c;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.auth-actions {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.zone-sign {
+  padding: 0.22rem 0.45rem;
+  font-size: 0.92rem;
+  min-width: 2.1rem;
+  justify-content: center;
+}
+
+.zone-sign-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: #e11d48;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.zone-sign.shop-ready .zone-sign-badge {
+  background: #16a34a;
+}
+
+.zone-popover[hidden],
+.modal-backdrop[hidden] {
+  display: none !important;
+}
+
+.zone-popover {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 6;
+  width: min(88%, 320px);
+  background: rgba(255, 253, 245, 0.98);
+  border: 2px solid #8a5a2b;
+  border-radius: 18px;
+  padding: 0.9rem 1rem;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.zone-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 1rem;
+  color: #2f4324;
+}
+
+.zone-popover-body {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: #46573b;
+}
+
+.recipe-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.3rem 0.5rem;
+  border-radius: 8px;
+  background: #f4f7ee;
+}
+
+.recipe-item.ok {
+  background: #dcfce7;
+  color: #14532d;
+  font-weight: 700;
+}
+
+.zone-popover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.zone-popover-actions button {
+  flex: 1;
+}

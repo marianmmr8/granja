@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5fff0">
   <title>La granjita feliz</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
   <header class="topbar">
@@ -16,11 +16,11 @@
     <div class="top-stats" aria-label="Estado de la granja">
       <div class="stat-pill money-pill">
         <span aria-hidden="true">💰</span>
-        <span id="money">20 €</span>
+        <span id="money">500 €</span>
       </div>
       <div class="stat-pill goal-pill">
-        <span aria-hidden="true">🏆</span>
-        <span id="goal">Meta: 1.000 €</span>
+        <span aria-hidden="true">🎁</span>
+        <span id="goal">Premio: 0 / 50.000 €</span>
       </div>
       <div class="stat-pill production-pill">
         <span aria-hidden="true">📈</span>
@@ -30,6 +30,14 @@
         <span aria-hidden="true">🧺</span>
         <span id="inventory-total">0 en la mochila</span>
       </div>
+      <div class="stat-pill event-pill" id="event-pill" hidden>
+        <span aria-hidden="true">⚡</span>
+        <span id="event-status">Evento activo</span>
+      </div>
+      <button type="button" class="stat-pill account-pill" id="account-button" aria-label="Cuenta de usuario">
+        <span aria-hidden="true">👤</span>
+        <span id="account-label">Iniciar sesión</span>
+      </button>
     </div>
   </header>
 
@@ -61,6 +69,15 @@
           <div class="world-label world-label-tractor" id="tractor-label" hidden>TRACTOR DORADO 🚜</div>
           <div class="world-label world-label-customers" id="visitor-label" hidden>CLIENTES 🛍️</div>
           <div class="world-label world-label-town">PUEBLO → 🏘️</div>
+          <div class="zone-signs-layer" id="zone-signs-layer" aria-label="Carteles interactivos de cada zona"></div>
+          <div class="zone-popover" id="zone-popover" hidden role="dialog" aria-label="Detalles de la zona">
+            <div class="zone-popover-head">
+              <strong id="zone-popover-title">Zona</strong>
+              <button type="button" class="auth-close" id="zone-popover-close" aria-label="Cerrar">✕</button>
+            </div>
+            <div class="zone-popover-body" id="zone-popover-body"></div>
+            <div class="zone-popover-actions" id="zone-popover-actions"></div>
+          </div>
           <div class="webgl-message" id="webgl-message" hidden>Tu navegador no puede mostrar la escena 3D.</div>
         </div>
         <div class="interaction-panel" id="interaction-panel" aria-live="polite">
@@ -73,14 +90,23 @@
         </div>
         <div class="farm-tools">
           <div class="seed-picker" id="seed-picker" aria-label="Elegir semilla">
-            <span>Semilla:</span>
+            <span>Alimentos:</span>
             <button class="seed-choice selected" id="select-vegetables" aria-pressed="true">🥕 Verduras · 5 €</button>
-            <button class="seed-choice rose-choice" id="select-roses" aria-pressed="false">🌹 Rosas · 15 €</button>
             <button class="seed-choice" id="select-cereals" aria-pressed="false">🌾 Cereales · 8 €</button>
             <button class="seed-choice" id="select-corn" aria-pressed="false">🌽 Maíz · 10 €</button>
             <button class="seed-choice" id="select-tomatoes" aria-pressed="false">🍅 Tomates · 12 €</button>
             <button class="seed-choice" id="select-lettuce" aria-pressed="false">🥬 Lechugas · 8 €</button>
             <button class="seed-choice" id="select-potatoes" aria-pressed="false">🥔 Papas · 10 €</button>
+            <span class="seed-group-label">Flores (Floristería):</span>
+            <button class="seed-choice rose-choice" id="select-roses" aria-pressed="false">🌹 Rosas · 15 €</button>
+            <button class="seed-choice flower-choice" id="select-carnations" aria-pressed="false">🌺 Claveles · 12 €</button>
+            <button class="seed-choice flower-choice" id="select-tulips" aria-pressed="false">🌷 Tulipanes · 14 €</button>
+            <button class="seed-choice flower-choice" id="select-sunflowers" aria-pressed="false">🌻 Girasoles · 16 €</button>
+            <button class="seed-choice flower-choice" id="select-lavender" aria-pressed="false">🪻 Lavanda · 18 €</button>
+            <button class="seed-choice flower-choice" id="select-daisies" aria-pressed="false">🌼 Margaritas · 10 €</button>
+            <button class="seed-choice flower-choice" id="select-orchids" aria-pressed="false">🌸 Orquídeas · 22 €</button>
+            <button class="seed-choice flower-choice" id="select-lilies" aria-pressed="false">🪷 Lirios · 20 €</button>
+            <button class="seed-choice flower-choice" id="select-poppies" aria-pressed="false">🏵️ Amapolas · 13 €</button>
           </div>
           <div class="move-pad" aria-label="Controles para mover al personaje">
             <button data-direction="up" aria-label="Avanzar">▲</button>
@@ -89,7 +115,7 @@
             <button data-direction="right" aria-label="Mover a la derecha">▶</button>
           </div>
         </div>
-        <p class="tiny-note game-instructions">Mover: WASD o flechas · Interactuar: E · Puedes ampliar la granja hasta 18 parcelas.</p>
+        <p class="tiny-note game-instructions">Estilo Farm Valley: camina cerca de parcelas, animales o tiendas para sembrar, recoger y vender automáticamente (o haz clic en los carteles / pulsa E).</p>
         <button class="buy-plot-button" id="buy-plot">
           <span class="button-icon" aria-hidden="true">➕</span>
           <span><strong>Comprar parcela</strong><small id="plot-price">50 €</small></span>
@@ -104,6 +130,12 @@
               <p class="eyebrow">Cacareo y alegría</p>
               <h2>Gallinero <span aria-hidden="true">🐔</span></h2>
             </div>
+            <div class="bulk-buy-bar" role="group" aria-label="Cantidad de compra">
+              <button type="button" class="bulk-btn selected" data-bulk="1">x1</button>
+              <button type="button" class="bulk-btn" data-bulk="5">x5</button>
+              <button type="button" class="bulk-btn" data-bulk="10">x10</button>
+              <button type="button" class="bulk-btn" data-bulk="max">MAX</button>
+            </div>
             <span class="count-badge" id="hen-count">0 gallinas</span>
           </div>
           <div class="coop-scene">
@@ -116,10 +148,10 @@
               <span aria-hidden="true">🥚</span><span id="egg-count">0</span>
             </div>
           </div>
-          <button class="action-button chicken-button" id="buy-hen" aria-label="Comprar 10 gallinas por 300 euros">
-            <span aria-hidden="true">🐣</span> Comprar 10 gallinas <strong>300 €</strong>
+          <button class="action-button chicken-button" id="buy-hen" aria-label="Comprar gallinas">
+            <span aria-hidden="true">🐣</span> Comprar 1 gallina <strong>30 €</strong>
           </button>
-          <p class="tiny-note">Se compran en lotes de 10. Cada gallina pone un huevo cada 5 segundos y cada huevo vale 20 €.</p>
+          <p class="tiny-note">Elige arriba x1, x5, x10 o MAX (30 € cada gallina). Cada gallina pone un huevo cada 5 segundos y cada huevo vale 20 €.</p>
         </section>
 
         <section class="panel livestock-panel" id="livestock-panel">
@@ -148,6 +180,16 @@
           <p class="tiny-note">Cada vaca da leche cada 8 segundos y cada oveja produce lana cada 10 segundos. En el restaurante puedes cambiar una vaca por carne.</p>
         </section>
 
+        <section class="panel orders-panel" id="orders-panel">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">Pedidos especiales (+50% bono)</p>
+              <h2>Tablón de pedidos <span aria-hidden="true">📋</span></h2>
+            </div>
+          </div>
+          <div class="orders-list" id="orders-list"></div>
+        </section>
+
         <section class="panel town-panel" id="town-panel">
           <div class="section-heading compact-heading">
             <div>
@@ -168,7 +210,11 @@
             <span class="business-icon" aria-hidden="true">🧵</span>
             <div><strong>Tienda de ropa</strong><span id="clothing-status">Prendas tejidas: 0</span></div>
           </article>
-          <p class="tiny-note">Cereales, leche y huevos abastecen la panadería · los ingredientes del campo y la carne, el restaurante · la lana, la tienda de ropa.</p>
+          <article class="business-row business-florist">
+            <span class="business-icon" aria-hidden="true">💐</span>
+            <div><strong>Floristería</strong><span id="florist-status">Ramos preparados: 0</span></div>
+          </article>
+          <p class="tiny-note">Cereales, leche y huevos abastecen la panadería · alimentos y carne, el restaurante · lana, la tienda de ropa · las 9 flores (rosas, claveles, tulipanes, girasoles, lavanda, margaritas, orquídeas, lirios y amapolas), la floristería.</p>
         </section>
 
         <section class="panel upgrades-panel" id="upgrades-panel">
@@ -199,9 +245,17 @@
               <div class="upgrade-icon tractor-icon" aria-hidden="true">🚜</div>
               <div class="upgrade-info">
                 <strong>Tractor Dorado</strong>
-                <span>Duplica el valor de venta y gana la partida.</span>
+                <span>Ara las parcelas automáticamente y duplica el valor de venta.</span>
               </div>
               <button class="upgrade-button gold-button" id="buy-tractor" aria-label="Comprar Tractor Dorado por 1000 euros">1.000 €</button>
+            </article>
+            <article class="upgrade-card prestige-card">
+              <div class="upgrade-icon prestige-icon" aria-hidden="true">🌟</div>
+              <div class="upgrade-info">
+                <strong>Renacimiento <span class="count-badge" id="golden-seeds-badge">0 🌱</span></strong>
+                <span id="prestige-info">Gana 50.000 € para reiniciar y obtener Semillas Doradas (+25% ingresos c/u).</span>
+              </div>
+              <button class="upgrade-button gold-button" id="prestige-button" disabled>Renacer</button>
             </article>
           </div>
           <p class="tiny-note">Contrata hasta 10 operarios. Siembran el cultivo seleccionado en parcelas libres cuando hay dinero para semillas; el precio de cada contrato aumenta. No hay pagos reales.</p>
@@ -216,30 +270,46 @@
       </div>
       <div class="sun-art" aria-hidden="true">☀️</div>
       <div class="progress-wrap">
-        <div class="progress-label"><span>Progreso hacia la meta</span><strong id="goal-progress-label">20 / 1.000 €</strong></div>
+        <div class="progress-label"><span>Próxima recompensa (cada 50.000 € ganados)</span><strong id="goal-progress-label">0 / 50.000 €</strong></div>
         <div class="goal-track"><div id="goal-progress" class="goal-fill"></div></div>
       </div>
     </section>
     <footer>
       Hecho con <span aria-label="amor">💚</span> y un poquito de tierra.
       <span class="save-status" id="save-status" role="status">Progreso guardado en este dispositivo.</span>
+      <button type="button" class="bulk-btn" id="reset-save-btn" style="margin-left:0.5rem;border:1px solid #8a5a2b;">🔄 Reiniciar (500 €)</button>
     </footer>
   </main>
 
-  <div class="modal-backdrop" id="victory-modal" hidden>
-    <section class="victory-modal" role="dialog" aria-modal="true" aria-labelledby="victory-title">
-      <div class="victory-confetti" aria-hidden="true">🌟 🎉 🌼</div>
-      <div class="victory-medal" aria-hidden="true">🏆</div>
-      <p class="eyebrow">¡Lo has conseguido!</p>
-      <h2 id="victory-title">¡Granjero de oro!</h2>
-      <p id="victory-message">Has alcanzado tu primera gran meta. ¡Tu granjita es un éxito!</p>
-      <div class="modal-actions">
-        <button class="action-button continue-button" id="continue-game">Seguir jugando 🌱</button>
-        <button class="restart-button" id="restart-game">Empezar de nuevo ↻</button>
+  <div class="modal-backdrop" id="auth-modal" hidden>
+    <section class="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <div class="auth-header">
+        <h2 id="auth-title">👤 Tu cuenta de granjero</h2>
+        <button type="button" class="auth-close" id="auth-close" aria-label="Cerrar">✕</button>
       </div>
+      <p class="tiny-note" id="auth-subtitle">Regístrate o inicia sesión para guardar tu progreso en tu cuenta en este ordenador.</p>
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab selected" id="tab-login" role="tab" aria-selected="true">Iniciar sesión</button>
+        <button type="button" class="auth-tab" id="tab-register" role="tab" aria-selected="false">Registrarse</button>
+      </div>
+      <form id="auth-form" class="auth-form">
+        <label>
+          <span>Usuario</span>
+          <input type="text" id="auth-username" required minlength="2" maxlength="24" autocomplete="username" placeholder="Ej. maria99">
+        </label>
+        <label>
+          <span>Contraseña</span>
+          <input type="password" id="auth-password" required minlength="4" maxlength="64" autocomplete="current-password" placeholder="Mínimo 4 caracteres">
+        </label>
+        <p class="auth-error" id="auth-error" hidden></p>
+        <div class="auth-actions">
+          <button type="submit" class="action-button" id="auth-submit">Entrar en mi granja</button>
+          <button type="button" class="bulk-btn" id="auth-logout" hidden>Cerrar sesión</button>
+        </div>
+      </form>
     </section>
   </div>
   <div class="sr-only" id="announcements" aria-live="polite"></div>
-  <script src="script.js"></script>
+  <script src="script.js?v=12"></script>
 </body>
 </html>
