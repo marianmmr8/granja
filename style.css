@@ -921,3 +921,64 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   background: #dcfce7;
   transform: scale(1.08);
 }
+
+.stat-pill[hidden] {
+  display: none !important;
+}
+
+.topbar {
+  flex-wrap: wrap;
+  gap: 0.55rem 0.9rem;
+  padding: 0.65rem 1rem;
+}
+
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-shrink: 0;
+}
+
+.top-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.stat-pill {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.sound-pill {
+  cursor: pointer;
+  background: #f5f3ff;
+  border-color: #c4b5fd;
+  padding: 0.35rem 0.55rem;
+}
+
+.camera-controls {
+  position: absolute;
+  left: 0.7rem;
+  bottom: 0.7rem;
+  z-index: 4;
+  display: flex;
+  gap: 0.35rem;
+}
+
+.camera-controls button {
+  border: 2px solid rgba(58, 92, 48, 0.35);
+  background: rgba(255, 253, 245, 0.92);
+  border-radius: 10px;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.95rem;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16);
+}
+
+.camera-controls button.active {
+  background: #dcfce7;
+  border-color: #16a34a;
+}

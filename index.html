@@ -5,14 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5fff0">
   <title>La granjita feliz</title>
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#" aria-label="La granjita feliz, inicio">
-      <span class="brand-icon" aria-hidden="true">🌻</span>
-      <span>La granjita <strong>feliz</strong></span>
-    </a>
+    <div class="brand-row">
+      <a class="brand" href="#" aria-label="La granjita feliz, inicio">
+        <span class="brand-icon" aria-hidden="true">🌻</span>
+        <span>La granjita <strong>feliz</strong></span>
+      </a>
+      <button type="button" class="stat-pill account-pill" id="account-button" aria-label="Cuenta de usuario">
+        <span aria-hidden="true">👤</span>
+        <span id="account-label">Iniciar sesión</span>
+      </button>
+      <button type="button" class="stat-pill sound-pill" id="sound-toggle" aria-label="Activar o silenciar sonido">🔊</button>
+    </div>
     <div class="top-stats" aria-label="Estado de la granja">
       <div class="stat-pill money-pill">
         <span aria-hidden="true">💰</span>
@@ -46,10 +53,6 @@
         <span aria-hidden="true">⚡</span>
         <span id="event-status">Evento activo</span>
       </div>
-      <button type="button" class="stat-pill account-pill" id="account-button" aria-label="Cuenta de usuario">
-        <span aria-hidden="true">👤</span>
-        <span id="account-label">Iniciar sesión</span>
-      </button>
     </div>
   </header>
 
@@ -82,6 +85,11 @@
           <div class="world-label world-label-customers" id="visitor-label" hidden>CLIENTES 🛍️</div>
           <div class="world-label world-label-town">PUEBLO → 🏘️</div>
           <div class="zone-signs-layer" id="zone-signs-layer" aria-label="Carteles interactivos de cada zona"></div>
+          <div class="camera-controls" aria-label="Controles de cámara">
+            <button type="button" id="zoom-in" title="Acercar cámara">➕</button>
+            <button type="button" id="zoom-out" title="Alejar cámara">➖</button>
+            <button type="button" id="cam-aerial" title="Vista aérea">🗺️</button>
+          </div>
           <div class="zone-popover" id="zone-popover" hidden role="dialog" aria-label="Detalles de la zona">
             <div class="zone-popover-head">
               <strong id="zone-popover-title">Zona</strong>
@@ -227,6 +235,16 @@
             <div><strong>Floristería</strong><span id="florist-status">Ramos preparados: 0</span></div>
           </article>
           <p class="tiny-note">Cereales, leche y huevos abastecen la panadería · alimentos y carne, el restaurante · lana, la tienda de ropa · las 9 flores (rosas, claveles, tulipanes, girasoles, lavanda, margaritas, orquídeas, lirios y amapolas), la floristería.</p>
+        </section>
+
+        <section class="panel missions-panel" id="missions-panel">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">Retos y logros</p>
+              <h2>Misiones <span aria-hidden="true">🎯</span></h2>
+            </div>
+          </div>
+          <div class="orders-list" id="missions-list"></div>
         </section>
 
         <section class="panel township-panel" id="township-panel">
@@ -389,7 +407,10 @@
     <footer>
       Hecho con <span aria-label="amor">💚</span> y un poquito de tierra.
       <span class="save-status" id="save-status" role="status">Progreso guardado en este dispositivo.</span>
-      <button type="button" class="bulk-btn" id="reset-save-btn" style="margin-left:0.5rem;border:1px solid #8a5a2b;">🔄 Reiniciar (500 €)</button>
+      <button type="button" class="bulk-btn" id="export-save-btn" style="margin-left:0.5rem;border:1px solid #3d7d34;">💾 Exportar</button>
+      <button type="button" class="bulk-btn" id="import-save-btn" style="margin-left:0.35rem;border:1px solid #3d7d34;">📂 Importar</button>
+      <input type="file" id="import-save-file" accept=".json" hidden>
+      <button type="button" class="bulk-btn" id="reset-save-btn" style="margin-left:0.35rem;border:1px solid #8a5a2b;">🔄 Reiniciar (500 €)</button>
     </footer>
   </main>
 
@@ -461,6 +482,6 @@
   </div>
 
   <div class="sr-only" id="announcements" aria-live="polite"></div>
-  <script src="script.js?v=14"></script>
+  <script src="script.js?v=16"></script>
 </body>
 </html>

@@ -37,7 +37,7 @@
       const savedUser = window.localStorage.getItem(SESSION_KEY);
       const users = loadUsers();
       if (savedUser && users[savedUser]) currentUser = savedUser;
-    } catch (e) {}
+    } catch (e) { }
   }
   const CROPS = {
     verduras: { name: "Verduras", icon: "🥕", cost: 5, growMs: 4000, value: 15, color: [0.98, 0.53, 0.12], category: "food" },
@@ -216,6 +216,48 @@
     hotel: { name: "Hotel Rural", cost: 7000, x: 33, z: 3.5, icon: "🏨" },
     helipad: { name: "Helipuerto", cost: 10000, x: 33, z: 10.5, icon: "🚁" }
   };
+  let cameraZoom = 1.0;
+  let aerialView = false;
+  let soundEnabled = true;
+  let audioCtx = null;
+
+  function playSfx(type) {
+    if (!soundEnabled || typeof window === "undefined") return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const now = audioCtx.currentTime;
+      const playTone = (freq, dur, delay = 0, wave = "sine", vol = 0.06) => {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(freq, now + delay);
+        gain.gain.setValueAtTime(vol, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur);
+      };
+      if (type === "coin") { playTone(880, 0.1, 0); playTone(1320, 0.16, 0.08); }
+      else if (type === "harvest") { playTone(520, 0.08, 0, "triangle", 0.05); playTone(680, 0.09, 0.05, "triangle", 0.04); }
+      else if (type === "train") { playTone(320, 0.25, 0, "sawtooth", 0.04); playTone(260, 0.3, 0.26, "sawtooth", 0.04); }
+      else if (type === "levelup") { playTone(523, 0.12, 0); playTone(659, 0.12, 0.1); playTone(784, 0.14, 0.2); playTone(1046, 0.24, 0.32); }
+      else if (type === "dig") { playTone(190, 0.07, 0, "square", 0.04); }
+    } catch (e) { }
+  }
+
+  function createMissionsState() {
+    return {
+      harvest: { count: 0, target: 10 },
+      comandas: { count: 0, target: 2 },
+      mine: { count: 0, target: 10 },
+      transport: { count: 0, target: 2 }
+    };
+  }
+
   function createTownshipState() {
     return {
       xp: 0,
@@ -240,6 +282,7 @@
     goldenSeeds: 0,
     buildings: { library: false, burger: false, hotel: false, helipad: false },
     township: createTownshipState(),
+    missions: createMissionsState(),
     plots: PLOT_SPOTS.slice(0, 2).map(spot => ({ ...spot, crop: null })),
     player: { x: -1, z: -1.2 },
     inventory: Object.fromEntries(Object.keys(RESOURCE_VALUES).map(key => [key, 0])),
@@ -531,6 +574,15 @@
         const defTs = createTownshipState();
         state.township = { ...defTs, ...saved.township };
       }
+      if (saved.missions && typeof saved.missions === "object") {
+        const defM = createMissionsState();
+        state.missions = {
+          harvest: { ...defM.harvest, ...(saved.missions.harvest || {}) },
+          comandas: { ...defM.comandas, ...(saved.missions.comandas || {}) },
+          mine: { ...defM.mine, ...(saved.missions.mine || {}) },
+          transport: { ...defM.transport, ...(saved.missions.transport || {}) }
+        };
+      }
       const savedVehicle = saved.tractorVehicle;
       state.tractorVehicle = state.tractor
         ? (savedVehicle && Number.isFinite(savedVehicle.x) && Number.isFinite(savedVehicle.z)
@@ -591,6 +643,7 @@
         tractorVehicle: state.tractorVehicle,
         buildings: state.buildings,
         township: state.township,
+        missions: state.missions,
         totalEarned: state.totalEarned,
         nextMilestone: state.nextMilestone,
         goldenSeeds: state.goldenSeeds,
@@ -745,6 +798,7 @@
       ts.cash += 5;
       ts.picks += 3;
       state.money += ts.level * 250;
+      playSfx("levelup");
       announce(`⭐ ¡Subiste a Nivel ${ts.level}! +5 Billetes gratis, +3 picos y +${euro(ts.level * 250)}.`);
     }
   }
@@ -758,6 +812,7 @@
     const finalAmount = Math.floor(amount * prestigeMult * eventMult * libraryMult * houseMult);
     state.money += finalAmount;
     state.totalEarned += finalAmount;
+    playSfx("coin");
     addXp(Math.max(1, Math.floor(finalAmount / 25)));
     checkMilestoneRewards();
   }
@@ -1906,9 +1961,9 @@
     Object.entries(state.inventory).forEach(([key, amount]) => {
       const color = CROPS[key] ? CROPS[key].color
         : key === "eggs" ? [0.98, 0.95, 0.85]
-        : key === "leche" ? [0.92, 0.96, 1]
-        : key === "lana" ? [0.96, 0.92, 0.95]
-        : [0.84, 0.32, 0.32];
+          : key === "leche" ? [0.92, 0.96, 1]
+            : key === "lana" ? [0.96, 0.92, 0.95]
+              : [0.84, 0.32, 0.32];
       for (let i = 0; i < Math.min(amount, 3) && stackItems.length < 10; i += 1) {
         stackItems.push(color);
       }
@@ -2367,6 +2422,61 @@
     }
   }
 
+  function drawHouses() {
+    const visibleHouses = Math.min(16, Math.max(1, state.township.houses));
+    const roofColors = [[0.78, 0.28, 0.24], [0.26, 0.48, 0.72], [0.85, 0.56, 0.2], [0.34, 0.62, 0.42]];
+    for (let i = 0; i < visibleHouses; i += 1) {
+      const col = Math.floor(i / 4);
+      const row = i % 4;
+      const hx = 40 + col * 4.8;
+      const hz = -10.5 + row * 7.0;
+      drawBox(hx, 0.85, hz, 3.0, 1.7, 2.8, [0.95, 0.91, 0.82]);
+      drawCone(hx, 2.0, hz, 3.6, 0.9, 3.3, roofColors[i % roofColors.length]);
+      drawBox(hx - 1.52, 0.55, hz, 0.1, 1.1, 0.55, [0.42, 0.26, 0.15]);
+    }
+  }
+
+  function drawTrainStation(now) {
+    const trackZ = -17.5;
+    drawBox(5, -0.05, trackZ, 78, 0.08, 2.2, [0.45, 0.42, 0.38]);
+    drawBox(5, 0.02, trackZ - 0.55, 78, 0.07, 0.12, [0.68, 0.7, 0.74]);
+    drawBox(5, 0.02, trackZ + 0.55, 78, 0.07, 0.12, [0.68, 0.7, 0.74]);
+    drawBox(20, 0.9, trackZ - 2.4, 5.2, 1.8, 2.6, [0.88, 0.78, 0.62]);
+    drawCone(20, 2.15, trackZ - 2.4, 5.8, 0.85, 3.1, [0.66, 0.22, 0.18]);
+    const ts = state.township;
+    let trainX = 20;
+    if (ts.trainReturnsAt > now) {
+      const progress = 1 - (ts.trainReturnsAt - now) / 15000;
+      trainX = 20 + Math.sin(progress * Math.PI) * 28;
+    }
+    drawBox(trainX - 2.4, 0.75, trackZ, 2.4, 1.3, 1.4, [0.18, 0.42, 0.72]);
+    drawBox(trainX - 3.0, 1.55, trackZ, 0.45, 0.65, 0.45, [0.22, 0.24, 0.28]);
+    drawBox(trainX + 0.4, 0.65, trackZ, 2.2, 1.0, 1.3, [0.82, 0.46, 0.2]);
+    drawBox(trainX + 3.0, 0.65, trackZ, 2.2, 1.0, 1.3, [0.28, 0.62, 0.36]);
+  }
+
+  function drawMineEntrance() {
+    const mx = -22;
+    const mz = -18.5;
+    drawSphere(mx, 1.1, mz - 1.2, 5.8, 3.4, 4.2, [0.46, 0.42, 0.38]);
+    drawBox(mx, 0.9, mz + 0.8, 2.3, 1.8, 0.8, [0.14, 0.12, 0.12]);
+    drawBox(mx - 1.25, 0.95, mz + 1.1, 0.26, 2.0, 0.26, [0.48, 0.3, 0.16]);
+    drawBox(mx + 1.25, 0.95, mz + 1.1, 0.26, 2.0, 0.26, [0.48, 0.3, 0.16]);
+    drawBox(mx, 1.95, mz + 1.1, 2.9, 0.28, 0.3, [0.48, 0.3, 0.16]);
+    drawBox(mx + 1.8, 0.42, mz + 2.2, 1.1, 0.65, 0.85, [0.36, 0.38, 0.42]);
+    drawSphere(mx + 1.8, 0.8, mz + 2.2, 0.45, 0.35, 0.45, [0.96, 0.78, 0.22]);
+  }
+
+  function drawWeather(now) {
+    if (!activeEvent || activeEvent.kind !== "rain") return;
+    for (let i = 0; i < 28; i += 1) {
+      const rx = ((i * 7.3) % 56) - 24;
+      const rz = ((i * 5.1) % 34) - 16;
+      const ry = 14 - (((now / 120 + i * 2.1) % 14));
+      drawBox(rx, ry, rz, 0.08, 0.65, 0.08, [0.72, 0.88, 0.99]);
+    }
+  }
+
   function renderWorld(now, moving) {
     if (!gl || !meshes) return;
     const rect = elements.canvas.getBoundingClientRect();
@@ -2378,14 +2488,25 @@
       elements.canvas.height = height;
       gl.viewport(0, 0, width, height);
     }
+    if (activeEvent && activeEvent.kind === "golden_hour") {
+      gl.clearColor(0.95, 0.72, 0.44, 1);
+    } else if (activeEvent && activeEvent.kind === "rain") {
+      gl.clearColor(0.48, 0.6, 0.72, 1);
+    } else {
+      gl.clearColor(0.66, 0.85, 0.94, 1);
+    }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(program);
     const player = state.player;
+    const eyeY = (aerialView ? 48 : 28) * cameraZoom;
+    const eyeZOffset = (aerialView ? 24 : 32) * cameraZoom;
+    const focusX = aerialView ? 6 : player.x * 0.55 + 2;
+    const focusZ = aerialView ? 0 : player.z * 0.55;
     const viewProjection = multiplyMatrices(
-      perspectiveMatrix(Math.PI / 2.8, width / height, 0.1, 220),
+      perspectiveMatrix(Math.PI / 2.8, width / height, 0.1, 260),
       lookAtMatrix(
-        [player.x * 0.55 + 8, 28, player.z * 0.55 + 32],
-        [player.x * 0.55 + 2, 0, player.z * 0.55]
+        [focusX + (aerialView ? 0 : 6), eyeY, focusZ + eyeZOffset],
+        [focusX, 0, focusZ]
       )
     );
     gl.uniformMatrix4fv(locations.viewProjection, false, viewProjection);
@@ -2414,6 +2535,10 @@
     drawAnimalPen(SHEEP_PEN, state.sheep, "sheep");
     Object.keys(CITY_SHOPS).forEach(kind => drawTownShop(kind, now));
     drawConstructedBuildings(now);
+    drawHouses();
+    drawTrainStation(now);
+    drawMineEntrance();
+    drawWeather(now);
     const pulse = 0.08 + Math.sin(now / 280) * 0.03;
     const drawPad = (px, pz, active) => {
       drawBox(px, -0.04, pz, 1.7, 0.06, 1.7, active ? [0.28 + pulse, 0.86, 0.36] : [0.85, 0.82, 0.58]);
@@ -2516,6 +2641,7 @@
     const next = pool[Math.floor(Math.random() * pool.length)];
     activeShopComandas[kind] = next;
     const shopLabel = CITY_SHOPS[kind] ? CITY_SHOPS[kind].name : (TOWN_BUILDINGS[kind] ? TOWN_BUILDINGS[kind].name : kind);
+    bumpMission("comandas", 1);
     announce(`¡Comanda "${recipe.name}" completada en ${shopLabel}! Ganaste ${euro(reward)}.`);
     updateHud();
     updateInteractionUI();
@@ -2695,6 +2821,8 @@
         }
       });
       if (harvested > 0) {
+        playSfx("harvest");
+        bumpMission("harvest", harvested);
         announce(`Cosechaste ${harvested} ${id === "flower" ? "flores" : "cultivos"} del ${id === "flower" ? "jardín" : "huerto"}.`);
       }
     } else if (id === "market") {
@@ -2880,7 +3008,7 @@
       if (!window.confirm("¿Reiniciar la granja desde cero con 500 €?")) return;
       try {
         window.localStorage.removeItem(getActiveSaveKey());
-      } catch (e) {}
+      } catch (e) { }
       window.location.reload();
     });
   }
@@ -2954,7 +3082,7 @@
     authLogout.addEventListener("click", () => {
       saveGame();
       currentUser = null;
-      try { window.localStorage.removeItem(SESSION_KEY); } catch (e) {}
+      try { window.localStorage.removeItem(SESSION_KEY); } catch (e) { }
       resetStateToFresh();
       loadGame();
       updateAccountUI();
@@ -3125,6 +3253,57 @@
       elements.planeStatus.textContent = `${formatCargo(planeCargo)} → ${euro(planeReward)} + 5 💵`;
       elements.planeButton.disabled = !hasShipment(planeCargo);
     }
+    renderMissions();
+  }
+
+  const MISSION_DEFS = {
+    harvest: { title: "🌾 Cosechador", desc: "Cosecha cultivos o flores", coins: 600, cash: 3, picks: 0 },
+    comandas: { title: "📋 Maestro de Comandas", desc: "Completa encargos en tiendas", coins: 1200, cash: 4, picks: 0 },
+    mine: { title: "⛏️ Minero Experto", desc: "Excava rocas en la mina", coins: 800, cash: 2, picks: 5 },
+    transport: { title: "🚂 Magnate del Transporte", desc: "Envía trenes o aviones", coins: 1500, cash: 5, picks: 0 }
+  };
+
+  function bumpMission(key, amount = 1) {
+    if (!state.missions || !state.missions[key]) return;
+    state.missions[key].count += amount;
+  }
+
+  function renderMissions() {
+    const list = document.getElementById("missions-list");
+    if (!list || !state.missions) return;
+    list.replaceChildren();
+    Object.entries(MISSION_DEFS).forEach(([key, def]) => {
+      const m = state.missions[key];
+      const ready = m.count >= m.target;
+      const card = document.createElement("article");
+      card.className = `order-card${ready ? " ready" : ""}`;
+      const copy = document.createElement("div");
+      copy.className = "order-copy";
+      const title = document.createElement("strong");
+      title.textContent = `${def.title} (${Math.min(m.count, m.target)}/${m.target})`;
+      const sub = document.createElement("span");
+      sub.textContent = `${def.desc} · Premio: ${euro(def.coins)} + ${def.cash} 💵${def.picks ? ` + ${def.picks} ⛏️` : ""}`;
+      copy.append(title, sub);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "order-btn";
+      btn.disabled = !ready;
+      btn.textContent = ready ? "Reclamar" : "En curso";
+      btn.addEventListener("click", () => {
+        if (m.count < m.target) return;
+        m.count -= m.target;
+        m.target = Math.ceil(m.target * 1.8);
+        earnMoney(def.coins);
+        state.township.cash += def.cash;
+        state.township.picks += def.picks;
+        addXp(45);
+        announce(`🎯 ¡Misión "${def.title}" completada! +${euro(def.coins)} y +${def.cash} Billetes.`);
+        updateHud();
+        saveGame();
+      });
+      card.append(copy, btn);
+      list.appendChild(card);
+    });
   }
 
   if (elements.trainButton) {
@@ -3156,6 +3335,8 @@
       if (!hasShipment(trainCargo)) return;
       trainCargo.forEach(i => { state.inventory[i.key] -= i.qty; });
       ts.trainReturnsAt = now + 15000;
+      playSfx("train");
+      bumpMission("transport", 1);
       announce("🚂 ¡Tren enviado! Volverá en 15 segundos con materiales de construcción.");
       updateHud();
       saveGame();
@@ -3174,6 +3355,7 @@
       state.township.glass += 1;
       state.township.tools += 1;
       addXp(80);
+      bumpMission("transport", 1);
       planeCargo = makeShipment(3, 3, 6);
       announce(`✈️ ¡Avión enviado! Ganaste ${euro(reward)}, +5 Billetes gratis y materiales.`);
       updateHud();
@@ -3246,6 +3428,8 @@
         if (tile.dug || ts.picks <= 0) return;
         ts.picks -= 1;
         tile.dug = true;
+        playSfx("dig");
+        bumpMission("mine", 1);
         if (tile.reward === "copper") { ts.copper += 1; mineLog.textContent = "¡Encontraste 1 mineral de Cobre 🟠!"; }
         else if (tile.reward === "silver") { ts.silver += 1; mineLog.textContent = "¡Encontraste 1 mineral de Plata ⚪!"; }
         else if (tile.reward === "gold") { ts.gold += 1; mineLog.textContent = "¡Encontraste 1 pepita de Oro 🟡!"; }
@@ -3421,6 +3605,70 @@
   }
   if (match3Close && match3Modal) match3Close.addEventListener("click", () => { match3Modal.hidden = true; });
   if (m3RestartBtn) m3RestartBtn.addEventListener("click", initMatch3);
+
+  // --- SOUND, CAMERA CONTROLS & EXPORT/IMPORT BACKUP ---
+  const soundToggleBtn = document.getElementById("sound-toggle");
+  if (soundToggleBtn) {
+    soundToggleBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      soundToggleBtn.textContent = soundEnabled ? "🔊" : "🔇";
+    });
+  }
+  const zoomInBtn = document.getElementById("zoom-in");
+  const zoomOutBtn = document.getElementById("zoom-out");
+  const camAerialBtn = document.getElementById("cam-aerial");
+  if (zoomInBtn) zoomInBtn.addEventListener("click", () => { cameraZoom = Math.max(0.65, cameraZoom - 0.15); });
+  if (zoomOutBtn) zoomOutBtn.addEventListener("click", () => { cameraZoom = Math.min(1.85, cameraZoom + 0.15); });
+  if (camAerialBtn) {
+    camAerialBtn.addEventListener("click", () => {
+      aerialView = !aerialView;
+      camAerialBtn.classList.toggle("active", aerialView);
+    });
+  }
+  if (elements.canvas) {
+    elements.canvas.addEventListener("wheel", event => {
+      event.preventDefault();
+      cameraZoom = Math.max(0.65, Math.min(1.85, cameraZoom + (event.deltaY > 0 ? 0.1 : -0.1)));
+    }, { passive: false });
+  }
+
+  const exportSaveBtn = document.getElementById("export-save-btn");
+  const importSaveBtn = document.getElementById("import-save-btn");
+  const importSaveFile = document.getElementById("import-save-file");
+  if (exportSaveBtn) {
+    exportSaveBtn.addEventListener("click", () => {
+      saveGame();
+      try {
+        const raw = window.localStorage.getItem(getActiveSaveKey()) || "{}";
+        const blob = new Blob([raw], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `granjita-feliz-${currentUser || "invitado"}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        announce("Copia de seguridad descargada.");
+      } catch (e) { }
+    });
+  }
+  if (importSaveBtn && importSaveFile) {
+    importSaveBtn.addEventListener("click", () => importSaveFile.click());
+    importSaveFile.addEventListener("change", () => {
+      const file = importSaveFile.files && importSaveFile.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          JSON.parse(String(reader.result));
+          window.localStorage.setItem(getActiveSaveKey(), String(reader.result));
+          window.location.reload();
+        } catch (e) {
+          announce("El archivo seleccionado no es una partida válida.");
+        }
+      };
+      reader.readAsText(file);
+    });
+  }
 
   restoreSession();
   loadGame();
