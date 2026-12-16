@@ -220,6 +220,8 @@
   let aerialView = false;
   let camPanX = 0;
   let camPanZ = 0;
+  let floatingDockActive = false;
+  let pointerDownOnStage = false;
   let soundEnabled = true;
   let audioCtx = null;
 
@@ -1918,30 +1920,53 @@
     }
   }
 
+  function drawPineTree(x, z, s = 1) {
+    drawBox(x, 0.45 * s, z, 0.26 * s, 0.9 * s, 0.26 * s, [0.42, 0.26, 0.14]);
+    drawCone(x, 1.2 * s, z, 1.55 * s, 1.15 * s, 1.55 * s, [0.13, 0.45, 0.22], 7);
+    drawCone(x, 1.85 * s, z, 1.2 * s, 1.05 * s, 1.2 * s, [0.16, 0.53, 0.25], 7);
+    drawCone(x, 2.4 * s, z, 0.82 * s, 0.9 * s, 0.82 * s, [0.2, 0.6, 0.28], 7);
+  }
+
+  function drawCherryTree(x, z, s = 1) {
+    drawBox(x, 0.55 * s, z, 0.28 * s, 1.1 * s, 0.28 * s, [0.38, 0.23, 0.16]);
+    drawSphere(x, 1.5 * s, z, 1.35 * s, 1.25 * s, 1.35 * s, [0.95, 0.48, 0.68]);
+    drawSphere(x - 0.38 * s, 1.35 * s, z + 0.2 * s, 0.8 * s, 0.75 * s, 0.8 * s, [0.98, 0.62, 0.78]);
+    drawSphere(x + 0.36 * s, 1.42 * s, z - 0.18 * s, 0.78 * s, 0.75 * s, 0.78 * s, [0.92, 0.38, 0.6]);
+  }
+
+  function drawPickupTruck(x, z, bodyColor, cargoColor, dir = 1) {
+    drawBox(x, 0.38, z, 2.3, 0.48, 1.15, bodyColor);
+    drawBox(x + dir * 0.48, 0.8, z, 1.0, 0.52, 1.08, bodyColor);
+    drawBox(x + dir * 0.52, 0.82, z, 1.04, 0.34, 1.12, [0.62, 0.84, 0.96]);
+    drawBox(x - dir * 0.55, 0.68, z, 1.05, 0.32, 0.96, cargoColor);
+    [-0.72, 0.72].forEach(dx => [-0.58, 0.58].forEach(dz => {
+      drawSphere(x + dx, 0.2, z + dz, 0.36, 0.36, 0.2, [0.16, 0.17, 0.19]);
+    }));
+  }
+
   function drawPlot(plot, index, now) {
     const isFlowerZone = plot.zone === "flower";
-    drawBox(plot.x, -0.02, plot.z, 2.75, 0.2, 2.4, isFlowerZone ? [0.66, 0.42, 0.34] : [0.48, 0.32, 0.19]);
-    drawBox(plot.x, 0.09, plot.z, 2.55, 0.05, 2.2, isFlowerZone ? [0.54, 0.36, 0.26] : [0.58, 0.39, 0.22]);
     const nearby = nearbyTarget && nearbyTarget.kind === "plot" && nearbyTarget.index === index;
-    if (nearby) drawBox(plot.x, 0.13, plot.z, 2.35, 0.025, 2.0, [0.75, 0.61, 0.31]);
+    const dockOpen = floatingDockActive && !plot.crop;
+    drawBox(plot.x, -0.02, plot.z, 2.8, 0.2, 2.45, isFlowerZone ? [0.58, 0.36, 0.26] : [0.43, 0.28, 0.16]);
+    if (nearby || dockOpen) {
+      drawBox(plot.x, 0.06, plot.z, 2.96, 0.05, 2.62, [0.36, 0.94, 0.32]);
+    }
+    drawBox(plot.x, 0.09, plot.z, 2.56, 0.05, 2.22, isFlowerZone ? [0.48, 0.3, 0.2] : [0.5, 0.33, 0.18]);
     if (!plot.crop) {
-      const sproutColor = [0.35, 0.67, 0.28];
-      const sprouts = [
-        [-0.84, -0.52], [-0.28, -0.52], [0.28, -0.52], [0.84, -0.52],
-        [-0.84, 0.52], [-0.28, 0.52], [0.28, 0.52], [0.84, 0.52]
-      ];
-      sprouts.forEach(([dx, dz]) => {
-        drawBox(plot.x + dx, 0.3, plot.z + dz, 0.09, 0.36, 0.09, sproutColor);
-        drawSphere(plot.x + dx - 0.1, 0.36, plot.z + dz, 0.26, 0.13, 0.17, sproutColor);
-        drawSphere(plot.x + dx + 0.1, 0.42, plot.z + dz, 0.24, 0.13, 0.16, [0.43, 0.73, 0.3]);
+      [-0.75, -0.25, 0.25, 0.75].forEach(dz => {
+        drawBox(plot.x, 0.13, plot.z + dz, 2.32, 0.06, 0.24, [0.37, 0.23, 0.12]);
       });
-      drawBox(plot.x + 1.08, 0.48, plot.z - 0.91, 0.08, 0.68, 0.08, [0.57, 0.37, 0.2]);
-      drawBox(plot.x + 1.08, 0.8, plot.z - 0.91, 0.52, 0.28, 0.09, [0.96, 0.81, 0.4]);
       return;
     }
 
     const crop = CROPS[plot.crop.type];
     const progress = Math.min(1, (now - plot.crop.plantedAt) / plot.crop.growMs);
+    if (progress >= 1 && (plot.crop.type === "cereales" || plot.crop.type === "maiz")) {
+      drawBox(plot.x, 0.36, plot.z, 2.38, 0.52, 2.04, [0.96, 0.78, 0.16]);
+    } else if (progress >= 1) {
+      drawBox(plot.x, 0.22, plot.z, 2.36, 0.24, 2.02, [0.28, 0.64, 0.24]);
+    }
     const plantPositions = [
       [-0.85, -0.55], [0, -0.55], [0.85, -0.55],
       [-0.85, 0.55], [0, 0.55], [0.85, 0.55]
@@ -2450,11 +2475,60 @@
       const waveOffset = ((now / 350 + rz) % 6) - 3;
       drawBox(-11 + Math.sin(rz) * 0.5, -0.04, rz + waveOffset * 0.4, 0.7, 0.04, 1.8, [0.55, 0.85, 0.98]);
     }
-    // Wooden bridges over the river
-    [0, -12, 12].forEach(bz => {
+    // Animated waterfall from northwest mountain into the river
+    drawBox(-11, 5.5, -31.5, 2.8, 11.2, 1.2, [0.38, 0.78, 0.98]);
+    for (let wf = 0; wf < 5; wf += 1) {
+      const wy = 10.5 - (((now / 95 + wf * 2.2) % 10.5));
+      drawBox(-11 + (wf % 2 - 0.5) * 0.9, wy, -30.8, 0.85, 1.4, 0.4, [0.85, 0.96, 1]);
+    }
+    drawSphere(-11, 0.18, -30.2, 4.4, 0.55, 3.2, [0.88, 0.97, 1]);
+
+    // Red Suspension Bridge (Township iconic red bridge!) at z = 0 over river x = -11
+    drawBox(-11, 0.08, 0, 5.2, 0.18, 3.2, [0.68, 0.52, 0.34]);
+    [-12.8, -9.2].forEach(bx => {
+      drawBox(bx, 1.55, -1.45, 0.28, 3.1, 0.28, [0.82, 0.18, 0.16]);
+      drawBox(bx, 1.55, 1.45, 0.28, 3.1, 0.28, [0.82, 0.18, 0.16]);
+      drawBox(bx, 2.75, 0, 0.22, 0.22, 3.0, [0.82, 0.18, 0.16]);
+    });
+    drawBox(-11, 1.95, -1.45, 4.6, 0.12, 0.12, [0.86, 0.22, 0.18]);
+    drawBox(-11, 1.95, 1.45, 4.6, 0.12, 0.12, [0.86, 0.22, 0.18]);
+    // Secondary wooden bridges
+    [-12, 12].forEach(bz => {
       drawBox(-11, 0.04, bz, 4.4, 0.14, 2.8, [0.64, 0.44, 0.24]);
       drawBox(-11, 0.38, bz - 1.35, 4.4, 0.12, 0.14, [0.52, 0.34, 0.18]);
       drawBox(-11, 0.38, bz + 1.35, 4.4, 0.12, 0.14, [0.52, 0.34, 0.18]);
+    });
+
+    // Animated Red & Blue Pickup Trucks driving along the main avenue
+    const truckT = ((now / 140) % 56) - 28;
+    const redX = -4 + Math.abs(truckT) * 0.82;
+    const redDir = truckT >= 0 ? 1 : -1;
+    drawPickupTruck(redX, -0.75, [0.88, 0.22, 0.18], [0.96, 0.78, 0.18], redDir);
+    const blueT = (((now / 165) + 28) % 56) - 28;
+    const blueX = -2 + Math.abs(blueT) * 0.78;
+    drawPickupTruck(blueX, 0.75, [0.18, 0.48, 0.88], [0.96, 0.52, 0.14], blueT >= 0 ? -1 : 1);
+
+    // Southern Sea Harbor with wooden pier & 3 colorful sailboats (Green, Orange, Purple!)
+    const seaZ = 29;
+    drawBox(12, -0.14, seaZ + 6, 96, 0.12, 16, [0.12, 0.49 + shimmer * 0.6, 0.84]);
+    drawBox(18, 0.06, seaZ - 1.2, 16, 0.22, 3.2, [0.64, 0.45, 0.26]);
+    drawBox(18, 0.06, seaZ + 1.8, 6.5, 0.22, 3.6, [0.64, 0.45, 0.26]);
+    const sailColors = [[0.22, 0.76, 0.34], [0.95, 0.54, 0.16], [0.62, 0.32, 0.84]];
+    sailColors.forEach((sc, idx) => {
+      const sx = 12.5 + idx * 5.2;
+      const bob = Math.sin(now / 480 + idx * 1.4) * 0.1;
+      const sz = seaZ + 4.3 + Math.cos(now / 620 + idx) * 0.25;
+      drawBox(sx, 0.22 + bob, sz, 1.5, 0.38, 2.9, [0.95, 0.94, 0.9]);
+      drawBox(sx, 0.38 + bob, sz, 1.3, 0.14, 2.6, [0.68, 0.42, 0.22]);
+      drawCone(sx, 1.65 + bob, sz, 0.18, 2.3, 1.65, sc, 4);
+    });
+
+    // Pine forest & pink cherry trees & town streetlights
+    [[-16, -16, 1.15], [-34, -14, 1.25], [-36, 4, 1.2], [16, -15, 1.1], [36, -15, 1.2], [38, 15, 1.15]].forEach(([px, pz, ps]) => drawPineTree(px, pz, ps));
+    [[15.5, -6, 1.0], [15.5, 6, 1.05], [22.5, 14, 1.0]].forEach(([cx, cz, cs]) => drawCherryTree(cx, cz, cs));
+    [-10, -3, 4, 11].forEach(lz => {
+      drawBox(22.6, 0.95, lz, 0.12, 1.9, 0.12, [0.22, 0.25, 0.28]);
+      drawSphere(22.6, 1.98, lz, 0.34, 0.34, 0.34, [0.99, 0.92, 0.56]);
     });
     // Tiny animated wooden boat on the river
     const boatZ = 5.5 + Math.sin(now / 1800) * 3.2;
@@ -2965,41 +3039,213 @@
     saveGame();
   }
 
+  const SICKLE_SVG = `<svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M23 6C14.5 5.2 7.5 10.5 7.5 17.5C10.8 13.4 16.5 11.4 21.2 13.8L19.5 17.2L24.2 19.6L26 15.8C27.2 11.4 26 7.4 23 6Z" fill="#cbd5e1" stroke="#475569" stroke-width="2" stroke-linejoin="round"/><rect x="19" y="18.2" width="4.4" height="9.2" rx="2" transform="rotate(-28 19 18.2)" fill="#b45309" stroke="#78350f" stroke-width="1.6"/></svg>`;
+
+  function spawnHarvestFx(sxPct, syPct, text) {
+    const layer = document.getElementById("fx-layer");
+    if (!layer) return;
+    const el = document.createElement("div");
+    el.className = "harvest-fx";
+    el.style.left = `${sxPct}%`;
+    el.style.top = `${syPct}%`;
+    el.textContent = text;
+    layer.appendChild(el);
+    window.setTimeout(() => el.remove(), 900);
+  }
+
+  function renderFloatingSeedDock() {
+    const dock = document.getElementById("floating-seed-dock");
+    if (!dock) return;
+    dock.hidden = !floatingDockActive;
+    if (!floatingDockActive) return;
+    dock.replaceChildren();
+    Object.entries(CROPS).forEach(([key, crop]) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `seed-dock-item${selectedSeed === key ? " active" : ""}`;
+      btn.disabled = state.money < crop.cost;
+      btn.innerHTML = `<span>${crop.icon}</span><span>${crop.cost}€</span>`;
+      btn.title = `${crop.name} (${crop.cost} €)`;
+      btn.addEventListener("click", () => {
+        selectSeed(key);
+        renderFloatingSeedDock();
+      });
+      dock.appendChild(btn);
+    });
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "seed-dock-item";
+    closeBtn.innerHTML = "<span>✕</span><span>Cerrar</span>";
+    closeBtn.addEventListener("click", () => {
+      floatingDockActive = false;
+      dock.hidden = true;
+    });
+    dock.appendChild(closeBtn);
+  }
+
+  function harvestSinglePlot(plotIndex, sx, sy) {
+    const plot = state.plots[plotIndex];
+    const now = Date.now();
+    if (!plot || !plot.crop || now - plot.crop.plantedAt < plot.crop.growMs) return;
+    const type = plot.crop.type;
+    state.inventory[type] = (state.inventory[type] || 0) + 1;
+    plot.crop = null;
+    playSfx("harvest");
+    bumpMission("harvest", 1);
+    spawnHarvestFx(sx, sy, `✂️ +1 ${CROPS[type].icon}`);
+    updateHud();
+    updateInteractionUI();
+    saveGame();
+  }
+
+  function plantSinglePlot(plotIndex, sx, sy) {
+    const plot = state.plots[plotIndex];
+    if (!plot || plot.crop) return;
+    floatingDockActive = true;
+    renderFloatingSeedDock();
+    const crop = CROPS[selectedSeed];
+    if (!crop || state.money < crop.cost) return;
+    state.money -= crop.cost;
+    const rainMult = activeEvent && activeEvent.kind === "rain" ? 2 : 1;
+    const ingotMult = 1 + state.township.ingots * 0.15;
+    plot.crop = {
+      type: selectedSeed,
+      plantedAt: Date.now(),
+      growMs: crop.growMs / ((state.watering ? 2 : 1) * rainMult * ingotMult)
+    };
+    spawnHarvestFx(sx, sy, `${crop.icon} -${crop.cost}€`);
+    updateHud();
+    updateInteractionUI();
+    saveGame();
+  }
+
+  function shopNeedBubbleHtml(kind) {
+    const recipe = activeShopComandas[kind];
+    if (!recipe) return "";
+    const chips = Object.entries(recipe.items).map(([key, qty]) => {
+      const have = haveForRecipeKey(key);
+      const ok = have >= qty;
+      const icon = key === "cow" ? "🐄" : RESOURCE_ICONS[key];
+      return `<span class="ts-need-chip ${ok ? "ok" : "missing"}">${icon}${have}/${qty}</span>`;
+    }).join("");
+    return chips;
+  }
+
   function updateZoneSigns(vp, now) {
     if (!elements.zoneSignsLayer) return;
-    const readyFood = state.plots.filter(p => p.zone === "food" && p.crop && now - p.crop.plantedAt >= p.crop.growMs).length;
-    const readyFlower = state.plots.filter(p => p.zone === "flower" && p.crop && now - p.crop.plantedAt >= p.crop.growMs).length;
     const invTotal = inventoryCount();
-    const shopCount = kind => BUSINESS_SUPPLIES[kind].reduce((sum, key) => sum + (state.inventory[key] || 0), 0);
     const coop = getCoopLayout();
+    const activeIds = new Set();
+
     const defs = [
-      { id: "coop", x: coop.x, y: 2.3, z: coop.z, icon: "🐔", count: state.eggs, ready: state.eggs > 0, shop: false },
-      { id: "cows", x: COW_PEN.x, y: 2.3, z: COW_PEN.z, icon: "🐄", count: state.milk, ready: state.milk > 0, shop: false },
-      { id: "sheep", x: SHEEP_PEN.x, y: 2.1, z: SHEEP_PEN.z, icon: "🐑", count: state.wool, ready: state.wool > 0, shop: false },
-      { id: "food", x: 3.75, y: 1.8, z: -9.25, icon: "🥕", count: readyFood, ready: readyFood > 0, shop: false },
-      { id: "flower", x: 3.75, y: 1.8, z: 9.25, icon: "💐", count: readyFlower, ready: readyFlower > 0, shop: false },
-      { id: "market", x: 18, y: 2.8, z: 0, icon: "💰", count: invTotal, ready: invTotal > 0, shop: true },
-      { id: "bakery", x: CITY_SHOPS.bakery.x, y: 2.7, z: CITY_SHOPS.bakery.z, icon: "🥖", count: canFulfillComanda("bakery") ? "!" : shopCount("bakery"), ready: canFulfillComanda("bakery") || shopCount("bakery") > 0, shop: true },
-      { id: "restaurant", x: CITY_SHOPS.restaurant.x, y: 2.7, z: CITY_SHOPS.restaurant.z, icon: "🍲", count: canFulfillComanda("restaurant") ? "!" : shopCount("restaurant"), ready: canFulfillComanda("restaurant") || shopCount("restaurant") > 0, shop: true },
-      { id: "clothing", x: CITY_SHOPS.clothing.x, y: 2.7, z: CITY_SHOPS.clothing.z, icon: "🧵", count: canFulfillComanda("clothing") ? "!" : shopCount("clothing"), ready: canFulfillComanda("clothing") || shopCount("clothing") > 0, shop: true },
-      { id: "florist", x: CITY_SHOPS.florist.x, y: 2.7, z: CITY_SHOPS.florist.z, icon: "💐", count: canFulfillComanda("florist") ? "!" : shopCount("florist"), ready: canFulfillComanda("florist") || shopCount("florist") > 0, shop: true }
+      { id: "coop", x: coop.x, y: 2.35, z: coop.z, cls: "ts-bubble round-pin", html: `🥚${state.eggs > 0 ? `<span class="ts-count-pill">${state.eggs}</span>` : ""}`, show: state.hens > 0, ready: state.eggs > 0, sx: 50, sy: 50, onClick: (sx, sy) => { if (state.eggs > 0) { const n = state.eggs; handleZoneSignAction("coop"); spawnHarvestFx(sx, sy, `+${n} 🥚`); } else { openPopoverZoneId = "coop"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
+      { id: "cows", x: COW_PEN.x, y: 2.35, z: COW_PEN.z, cls: "ts-bubble round-pin", html: `🥛${state.milk > 0 ? `<span class="ts-count-pill">${state.milk}</span>` : ""}`, show: state.cows > 0, ready: state.milk > 0, onClick: (sx, sy) => { if (state.milk > 0) { const n = state.milk; handleZoneSignAction("cows"); spawnHarvestFx(sx, sy, `+${n} 🥛`); } else { openPopoverZoneId = "cows"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
+      { id: "sheep", x: SHEEP_PEN.x, y: 2.15, z: SHEEP_PEN.z, cls: "ts-bubble round-pin", html: `🧶${state.wool > 0 ? `<span class="ts-count-pill">${state.wool}</span>` : ""}`, show: state.sheep > 0, ready: state.wool > 0, onClick: (sx, sy) => { if (state.wool > 0) { const n = state.wool; handleZoneSignAction("sheep"); spawnHarvestFx(sx, sy, `+${n} 🧶`); } else { openPopoverZoneId = "sheep"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
+      { id: "market", x: 18, y: 2.85, z: 0, cls: `ts-bubble round-pin${invTotal > 0 ? " ready-craft" : ""}`, html: `💰${invTotal > 0 ? `<span class="ts-count-pill">${invTotal}</span>` : ""}`, show: true, ready: invTotal > 0, onClick: (sx, sy) => { if (invTotal > 0) { handleZoneSignAction("market"); spawnHarvestFx(sx, sy, "💰 ¡Vendido!"); } else { openPopoverZoneId = "market"; elements.zonePopover.hidden = false; renderZonePopover(); } } }
     ];
-    ["burger", "hotel", "helipad"].forEach(key => {
-      if (!state.buildings[key]) return;
-      const b = TOWN_BUILDINGS[key];
-      const ready = canFulfillComanda(key);
-      defs.push({ id: key, x: b.x, y: 3.1, z: b.z, icon: b.icon, count: ready ? "!" : "", ready, shop: true });
+
+    ["bakery", "restaurant", "clothing", "florist"].forEach(kind => {
+      const s = CITY_SHOPS[kind];
+      const ready = canFulfillComanda(kind);
+      defs.push({
+        id: kind,
+        x: s.x,
+        y: 2.95,
+        z: s.z,
+        cls: `ts-bubble shop-need-pin${ready ? " ready-craft" : ""}`,
+        html: shopNeedBubbleHtml(kind),
+        show: true,
+        ready,
+        onClick: (sx, sy) => {
+          if (canFulfillComanda(kind)) {
+            const r = comandaReward(activeShopComandas[kind], kind);
+            fulfillShopComanda(kind);
+            spawnHarvestFx(sx, sy, `💰 +${euro(r)}`);
+          } else {
+            openPopoverZoneId = kind;
+            elements.zonePopover.hidden = false;
+            renderZonePopover();
+          }
+        }
+      });
     });
+
+    ["burger", "hotel", "helipad"].forEach(kind => {
+      if (!state.buildings[kind]) return;
+      const b = TOWN_BUILDINGS[kind];
+      const ready = canFulfillComanda(kind);
+      defs.push({
+        id: kind,
+        x: b.x,
+        y: 3.35,
+        z: b.z,
+        cls: `ts-bubble shop-need-pin${ready ? " ready-craft" : ""}`,
+        html: shopNeedBubbleHtml(kind),
+        show: true,
+        ready,
+        onClick: (sx, sy) => {
+          if (canFulfillComanda(kind)) {
+            const r = comandaReward(activeShopComandas[kind], kind);
+            fulfillShopComanda(kind);
+            spawnHarvestFx(sx, sy, `💰 +${euro(r)}`);
+          } else {
+            openPopoverZoneId = kind;
+            elements.zonePopover.hidden = false;
+            renderZonePopover();
+          }
+        }
+      });
+    });
+
+    // Individual Sickle pins over mature plots + subtle plant pins on empty plots
+    let shownSickles = 0;
+    let shownEmpty = 0;
+    state.plots.forEach((plot, idx) => {
+      const isMature = Boolean(plot.crop && now - plot.crop.plantedAt >= plot.crop.growMs);
+      if (isMature && shownSickles < 18) {
+        shownSickles += 1;
+        defs.push({
+          id: `sickle-${idx}`,
+          x: plot.x,
+          y: 1.55,
+          z: plot.z,
+          cls: "ts-bubble sickle-pin",
+          html: SICKLE_SVG,
+          show: true,
+          swipeHarvest: idx,
+          onClick: (sx, sy) => harvestSinglePlot(idx, sx, sy)
+        });
+      } else if (!plot.crop && shownEmpty < 14) {
+        shownEmpty += 1;
+        defs.push({
+          id: `empty-${idx}`,
+          x: plot.x,
+          y: 0.75,
+          z: plot.z,
+          cls: "ts-bubble round-pin",
+          html: floatingDockActive ? CROPS[selectedSeed].icon : "🌱",
+          show: true,
+          swipePlant: idx,
+          onClick: (sx, sy) => plantSinglePlot(idx, sx, sy)
+        });
+      }
+    });
+
     defs.forEach(def => {
+      if (!def.show) return;
+      activeIds.add(def.id);
       let btn = zoneSignButtons[def.id];
       if (!btn) {
         btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "zone-sign";
-        btn.addEventListener("click", () => {
-          openPopoverZoneId = def.id;
-          elements.zonePopover.hidden = false;
-          renderZonePopover();
+        btn.addEventListener("pointerdown", e => {
+          e.stopPropagation();
+          pointerDownOnStage = true;
+          if (btn._onAct) btn._onAct();
+        });
+        btn.addEventListener("pointerenter", () => {
+          if (!pointerDownOnStage) return;
+          if (btn._swipeAction) btn._swipeAction();
         });
         elements.zoneSignsLayer.appendChild(btn);
         zoneSignButtons[def.id] = btn;
@@ -3016,15 +3262,25 @@
       const visible = sx >= -5 && sx <= 105 && sy >= -5 && sy <= 105;
       btn.hidden = !visible;
       if (!visible) return;
+      btn.className = def.cls;
       btn.style.left = `${sx.toFixed(2)}%`;
       btn.style.top = `${sy.toFixed(2)}%`;
-      const badgeHtml = def.ready ? `<span class="zone-sign-badge">${def.count}</span>` : "";
-      const nextHtml = `<span>${def.icon}</span>${badgeHtml}`;
-      if (btn.innerHTML !== nextHtml) btn.innerHTML = nextHtml;
-      btn.classList.toggle("has-ready", def.ready && !def.shop);
-      btn.classList.toggle("shop-ready", def.ready && def.shop);
+      if (btn.innerHTML !== def.html) btn.innerHTML = def.html;
+      btn._onAct = () => def.onClick(sx, sy);
+      btn._swipeAction = def.swipeHarvest !== undefined
+        ? () => harvestSinglePlot(def.swipeHarvest, sx, sy)
+        : (def.swipePlant !== undefined && floatingDockActive
+          ? () => plantSinglePlot(def.swipePlant, sx, sy)
+          : null);
+    });
+
+    Object.entries(zoneSignButtons).forEach(([id, btn]) => {
+      if (!activeIds.has(id)) btn.hidden = true;
     });
   }
+
+  window.addEventListener("pointerup", () => { pointerDownOnStage = false; });
+  window.addEventListener("pointercancel", () => { pointerDownOnStage = false; });
 
   function updateMovement(deltaSeconds) {
     const horizontal = Number(keys.right) - Number(keys.left);
