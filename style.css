@@ -725,6 +725,9 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   background: #16a34a;
 }
 
+[hidden],
+.ts-bubble[hidden],
+.zone-sign[hidden],
 .zone-popover[hidden],
 .modal-backdrop[hidden] {
   display: none !important;
@@ -1042,19 +1045,28 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
 
 .ts-bubble.round-pin {
   border-radius: 50%;
-  width: 2.15rem;
-  height: 2.15rem;
+  width: 1.85rem;
+  height: 1.85rem;
+  min-width: 1.85rem;
+  min-height: 1.85rem;
   padding: 0;
-  font-size: 1.05rem;
+  font-size: 0.92rem;
 }
 
 .ts-bubble.sickle-pin {
   border-radius: 50%;
-  width: 2.3rem;
-  height: 2.3rem;
+  width: 1.95rem;
+  height: 1.95rem;
+  min-width: 1.95rem;
+  min-height: 1.95rem;
   padding: 0;
   border-color: #eab308;
   background: radial-gradient(circle at 35% 25%, #ffffff 0%, #fef3c7 90%);
+}
+
+.ts-bubble.sickle-pin svg {
+  width: 18px;
+  height: 18px;
 }
 
 .ts-bubble.sickle-pin::after {

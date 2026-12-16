@@ -155,7 +155,7 @@
       level: 1,
       houses: 1,
       cash: 10,
-      barnCapacity: 60,
+      barnCapacity: 150,
       bricks: 0,
       glass: 0,
       tools: 0,
@@ -3200,7 +3200,10 @@
     const now = Date.now();
     if (!plot || !plot.crop || now - plot.crop.plantedAt < plot.crop.growMs) return;
     const type = plot.crop.type;
-    if (!storeInBarn(type, 1)) return;
+    if (!storeInBarn(type, 1)) {
+      spawnHarvestFx(sx, sy, "🏠 ¡Granero lleno!");
+      return;
+    }
     plot.crop = null;
     playSfx("harvest");
     bumpMission("harvest", 1);
@@ -3310,39 +3313,53 @@
       });
     });
 
-    // Individual Sickle pins over mature plots + subtle plant pins on empty plots
-    let shownSickles = 0;
-    let shownEmpty = 0;
-    state.plots.forEach((plot, idx) => {
-      const isMature = Boolean(plot.crop && now - plot.crop.plantedAt >= plot.crop.growMs);
-      if (isMature && shownSickles < 18) {
-        shownSickles += 1;
-        defs.push({
-          id: `sickle-${idx}`,
-          x: plot.x,
-          y: 1.55,
-          z: plot.z,
-          cls: "ts-bubble sickle-pin",
-          html: SICKLE_SVG,
-          show: true,
-          swipeHarvest: idx,
-          onClick: (sx, sy) => harvestSinglePlot(idx, sx, sy)
-        });
-      } else if (!plot.crop && shownEmpty < 14) {
-        shownEmpty += 1;
-        defs.push({
-          id: `empty-${idx}`,
-          x: plot.x,
-          y: 0.75,
-          z: plot.z,
-          cls: "ts-bubble round-pin",
-          html: floatingDockActive ? CROPS[selectedSeed].icon : "🌱",
-          show: true,
-          swipePlant: idx,
-          onClick: (sx, sy) => plantSinglePlot(idx, sx, sy)
-        });
-      }
-    });
+    // Show at most ONE clean Sickle bubble per zone ONLY while mature crops exist; remove completely once harvested!
+    const ripeFoodPlots = state.plots.filter(p => p.zone === "food" && p.crop && now - p.crop.plantedAt >= p.crop.growMs);
+    const ripeFlowerPlots = state.plots.filter(p => p.zone === "flower" && p.crop && now - p.crop.plantedAt >= p.crop.growMs);
+
+    if (ripeFoodPlots.length > 0) {
+      const anchor = ripeFoodPlots[0];
+      defs.push({
+        id: "sickle-food",
+        x: anchor.x,
+        y: 1.5,
+        z: anchor.z,
+        cls: "ts-bubble sickle-pin",
+        html: `${SICKLE_SVG}${ripeFoodPlots.length > 1 ? `<span class="ts-count-pill">${ripeFoodPlots.length}</span>` : ""}`,
+        show: true,
+        onClick: (sx, sy) => {
+          if (barnFreeSpace() <= 0) {
+            spawnHarvestFx(sx, sy, "🏠 ¡Granero lleno!");
+            return;
+          }
+          const icon = CROPS[anchor.crop.type].icon;
+          handleZoneSignAction("food");
+          spawnHarvestFx(sx, sy, `✂️ +${ripeFoodPlots.length} ${icon}`);
+        }
+      });
+    }
+
+    if (ripeFlowerPlots.length > 0) {
+      const anchor = ripeFlowerPlots[0];
+      defs.push({
+        id: "sickle-flower",
+        x: anchor.x,
+        y: 1.5,
+        z: anchor.z,
+        cls: "ts-bubble sickle-pin",
+        html: `${SICKLE_SVG}${ripeFlowerPlots.length > 1 ? `<span class="ts-count-pill">${ripeFlowerPlots.length}</span>` : ""}`,
+        show: true,
+        onClick: (sx, sy) => {
+          if (barnFreeSpace() <= 0) {
+            spawnHarvestFx(sx, sy, "🏠 ¡Granero lleno!");
+            return;
+          }
+          const icon = CROPS[anchor.crop.type].icon;
+          handleZoneSignAction("flower");
+          spawnHarvestFx(sx, sy, `✂️ +${ripeFlowerPlots.length} ${icon}`);
+        }
+      });
+    }
 
     defs.forEach(def => {
       if (!def.show) return;
@@ -3388,7 +3405,10 @@
     });
 
     Object.entries(zoneSignButtons).forEach(([id, btn]) => {
-      if (!activeIds.has(id)) btn.hidden = true;
+      if (!activeIds.has(id)) {
+        btn.remove();
+        delete zoneSignButtons[id];
+      }
     });
   }
 
