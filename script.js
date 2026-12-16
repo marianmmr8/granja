@@ -210,11 +210,36 @@
   let bulkMode = 1;
   let activeEvent = null;
   let nextEventAt = Date.now() + 45000;
+  const TOWN_BUILDINGS = {
+    library: { name: "Biblioteca", cost: 3000, x: 33, z: -10.5, icon: "📚" },
+    burger: { name: "Hamburguesería", cost: 4500, x: 33, z: -3.5, icon: "🍔" },
+    hotel: { name: "Hotel Rural", cost: 7000, x: 33, z: 3.5, icon: "🏨" },
+    helipad: { name: "Helipuerto", cost: 10000, x: 33, z: 10.5, icon: "🚁" }
+  };
+  function createTownshipState() {
+    return {
+      xp: 0,
+      level: 1,
+      houses: 1,
+      cash: 10,
+      bricks: 0,
+      glass: 0,
+      tools: 0,
+      ingots: 0,
+      picks: 8,
+      copper: 0,
+      silver: 0,
+      gold: 0,
+      trainReturnsAt: 0
+    };
+  }
   const state = {
     money: 500,
     totalEarned: 0,
     nextMilestone: MILESTONE_STEP,
     goldenSeeds: 0,
+    buildings: { library: false, burger: false, hotel: false, helipad: false },
+    township: createTownshipState(),
     plots: PLOT_SPOTS.slice(0, 2).map(spot => ({ ...spot, crop: null })),
     player: { x: -1, z: -1.2 },
     inventory: Object.fromEntries(Object.keys(RESOURCE_VALUES).map(key => [key, 0])),
@@ -270,6 +295,26 @@
     visitorLabel: document.getElementById("visitor-label"),
     buyWatering: document.getElementById("buy-watering"),
     buyTractor: document.getElementById("buy-tractor"),
+    buyLibrary: document.getElementById("buy-library"),
+    buyBurger: document.getElementById("buy-burger"),
+    buyHotel: document.getElementById("buy-hotel"),
+    buyHelipad: document.getElementById("buy-helipad"),
+    cityLevel: document.getElementById("city-level"),
+    cityPop: document.getElementById("city-pop"),
+    cityCash: document.getElementById("city-cash"),
+    matBricks: document.getElementById("mat-bricks"),
+    matGlass: document.getElementById("mat-glass"),
+    matTools: document.getElementById("mat-tools"),
+    matIngots: document.getElementById("mat-ingots"),
+    trainStatus: document.getElementById("train-status"),
+    trainButton: document.getElementById("train-button"),
+    planeStatus: document.getElementById("plane-status"),
+    planeButton: document.getElementById("plane-button"),
+    housesCount: document.getElementById("houses-count"),
+    buyHouse: document.getElementById("buy-house"),
+    picksCount: document.getElementById("picks-count"),
+    openMineBtn: document.getElementById("open-mine-btn"),
+    openMatch3Btn: document.getElementById("open-match3-btn"),
     eventPill: document.getElementById("event-pill"),
     eventStatus: document.getElementById("event-status"),
     goldenSeedsBadge: document.getElementById("golden-seeds-badge"),
@@ -474,6 +519,18 @@
 
       state.watering = Boolean(saved.watering);
       state.tractor = Boolean(saved.tractor);
+      if (saved.buildings && typeof saved.buildings === "object") {
+        state.buildings = {
+          library: Boolean(saved.buildings.library),
+          burger: Boolean(saved.buildings.burger),
+          hotel: Boolean(saved.buildings.hotel),
+          helipad: Boolean(saved.buildings.helipad)
+        };
+      }
+      if (saved.township && typeof saved.township === "object") {
+        const defTs = createTownshipState();
+        state.township = { ...defTs, ...saved.township };
+      }
       const savedVehicle = saved.tractorVehicle;
       state.tractorVehicle = state.tractor
         ? (savedVehicle && Number.isFinite(savedVehicle.x) && Number.isFinite(savedVehicle.z)
@@ -532,6 +589,8 @@
         watering: state.watering,
         tractor: state.tractor,
         tractorVehicle: state.tractorVehicle,
+        buildings: state.buildings,
+        township: state.township,
         totalEarned: state.totalEarned,
         nextMilestone: state.nextMilestone,
         goldenSeeds: state.goldenSeeds,
@@ -668,17 +727,50 @@
     elements.buyWorkers.textContent = state.workers >= MAX_WORKERS ? "Máximo" : euro(nextWorkerPrice());
     setUpgradeButton(elements.buyWatering, state.watering, state.money < 150, "150 €", "Instalado");
     setUpgradeButton(elements.buyTractor, state.tractor, state.money < 1000, "1.000 €", "Comprado");
+    if (elements.buyLibrary) setUpgradeButton(elements.buyLibrary, state.buildings.library, state.money < 3000, "3.000 €", "Construida");
+    if (elements.buyBurger) setUpgradeButton(elements.buyBurger, state.buildings.burger, state.money < 4500, "4.500 €", "Construida");
+    if (elements.buyHotel) setUpgradeButton(elements.buyHotel, state.buildings.hotel, state.money < 7000, "7.000 €", "Construido");
+    if (elements.buyHelipad) setUpgradeButton(elements.buyHelipad, state.buildings.helipad, state.money < 10000, "10.000 €", "Construido");
+    updateTownshipHud();
     if (saveErrorMessage) elements.saveStatus.textContent = saveErrorMessage;
+  }
+
+  function addXp(points) {
+    if (!Number.isFinite(points) || points <= 0) return;
+    const ts = state.township;
+    ts.xp += Math.floor(points);
+    while (ts.xp >= ts.level * 120) {
+      ts.xp -= ts.level * 120;
+      ts.level += 1;
+      ts.cash += 5;
+      ts.picks += 3;
+      state.money += ts.level * 250;
+      announce(`⭐ ¡Subiste a Nivel ${ts.level}! +5 Billetes gratis, +3 picos y +${euro(ts.level * 250)}.`);
+    }
   }
 
   function earnMoney(amount) {
     if (!Number.isFinite(amount) || amount <= 0) return;
     const prestigeMult = 1 + state.goldenSeeds * 0.25;
     const eventMult = activeEvent && activeEvent.kind === "golden_hour" ? 2 : 1;
-    const finalAmount = Math.floor(amount * prestigeMult * eventMult);
+    const libraryMult = state.buildings.library ? 1.3 : 1;
+    const houseMult = 1 + Math.max(0, state.township.houses - 1) * 0.1;
+    const finalAmount = Math.floor(amount * prestigeMult * eventMult * libraryMult * houseMult);
     state.money += finalAmount;
     state.totalEarned += finalAmount;
+    addXp(Math.max(1, Math.floor(finalAmount / 25)));
     checkMilestoneRewards();
+  }
+
+  function buyBuilding(key) {
+    const def = TOWN_BUILDINGS[key];
+    if (!def || state.buildings[key] || state.money < def.cost) return;
+    state.money -= def.cost;
+    state.buildings[key] = true;
+    announce(`¡Has construido ${def.name} en el pueblo!`);
+    updateHud();
+    updateInteractionUI();
+    saveGame();
   }
 
   function getBulkCount(unitCost) {
@@ -704,6 +796,8 @@
     state.workers = 0; state.workerAgents = [];
     state.watering = false;
     state.tractor = false; state.tractorVehicle = null;
+    state.buildings = { library: false, burger: false, hotel: false, helipad: false };
+    state.township = createTownshipState();
     updateHud();
     updateInteractionUI();
     saveGame();
@@ -760,16 +854,75 @@
   }
 
   let lastAutoInteractAt = 0;
+  let autoOpenedZoneKey = null;
+  let activePlantPlotIndex = null;
+
+  function findNearbyConstructedShop() {
+    let best = null;
+    ["burger", "hotel", "helipad"].forEach(key => {
+      if (!state.buildings[key]) return;
+      const b = TOWN_BUILDINGS[key];
+      const d = Math.hypot(state.player.x - (b.x - 2.6), state.player.z - b.z);
+      if (d <= 2.6 && (!best || d < best.d)) best = { kind: key, d };
+    });
+    return best;
+  }
+
   function autoInteractNearby(now) {
     if (now - lastAutoInteractAt < 220) return;
     const target = findNearbyTarget();
+    const extraShop = findNearbyConstructedShop();
+
+    if (extraShop) {
+      if (openPopoverZoneId !== extraShop.kind) {
+        openPopoverZoneId = extraShop.kind;
+        activePlantPlotIndex = null;
+        autoOpenedZoneKey = extraShop.kind;
+        elements.zonePopover.hidden = false;
+        renderZonePopover();
+      }
+      return;
+    }
+
+    if (target && SHOP_RECIPES[target.kind]) {
+      if (openPopoverZoneId !== target.kind) {
+        openPopoverZoneId = target.kind;
+        activePlantPlotIndex = null;
+        autoOpenedZoneKey = target.kind;
+        elements.zonePopover.hidden = false;
+        renderZonePopover();
+      }
+      return;
+    }
+
+    if (target && target.kind === "plot") {
+      const plot = state.plots[target.index];
+      if (!plot.crop) {
+        if (openPopoverZoneId !== "plant-plot" || activePlantPlotIndex !== target.index) {
+          openPopoverZoneId = "plant-plot";
+          activePlantPlotIndex = target.index;
+          autoOpenedZoneKey = `plot-${target.index}`;
+          elements.zonePopover.hidden = false;
+          renderZonePopover();
+        }
+        return;
+      } else if (now - plot.crop.plantedAt >= plot.crop.growMs) {
+        lastAutoInteractAt = now;
+        interact();
+        return;
+      }
+    }
+
+    if (autoOpenedZoneKey) {
+      openPopoverZoneId = null;
+      activePlantPlotIndex = null;
+      autoOpenedZoneKey = null;
+      if (elements.zonePopover) elements.zonePopover.hidden = true;
+    }
+
     if (!target) return;
     let shouldAct = false;
-    if (target.kind === "plot") {
-      const plot = state.plots[target.index];
-      if (!plot.crop && state.money >= CROPS[selectedSeed].cost) shouldAct = true;
-      else if (plot.crop && now - plot.crop.plantedAt >= plot.crop.growMs) shouldAct = true;
-    } else if (target.kind === "coop" && state.eggs > 0) {
+    if (target.kind === "coop" && state.eggs > 0) {
       shouldAct = true;
     } else if (target.kind === "cowPen" && state.milk > 0) {
       shouldAct = true;
@@ -777,8 +930,6 @@
       shouldAct = true;
     } else if (target.kind === "market" && inventoryCount() > 0) {
       shouldAct = true;
-    } else if (BUSINESS_SUPPLIES[target.kind]) {
-      shouldAct = BUSINESS_SUPPLIES[target.kind].some(k => (state.inventory[k] || 0) > 0);
     }
     if (shouldAct) {
       lastAutoInteractAt = now;
@@ -2179,6 +2330,43 @@
     }
   }
 
+  function drawConstructedBuildings(now) {
+    if (state.buildings.library) {
+      const b = TOWN_BUILDINGS.library;
+      drawBox(b.x, 1.15, b.z, 4.4, 2.3, 3.8, [0.86, 0.79, 0.66]);
+      drawCone(b.x, 2.65, b.z, 5.0, 0.9, 4.3, [0.32, 0.44, 0.62]);
+      drawBox(b.x - 2.22, 0.8, b.z, 0.14, 1.5, 0.8, [0.38, 0.24, 0.14]);
+      drawBox(b.x - 2.25, 1.9, b.z, 0.2, 0.45, 1.9, [0.24, 0.38, 0.58]);
+    }
+    if (state.buildings.burger) {
+      const b = TOWN_BUILDINGS.burger;
+      drawBox(b.x, 0.9, b.z, 4.0, 1.8, 3.4, [0.96, 0.84, 0.44]);
+      drawCone(b.x, 2.1, b.z, 4.6, 0.8, 4.0, [0.86, 0.24, 0.18]);
+      drawBox(b.x - 2.05, 1.95, b.z, 0.2, 0.45, 1.7, [0.98, 0.72, 0.18]);
+      drawShopkeeper(b.x - 2.3, b.z + 0.55, [0.9, 0.22, 0.18], [0.98, 0.82, 0.2], now, 2.1);
+    }
+    if (state.buildings.hotel) {
+      const b = TOWN_BUILDINGS.hotel;
+      drawBox(b.x, 1.6, b.z, 4.4, 3.2, 4.0, [0.95, 0.91, 0.82]);
+      drawBox(b.x, 3.35, b.z, 4.7, 0.35, 4.3, [0.22, 0.5, 0.48]);
+      drawBox(b.x - 2.22, 0.7, b.z, 0.14, 1.35, 0.85, [0.34, 0.22, 0.14]);
+      drawShopkeeper(b.x - 2.4, b.z + 0.65, [0.18, 0.42, 0.52], [0.95, 0.8, 0.28], now, 3.6);
+    }
+    if (state.buildings.helipad) {
+      const b = TOWN_BUILDINGS.helipad;
+      drawBox(b.x, -0.02, b.z, 5.2, 0.16, 5.2, [0.36, 0.39, 0.43]);
+      drawBox(b.x, 0.07, b.z, 0.35, 0.04, 2.0, [0.98, 0.86, 0.22]);
+      drawBox(b.x - 0.65, 0.07, b.z, 0.35, 0.04, 2.0, [0.98, 0.86, 0.22]);
+      drawBox(b.x - 0.32, 0.07, b.z, 0.95, 0.04, 0.35, [0.98, 0.86, 0.22]);
+      const hover = 0.15 + Math.sin(now / 350) * 0.08;
+      drawBox(b.x + 0.2, 0.85 + hover, b.z, 2.2, 0.95, 1.2, [0.2, 0.56, 0.86]);
+      drawBox(b.x + 1.8, 0.95 + hover, b.z, 1.5, 0.28, 0.28, [0.18, 0.48, 0.76]);
+      drawBox(b.x + 0.2, 1.52 + hover, b.z, 3.6, 0.08, 0.18, [0.18, 0.2, 0.24], now / 80);
+      drawBox(b.x + 0.2, 1.52 + hover, b.z, 0.18, 0.08, 3.6, [0.18, 0.2, 0.24], now / 80);
+      drawShopkeeper(b.x - 2.5, b.z + 0.8, [0.22, 0.38, 0.62], [0.95, 0.8, 0.2], now, 5.0);
+    }
+  }
+
   function renderWorld(now, moving) {
     if (!gl || !meshes) return;
     const rect = elements.canvas.getBoundingClientRect();
@@ -2225,11 +2413,17 @@
     drawAnimalPen(COW_PEN, state.cows, "cow");
     drawAnimalPen(SHEEP_PEN, state.sheep, "sheep");
     Object.keys(CITY_SHOPS).forEach(kind => drawTownShop(kind, now));
+    drawConstructedBuildings(now);
     const pulse = 0.08 + Math.sin(now / 280) * 0.03;
     const drawPad = (px, pz, active) => {
       drawBox(px, -0.04, pz, 1.7, 0.06, 1.7, active ? [0.28 + pulse, 0.86, 0.36] : [0.85, 0.82, 0.58]);
       drawBox(px, -0.01, pz, 1.2, 0.04, 1.2, active ? [0.82, 0.99, 0.72] : [0.95, 0.92, 0.78]);
     };
+    ["burger", "hotel", "helipad"].forEach(key => {
+      if (!state.buildings[key]) return;
+      const b = TOWN_BUILDINGS[key];
+      drawPad(b.x - 2.6, b.z, canFulfillComanda(key));
+    });
     const coopLayout = getCoopLayout();
     drawPad(coopLayout.right - 0.35, coopLayout.front + 0.45, state.eggs > 0);
     drawPad(COW_PEN.x, COW_PEN.z + 2.4, state.milk > 0);
@@ -2266,18 +2460,31 @@
     clothing: [
       { name: "Abrigo de lana", items: { lana: 4 } },
       { name: "Bufanda y gorro", items: { lana: 2 } }
+    ],
+    burger: [
+      { name: "Doble Burger con queso", items: { cow: 1, papas: 3, tomates: 2, leche: 1 } },
+      { name: "Menú Granjero Deluxe", items: { cow: 1, lechugas: 3, eggs: 2, papas: 3 } }
+    ],
+    hotel: [
+      { name: "Desayuno Rural VIP", items: { eggs: 4, leche: 3, cereales: 3 } },
+      { name: "Suite Floral de Lujo", items: { orquideas: 3, rosas: 3, lavanda: 2 } }
+    ],
+    helipad: [
+      { name: "Exportación Floral", items: { rosas: 5, tulipanes: 5, girasoles: 4 } },
+      { name: "Cargamento Agrícola", items: { tomates: 6, papas: 6, cereales: 6, eggs: 4 } }
     ]
   };
   const activeShopComandas = Object.fromEntries(
     Object.keys(SHOP_RECIPES).map(kind => [kind, SHOP_RECIPES[kind][0]])
   );
 
-  function comandaReward(recipe) {
+  function comandaReward(recipe, kind = "") {
     const base = Object.entries(recipe.items).reduce((sum, [key, qty]) => {
       const unit = key === "cow" ? 220 : (RESOURCE_VALUES[key] || 20);
       return sum + unit * qty;
     }, 0);
-    return Math.floor(base * 1.8 * (state.tractor ? 2 : 1));
+    const mult = kind === "helipad" ? 2.5 : 1.8;
+    return Math.floor(base * mult * (state.tractor ? 2 : 1));
   }
 
   function haveForRecipeKey(key) {
@@ -2301,14 +2508,15 @@
         state.inventory[key] -= qty;
       }
     });
-    const reward = comandaReward(recipe);
+    const reward = comandaReward(recipe, kind);
     earnMoney(reward);
     if (kind === "bakery") state.businesses.bakery.sold.tartas += 1;
-    else state.businesses[kind].sold += 1;
+    else if (state.businesses[kind]) state.businesses[kind].sold += 1;
     const pool = SHOP_RECIPES[kind];
     const next = pool[Math.floor(Math.random() * pool.length)];
     activeShopComandas[kind] = next;
-    announce(`¡Comanda "${recipe.name}" completada en ${CITY_SHOPS[kind].name}! Ganaste ${euro(reward)}.`);
+    const shopLabel = CITY_SHOPS[kind] ? CITY_SHOPS[kind].name : (TOWN_BUILDINGS[kind] ? TOWN_BUILDINGS[kind].name : kind);
+    announce(`¡Comanda "${recipe.name}" completada en ${shopLabel}! Ganaste ${euro(reward)}.`);
     updateHud();
     updateInteractionUI();
     saveGame();
@@ -2346,6 +2554,55 @@
       elements.zonePopoverActions.appendChild(b);
     };
 
+    if (id === "plant-plot" && activePlantPlotIndex !== null && state.plots[activePlantPlotIndex]) {
+      const plot = state.plots[activePlantPlotIndex];
+      elements.zonePopoverTitle.textContent = plot.zone === "flower" ? "💐 Plantar en Jardín" : "🌱 Plantar en Huerto";
+      if (plot.crop) {
+        addLine("Esta parcela ya está plantada. ¡Espera unos segundos a que crezca!");
+      } else {
+        addLine("Elige qué quieres plantar en esta parcela:");
+        const grid = document.createElement("div");
+        grid.className = "plot-seed-grid";
+        const seedKeys = Object.keys(CROPS).sort((a, b) => {
+          const aMatch = CROPS[a].category === plot.zone ? 0 : 1;
+          const bMatch = CROPS[b].category === plot.zone ? 0 : 1;
+          return aMatch - bMatch;
+        });
+        seedKeys.forEach(seedKey => {
+          const c = CROPS[seedKey];
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "plot-seed-btn";
+          btn.textContent = `${c.icon} ${c.name} (${c.cost}€)`;
+          btn.disabled = state.money < c.cost;
+          btn.addEventListener("click", () => {
+            if (plot.crop || state.money < c.cost) return;
+            selectedSeed = seedKey;
+            selectSeed(seedKey);
+            state.money -= c.cost;
+            const rainMult = activeEvent && activeEvent.kind === "rain" ? 2 : 1;
+            const ingotMult = 1 + state.township.ingots * 0.15;
+            plot.crop = {
+              type: seedKey,
+              plantedAt: Date.now(),
+              growMs: c.growMs / ((state.watering ? 2 : 1) * rainMult * ingotMult)
+            };
+            announce(`Plantaste ${c.name.toLowerCase()}. Espera unos segundos para recogerlo.`);
+            openPopoverZoneId = null;
+            activePlantPlotIndex = null;
+            autoOpenedZoneKey = null;
+            elements.zonePopover.hidden = true;
+            updateHud();
+            updateInteractionUI();
+            saveGame();
+          });
+          grid.appendChild(btn);
+        });
+        elements.zonePopoverBody.appendChild(grid);
+      }
+      return;
+    }
+
     if (id === "coop") {
       elements.zonePopoverTitle.textContent = "🐔 Gallinero";
       addLine(`🥚 Huevos listos para recoger: ${state.eggs}`, state.eggs > 0);
@@ -2382,21 +2639,31 @@
       addLine(`🧺 Productos en mochila: ${invTotal}`, invTotal > 0);
       addBtn("💰 Vender todo", invTotal === 0, () => { handleZoneSignAction("market"); renderZonePopover(); });
     } else if (SHOP_RECIPES[id]) {
-      const shop = CITY_SHOPS[id];
+      const shop = CITY_SHOPS[id] || TOWN_BUILDINGS[id];
       const recipe = activeShopComandas[id];
-      const reward = comandaReward(recipe);
+      const reward = comandaReward(recipe, id);
       const readyComanda = canFulfillComanda(id);
-      const looseCount = BUSINESS_SUPPLIES[id].reduce((sum, k) => sum + (state.inventory[k] || 0), 0);
-      elements.zonePopoverTitle.textContent = `${id === "florist" ? "💐" : id === "restaurant" ? "🍲" : id === "bakery" ? "🥖" : "🧵"} ${shop.name[0].toUpperCase() + shop.name.slice(1)}`;
-      addLine(`📋 Encargo: ${recipe.name} (${euro(reward)})`, readyComanda);
+      const looseCount = BUSINESS_SUPPLIES[id]
+        ? BUSINESS_SUPPLIES[id].reduce((sum, k) => sum + (state.inventory[k] || 0), 0)
+        : 0;
+      const iconMap = { florist: "💐", restaurant: "🍲", bakery: "🥖", clothing: "🧵", burger: "🍔", hotel: "🏨", helipad: "🚁" };
+      elements.zonePopoverTitle.textContent = `${iconMap[id] || "🏪"} ${shop.name[0].toUpperCase() + shop.name.slice(1)}`;
+      addLine(readyComanda
+        ? `✅ ¡Listo para elaborar y vender "${recipe.name}" (${euro(reward)})!`
+        : `📋 Falta para elaborar "${recipe.name}" (${euro(reward)}):`, readyComanda);
       Object.entries(recipe.items).forEach(([key, qty]) => {
         const have = haveForRecipeKey(key);
+        const missing = Math.max(0, qty - have);
         const icon = key === "cow" ? "🐄" : RESOURCE_ICONS[key];
         const label = key === "cow" ? (qty === 1 ? "vaca" : "vacas") : RESOURCE_NAMES[key];
-        addLine(`${icon} ${label}: ${have} / ${qty}`, have >= qty);
+        addLine(missing > 0
+          ? `${icon} ${label}: tienes ${have}/${qty} (faltan ${missing})`
+          : `${icon} ${label}: ${have}/${qty} ✓`, have >= qty);
       });
-      addBtn(`✅ Entregar encargo (${euro(reward)})`, !readyComanda, () => fulfillShopComanda(id));
-      addBtn(`Entregar suelto (${looseCount})`, looseCount === 0, () => { deliverToBusiness(id, false); renderZonePopover(); }, "bulk-btn");
+      addBtn(`✅ Elaborar y vender (${euro(reward)})`, !readyComanda, () => fulfillShopComanda(id));
+      if (BUSINESS_SUPPLIES[id]) {
+        addBtn(`Entregar suelto (${looseCount})`, looseCount === 0, () => { deliverToBusiness(id, false); renderZonePopover(); }, "bulk-btn");
+      }
     }
   }
 
@@ -2461,6 +2728,12 @@
       { id: "clothing", x: CITY_SHOPS.clothing.x, y: 2.7, z: CITY_SHOPS.clothing.z, icon: "🧵", count: canFulfillComanda("clothing") ? "!" : shopCount("clothing"), ready: canFulfillComanda("clothing") || shopCount("clothing") > 0, shop: true },
       { id: "florist", x: CITY_SHOPS.florist.x, y: 2.7, z: CITY_SHOPS.florist.z, icon: "💐", count: canFulfillComanda("florist") ? "!" : shopCount("florist"), ready: canFulfillComanda("florist") || shopCount("florist") > 0, shop: true }
     ];
+    ["burger", "hotel", "helipad"].forEach(key => {
+      if (!state.buildings[key]) return;
+      const b = TOWN_BUILDINGS[key];
+      const ready = canFulfillComanda(key);
+      defs.push({ id: key, x: b.x, y: 3.1, z: b.z, icon: b.icon, count: ready ? "!" : "", ready, shop: true });
+    });
     defs.forEach(def => {
       let btn = zoneSignButtons[def.id];
       if (!btn) {
@@ -2597,6 +2870,10 @@
   elements.buyWorkers.addEventListener("click", () => buyUpgrade("workers", nextWorkerPrice()));
   elements.buyWatering.addEventListener("click", () => buyUpgrade("watering", 150));
   elements.buyTractor.addEventListener("click", buyTractor);
+  if (elements.buyLibrary) elements.buyLibrary.addEventListener("click", () => buyBuilding("library"));
+  if (elements.buyBurger) elements.buyBurger.addEventListener("click", () => buyBuilding("burger"));
+  if (elements.buyHotel) elements.buyHotel.addEventListener("click", () => buyBuilding("hotel"));
+  if (elements.buyHelipad) elements.buyHelipad.addEventListener("click", () => buyBuilding("helipad"));
   const resetSaveBtn = document.getElementById("reset-save-btn");
   if (resetSaveBtn) {
     resetSaveBtn.addEventListener("click", () => {
@@ -2637,6 +2914,8 @@
     state.workers = 0; state.workerAgents = [];
     state.watering = false;
     state.tractor = false; state.tractorVehicle = null;
+    state.buildings = { library: false, burger: false, hotel: false, helipad: false };
+    state.township = createTownshipState();
     state.lastTick = Date.now();
   }
 
@@ -2782,6 +3061,366 @@
       button.addEventListener(eventName, () => { keys[direction] = false; });
     });
   });
+
+  // --- TOWNSHIP SYSTEMS: TRAIN, PLANE, HOUSES, MINE & MATCH-3 ---
+  const TOWNSHIP_KEYS = Object.keys(RESOURCE_VALUES).filter(k => k !== "carne");
+  function makeShipment(count, minQty, maxQty) {
+    const picked = [];
+    while (picked.length < count) {
+      const k = TOWNSHIP_KEYS[Math.floor(Math.random() * TOWNSHIP_KEYS.length)];
+      if (!picked.some(p => p.key === k)) {
+        picked.push({ key: k, qty: minQty + Math.floor(Math.random() * (maxQty - minQty + 1)) });
+      }
+    }
+    return picked;
+  }
+  let trainCargo = makeShipment(2, 2, 5);
+  let planeCargo = makeShipment(3, 3, 6);
+
+  function hasShipment(cargo) {
+    return cargo.every(item => (state.inventory[item.key] || 0) >= item.qty);
+  }
+  function formatCargo(cargo) {
+    return cargo.map(i => `${RESOURCE_ICONS[i.key]} ${i.qty} ${RESOURCE_NAMES[i.key]} (${state.inventory[i.key] || 0}/${i.qty})`).join(" · ");
+  }
+
+  function updateTownshipHud() {
+    const ts = state.township;
+    if (elements.cityLevel) elements.cityLevel.textContent = `Nv. ${ts.level} · ${ts.xp}/${ts.level * 120} XP`;
+    if (elements.cityPop) elements.cityPop.textContent = `Pob: ${ts.houses * 10}`;
+    if (elements.cityCash) elements.cityCash.textContent = `${ts.cash} Billetes`;
+    if (elements.matBricks) elements.matBricks.textContent = String(ts.bricks);
+    if (elements.matGlass) elements.matGlass.textContent = String(ts.glass);
+    if (elements.matTools) elements.matTools.textContent = String(ts.tools);
+    if (elements.matIngots) elements.matIngots.textContent = String(ts.ingots);
+    if (elements.housesCount) elements.housesCount.textContent = String(ts.houses);
+    if (elements.picksCount) elements.picksCount.textContent = String(ts.picks);
+
+    const houseCost = 400 * ts.houses;
+    if (elements.buyHouse) {
+      elements.buyHouse.textContent = euro(houseCost);
+      elements.buyHouse.disabled = state.money < houseCost;
+    }
+
+    const now = Date.now();
+    if (elements.trainStatus && elements.trainButton) {
+      if (ts.trainReturnsAt > now) {
+        const secs = Math.ceil((ts.trainReturnsAt - now) / 1000);
+        elements.trainStatus.textContent = `En camino con materiales... vuelve en ${secs}s.`;
+        elements.trainButton.textContent = ts.cash >= 2 ? "Acelerar (2 💵)" : `${secs}s`;
+        elements.trainButton.disabled = ts.cash < 2;
+      } else if (ts.trainReturnsAt > 0) {
+        elements.trainStatus.textContent = "¡El tren ha llegado con ladrillos, cristales, herramientas y picos!";
+        elements.trainButton.textContent = "Recoger tren";
+        elements.trainButton.disabled = false;
+      } else {
+        elements.trainStatus.textContent = `Carga: ${formatCargo(trainCargo)}`;
+        elements.trainButton.textContent = "Enviar tren";
+        elements.trainButton.disabled = !hasShipment(trainCargo);
+      }
+    }
+
+    if (elements.planeStatus && elements.planeButton) {
+      const planeReward = Math.floor(planeCargo.reduce((s, i) => s + i.qty * RESOURCE_VALUES[i.key], 0) * 2.2);
+      elements.planeStatus.textContent = `${formatCargo(planeCargo)} → ${euro(planeReward)} + 5 💵`;
+      elements.planeButton.disabled = !hasShipment(planeCargo);
+    }
+  }
+
+  if (elements.trainButton) {
+    elements.trainButton.addEventListener("click", () => {
+      const ts = state.township;
+      const now = Date.now();
+      if (ts.trainReturnsAt > now) {
+        if (ts.cash >= 2) {
+          ts.cash -= 2;
+          ts.trainReturnsAt = now;
+          updateHud();
+          saveGame();
+        }
+        return;
+      }
+      if (ts.trainReturnsAt > 0) {
+        ts.trainReturnsAt = 0;
+        ts.bricks += 2;
+        ts.glass += 2;
+        ts.tools += 2;
+        ts.picks += 3;
+        addXp(30);
+        trainCargo = makeShipment(2, 2, 5);
+        announce("🚂 ¡Tren descargado! +2 ladrillos, +2 cristales, +2 herramientas y +3 picos.");
+        updateHud();
+        saveGame();
+        return;
+      }
+      if (!hasShipment(trainCargo)) return;
+      trainCargo.forEach(i => { state.inventory[i.key] -= i.qty; });
+      ts.trainReturnsAt = now + 15000;
+      announce("🚂 ¡Tren enviado! Volverá en 15 segundos con materiales de construcción.");
+      updateHud();
+      saveGame();
+    });
+  }
+
+  if (elements.planeButton) {
+    elements.planeButton.addEventListener("click", () => {
+      if (!hasShipment(planeCargo)) return;
+      const base = planeCargo.reduce((s, i) => s + i.qty * RESOURCE_VALUES[i.key], 0);
+      planeCargo.forEach(i => { state.inventory[i.key] -= i.qty; });
+      const reward = Math.floor(base * 2.2);
+      earnMoney(reward);
+      state.township.cash += 5;
+      state.township.bricks += 1;
+      state.township.glass += 1;
+      state.township.tools += 1;
+      addXp(80);
+      planeCargo = makeShipment(3, 3, 6);
+      announce(`✈️ ¡Avión enviado! Ganaste ${euro(reward)}, +5 Billetes gratis y materiales.`);
+      updateHud();
+      saveGame();
+    });
+  }
+
+  if (elements.buyHouse) {
+    elements.buyHouse.addEventListener("click", () => {
+      const cost = 400 * state.township.houses;
+      if (state.money < cost) return;
+      state.money -= cost;
+      state.township.houses += 1;
+      addXp(25);
+      announce(`🏡 ¡Nueva vivienda construida! Población: ${state.township.houses * 10}.`);
+      updateHud();
+      saveGame();
+    });
+  }
+
+  // --- MINE SUBSYSTEM ---
+  const mineModal = document.getElementById("mine-modal");
+  const mineClose = document.getElementById("mine-close");
+  const mineGrid = document.getElementById("mine-grid");
+  const mineLog = document.getElementById("mine-log");
+  const minePicksLabel = document.getElementById("mine-picks-label");
+  const oreCopper = document.getElementById("ore-copper");
+  const oreSilver = document.getElementById("ore-silver");
+  const oreGold = document.getElementById("ore-gold");
+  const smeltIngotBtn = document.getElementById("smelt-ingot-btn");
+  const buyPicksBtn = document.getElementById("buy-picks-btn");
+  let mineTiles = [];
+
+  function generateMineLayer() {
+    mineTiles = Array.from({ length: 20 }, () => {
+      const r = Math.random();
+      if (r < 0.28) return { dug: false, reward: "copper", icon: "🟠" };
+      if (r < 0.48) return { dug: false, reward: "silver", icon: "⚪" };
+      if (r < 0.60) return { dug: false, reward: "gold", icon: "🟡" };
+      if (r < 0.72) return { dug: false, reward: "cash", icon: "💵" };
+      if (r < 0.86) return { dug: false, reward: "coins", icon: "💰" };
+      return { dug: false, reward: "empty", icon: "·" };
+    });
+  }
+  generateMineLayer();
+
+  function renderMine() {
+    if (!mineGrid) return;
+    const ts = state.township;
+    if (minePicksLabel) minePicksLabel.textContent = String(ts.picks);
+    if (oreCopper) oreCopper.textContent = String(ts.copper);
+    if (oreSilver) oreSilver.textContent = String(ts.silver);
+    if (oreGold) oreGold.textContent = String(ts.gold);
+    if (smeltIngotBtn) {
+      const canSmelt = (ts.copper >= 2 && ts.silver >= 1) || ts.gold >= 1;
+      smeltIngotBtn.disabled = !canSmelt;
+      smeltIngotBtn.textContent = ts.gold >= 1
+        ? "🔥 Fundir lingote (1 Oro)"
+        : "🔥 Fundir lingote (2 Cobre + 1 Plata)";
+    }
+    if (buyPicksBtn) buyPicksBtn.disabled = state.money < 250;
+    mineGrid.replaceChildren();
+    mineTiles.forEach((tile, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `mine-tile${tile.dug ? " dug" : ""}`;
+      btn.textContent = tile.dug ? tile.icon : "🪨";
+      btn.disabled = tile.dug || ts.picks <= 0;
+      btn.addEventListener("click", () => {
+        if (tile.dug || ts.picks <= 0) return;
+        ts.picks -= 1;
+        tile.dug = true;
+        if (tile.reward === "copper") { ts.copper += 1; mineLog.textContent = "¡Encontraste 1 mineral de Cobre 🟠!"; }
+        else if (tile.reward === "silver") { ts.silver += 1; mineLog.textContent = "¡Encontraste 1 mineral de Plata ⚪!"; }
+        else if (tile.reward === "gold") { ts.gold += 1; mineLog.textContent = "¡Encontraste 1 pepita de Oro 🟡!"; }
+        else if (tile.reward === "cash") { ts.cash += 2; mineLog.textContent = "¡Encontraste +2 Billetes gratis 💵!"; }
+        else if (tile.reward === "coins") { earnMoney(200); mineLog.textContent = "¡Encontraste un cofre con +200 € 💰!"; }
+        else { mineLog.textContent = "Solo roca... ¡sigue excavando!"; }
+        if (mineTiles.every(t => t.dug)) {
+          generateMineLayer();
+          mineLog.textContent = "⬇️ ¡Capa despejada! Bajando a un nivel más profundo...";
+        }
+        renderMine();
+        updateHud();
+        saveGame();
+      });
+      mineGrid.appendChild(btn);
+    });
+  }
+
+  if (elements.openMineBtn && mineModal) {
+    elements.openMineBtn.addEventListener("click", () => {
+      mineModal.hidden = false;
+      renderMine();
+    });
+  }
+  if (mineClose && mineModal) mineClose.addEventListener("click", () => { mineModal.hidden = true; });
+  if (buyPicksBtn) {
+    buyPicksBtn.addEventListener("click", () => {
+      if (state.money < 250) return;
+      state.money -= 250;
+      state.township.picks += 5;
+      mineLog.textContent = "Compraste +5 picos por 250 €.";
+      renderMine();
+      updateHud();
+      saveGame();
+    });
+  }
+  if (smeltIngotBtn) {
+    smeltIngotBtn.addEventListener("click", () => {
+      const ts = state.township;
+      if (ts.gold >= 1) { ts.gold -= 1; }
+      else if (ts.copper >= 2 && ts.silver >= 1) { ts.copper -= 2; ts.silver -= 1; }
+      else return;
+      ts.ingots += 1;
+      addXp(40);
+      mineLog.textContent = `🔥 ¡Lingote fundido! Total: ${ts.ingots} (+${ts.ingots * 15}% velocidad de cultivos).`;
+      renderMine();
+      updateHud();
+      saveGame();
+    });
+  }
+
+  // --- MATCH-3 MINIGAME (6x6) ---
+  const match3Modal = document.getElementById("match3-modal");
+  const match3Close = document.getElementById("match3-close");
+  const match3BoardEl = document.getElementById("match3-board");
+  const m3ScoreEl = document.getElementById("m3-score");
+  const m3MovesEl = document.getElementById("m3-moves");
+  const m3StatusEl = document.getElementById("m3-status");
+  const m3RestartBtn = document.getElementById("m3-restart-btn");
+  const M3_GEMS = ["🥕", "🌹", "🌽", "🥚", "🥛", "🌻"];
+  let m3Grid = [];
+  let m3Selected = null;
+  let m3Score = 0;
+  let m3Moves = 12;
+  let m3Won = false;
+
+  function initMatch3() {
+    m3Score = 0;
+    m3Moves = 12;
+    m3Won = false;
+    m3Selected = null;
+    m3Grid = Array.from({ length: 36 }, () => M3_GEMS[Math.floor(Math.random() * M3_GEMS.length)]);
+    while (findM3Matches().size > 0) {
+      findM3Matches().forEach(i => { m3Grid[i] = M3_GEMS[Math.floor(Math.random() * M3_GEMS.length)]; });
+    }
+    if (m3StatusEl) m3StatusEl.textContent = "Alcanza 120 puntos para ganar 1.500 €, materiales y 5 Billetes gratis.";
+    renderMatch3();
+  }
+
+  function findM3Matches() {
+    const matched = new Set();
+    for (let r = 0; r < 6; r += 1) {
+      for (let c = 0; c < 4; c += 1) {
+        const i = r * 6 + c;
+        if (m3Grid[i] && m3Grid[i] === m3Grid[i + 1] && m3Grid[i] === m3Grid[i + 2]) {
+          matched.add(i); matched.add(i + 1); matched.add(i + 2);
+        }
+      }
+    }
+    for (let c = 0; c < 6; c += 1) {
+      for (let r = 0; r < 4; r += 1) {
+        const i = r * 6 + c;
+        if (m3Grid[i] && m3Grid[i] === m3Grid[i + 6] && m3Grid[i] === m3Grid[i + 12]) {
+          matched.add(i); matched.add(i + 6); matched.add(i + 12);
+        }
+      }
+    }
+    return matched;
+  }
+
+  function resolveM3Board() {
+    let totalCleared = 0;
+    let matches = findM3Matches();
+    while (matches.size > 0) {
+      totalCleared += matches.size;
+      matches.forEach(i => { m3Grid[i] = M3_GEMS[Math.floor(Math.random() * M3_GEMS.length)]; });
+      matches = findM3Matches();
+    }
+    return totalCleared;
+  }
+
+  function renderMatch3() {
+    if (!match3BoardEl) return;
+    if (m3ScoreEl) m3ScoreEl.textContent = String(m3Score);
+    if (m3MovesEl) m3MovesEl.textContent = String(m3Moves);
+    match3BoardEl.replaceChildren();
+    m3Grid.forEach((gem, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `m3-cell${m3Selected === idx ? " selected" : ""}`;
+      btn.textContent = gem;
+      btn.disabled = m3Moves <= 0 || m3Won;
+      btn.addEventListener("click", () => {
+        if (m3Moves <= 0 || m3Won) return;
+        if (m3Selected === null) {
+          m3Selected = idx;
+          renderMatch3();
+          return;
+        }
+        const r1 = Math.floor(m3Selected / 6), c1 = m3Selected % 6;
+        const r2 = Math.floor(idx / 6), c2 = idx % 6;
+        if (Math.abs(r1 - r2) + Math.abs(c1 - c2) === 1) {
+          const tmp = m3Grid[m3Selected];
+          m3Grid[m3Selected] = m3Grid[idx];
+          m3Grid[idx] = tmp;
+          const cleared = resolveM3Board();
+          if (cleared > 0) {
+            m3Moves -= 1;
+            m3Score += cleared * 10;
+            if (m3Score >= 120 && !m3Won) {
+              m3Won = true;
+              earnMoney(1500);
+              state.township.bricks += 2;
+              state.township.glass += 2;
+              state.township.cash += 5;
+              addXp(60);
+              m3StatusEl.textContent = "🎉 ¡Victoria! +1.500 €, +2 ladrillos, +2 cristales y +5 Billetes gratis.";
+              announce("💎 ¡Ganaste en Match-3! +1.500 €, materiales y +5 Billetes gratis.");
+              updateHud();
+              saveGame();
+            } else if (m3Moves <= 0) {
+              m3StatusEl.textContent = "¡Sin movimientos! Pulsa Nueva partida para intentarlo otra vez.";
+            }
+          } else {
+            m3Grid[idx] = m3Grid[m3Selected];
+            m3Grid[m3Selected] = tmp;
+          }
+          m3Selected = null;
+        } else {
+          m3Selected = idx === m3Selected ? null : idx;
+        }
+        renderMatch3();
+      });
+      match3BoardEl.appendChild(btn);
+    });
+  }
+
+  if (elements.openMatch3Btn && match3Modal) {
+    elements.openMatch3Btn.addEventListener("click", () => {
+      match3Modal.hidden = false;
+      initMatch3();
+    });
+  }
+  if (match3Close && match3Modal) match3Close.addEventListener("click", () => { match3Modal.hidden = true; });
+  if (m3RestartBtn) m3RestartBtn.addEventListener("click", initMatch3);
 
   restoreSession();
   loadGame();

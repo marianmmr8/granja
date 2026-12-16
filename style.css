@@ -785,3 +785,139 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
 .zone-popover-actions button {
   flex: 1;
 }
+
+.zone-popover {
+  left: auto;
+  right: 0.75rem;
+  top: 0.75rem;
+  transform: none;
+  width: min(86%, 310px);
+}
+
+.plot-seed-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.plot-seed-btn {
+  border: 1px solid #bfd2ad;
+  background: #f8fcf4;
+  color: #2c4322;
+  border-radius: 8px;
+  padding: 0.28rem 0.48rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.plot-seed-btn:hover:not(:disabled) {
+  background: #dcfce7;
+  border-color: #16a34a;
+}
+
+.plot-seed-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.level-pill {
+  background: #fef9c3;
+  border-color: #eab308;
+  color: #713f12;
+  font-weight: 700;
+}
+
+.pop-pill {
+  background: #e0f2fe;
+  border-color: #38bdf8;
+  color: #0c4a6e;
+  font-weight: 700;
+}
+
+.cash-pill {
+  background: #dcfce7;
+  border-color: #22c55e;
+  color: #14532d;
+  font-weight: 700;
+}
+
+.materials-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  justify-content: space-between;
+  padding: 0.5rem 0.75rem;
+  border-radius: 12px;
+  background: #f3f7ec;
+  border: 1px solid rgba(61, 125, 52, 0.18);
+  font-size: 0.85rem;
+  margin-bottom: 0.65rem;
+}
+
+.township-grid {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.mine-modal,
+.match3-modal {
+  width: min(94vw, 420px);
+}
+
+.mine-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.4rem;
+}
+
+.mine-tile {
+  aspect-ratio: 1;
+  border: 2px solid #785a3c;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #9c7a54, #6e5034);
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mine-tile.dug {
+  background: #e9e2d3;
+  border-color: #c7bba6;
+  color: #4a3a28;
+  cursor: default;
+}
+
+.match3-board {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.35rem;
+  background: #e8f1df;
+  padding: 0.45rem;
+  border-radius: 14px;
+  border: 2px solid #bcd4a6;
+}
+
+.m3-cell {
+  aspect-ratio: 1;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 1.35rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
+  transition: transform 0.1s ease, border-color 0.12s ease;
+}
+
+.m3-cell.selected {
+  border-color: #16a34a;
+  background: #dcfce7;
+  transform: scale(1.08);
+}
