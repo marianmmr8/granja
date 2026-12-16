@@ -39,140 +39,37 @@
       if (savedUser && users[savedUser]) currentUser = savedUser;
     } catch (e) { }
   }
-  const CROPS = {
-    verduras: { name: "Verduras", icon: "🥕", cost: 5, growMs: 4000, value: 15, color: [0.98, 0.53, 0.12], category: "food" },
-    rosas: { name: "Rosas", icon: "🌹", cost: 15, growMs: 8000, value: 45, color: [0.91, 0.2, 0.36], category: "flower" },
-    claveles: { name: "Claveles", icon: "🌺", cost: 12, growMs: 6500, value: 36, color: [0.95, 0.32, 0.55], category: "flower" },
-    tulipanes: { name: "Tulipanes", icon: "🌷", cost: 14, growMs: 7000, value: 42, color: [0.97, 0.45, 0.64], category: "flower" },
-    girasoles: { name: "Girasoles", icon: "🌻", cost: 16, growMs: 8500, value: 50, color: [0.99, 0.82, 0.14], category: "flower" },
-    lavanda: { name: "Lavanda", icon: "🪻", cost: 18, growMs: 9000, value: 58, color: [0.62, 0.42, 0.88], category: "flower" },
-    margaritas: { name: "Margaritas", icon: "🌼", cost: 10, growMs: 5500, value: 30, color: [0.99, 0.96, 0.82], category: "flower" },
-    orquideas: { name: "Orquídeas", icon: "🌸", cost: 22, growMs: 9500, value: 72, color: [0.96, 0.52, 0.86], category: "flower" },
-    lirios: { name: "Lirios", icon: "🪷", cost: 20, growMs: 9000, value: 65, color: [0.98, 0.72, 0.82], category: "flower" },
-    amapolas: { name: "Amapolas", icon: "🏵️", cost: 13, growMs: 6500, value: 39, color: [0.94, 0.24, 0.18], category: "flower" },
-    cereales: { name: "Cereales", icon: "🌾", cost: 8, growMs: 6000, value: 20, color: [0.88, 0.68, 0.23], category: "food" },
-    maiz: { name: "Maíz", icon: "🌽", cost: 10, growMs: 7000, value: 25, color: [0.96, 0.76, 0.19], category: "food" },
-    tomates: { name: "Tomates", icon: "🍅", cost: 12, growMs: 6500, value: 30, color: [0.88, 0.22, 0.16], category: "food" },
-    lechugas: { name: "Lechugas", icon: "🥬", cost: 8, growMs: 5000, value: 22, color: [0.35, 0.68, 0.28], category: "food" },
-    papas: { name: "Papas", icon: "🥔", cost: 10, growMs: 7000, value: 28, color: [0.66, 0.48, 0.27], category: "food" }
-  };
-  const RESOURCE_VALUES = {
-    verduras: CROPS.verduras.value,
-    rosas: CROPS.rosas.value,
-    claveles: CROPS.claveles.value,
-    tulipanes: CROPS.tulipanes.value,
-    girasoles: CROPS.girasoles.value,
-    lavanda: CROPS.lavanda.value,
-    margaritas: CROPS.margaritas.value,
-    orquideas: CROPS.orquideas.value,
-    lirios: CROPS.lirios.value,
-    amapolas: CROPS.amapolas.value,
-    cereales: CROPS.cereales.value,
-    maiz: CROPS.maiz.value,
-    tomates: CROPS.tomates.value,
-    lechugas: CROPS.lechugas.value,
-    papas: CROPS.papas.value,
-    eggs: 20,
-    leche: 28,
-    lana: 32,
-    carne: 36
-  };
-  const RESOURCE_NAMES = {
-    verduras: "verduras",
-    rosas: "rosas",
-    claveles: "claveles",
-    tulipanes: "tulipanes",
-    girasoles: "girasoles",
-    lavanda: "lavanda",
-    margaritas: "margaritas",
-    orquideas: "orquídeas",
-    lirios: "lirios",
-    amapolas: "amapolas",
-    cereales: "cereales",
-    maiz: "maíz",
-    tomates: "tomates",
-    lechugas: "lechugas",
-    papas: "papas",
-    eggs: "huevos",
-    leche: "leche",
-    lana: "lana",
-    carne: "carne"
-  };
-  const RESOURCE_SINGULAR = {
-    verduras: "verdura",
-    rosas: "rosa",
-    claveles: "clavel",
-    tulipanes: "tulipán",
-    girasoles: "girasol",
-    lavanda: "lavanda",
-    margaritas: "margarita",
-    orquideas: "orquídea",
-    lirios: "lirio",
-    amapolas: "amapola",
-    cereales: "cereal",
-    maiz: "maíz",
-    tomates: "tomate",
-    lechugas: "lechuga",
-    papas: "papa",
-    eggs: "huevo",
-    leche: "litro de leche",
-    lana: "vellón de lana",
-    carne: "ración de carne"
-  };
-  const RESOURCE_ICONS = {
-    verduras: "🥕", rosas: "🌹", claveles: "🌺", tulipanes: "🌷", girasoles: "🌻", lavanda: "🪻",
-    margaritas: "🌼", orquideas: "🌸", lirios: "🪷", amapolas: "🏵️",
-    cereales: "🌾", maiz: "🌽", tomates: "🍅", lechugas: "🥬", papas: "🥔",
-    eggs: "🥚", leche: "🥛", lana: "🧶", carne: "🥩"
-  };
+  const {
+    CROPS,
+    ANIMAL_UNLOCK_LEVEL,
+    RESOURCE_VALUES,
+    RESOURCE_NAMES,
+    RESOURCE_SINGULAR,
+    RESOURCE_ICONS,
+    CITY_SHOPS,
+    TOWN_BUILDINGS,
+    UNLOCK_ZONES,
+    SHOP_RECIPES,
+    MISSION_DEFS,
+    ORDER_CUSTOMERS
+  } = window.GranjaData;
+  const { writeModelMatrix, computeViewProjection } = window.GranjaMath3D;
+
+  // Unified shop state (completed recipe counts per shop)
   const BUSINESS_SUPPLIES = {
-    bakery: ["cereales", "eggs", "leche"],
-    restaurant: ["carne", "tomates", "lechugas", "papas", "eggs"],
+    bakery: ["cereales", "eggs", "leche", "maiz"],
+    restaurant: ["verduras", "tomates", "lechugas", "papas", "eggs"],
     clothing: ["lana"],
     florist: ["rosas", "claveles", "tulipanes", "girasoles", "lavanda", "margaritas", "orquideas", "lirios", "amapolas"]
   };
   const BUSINESS_ARTICLES = { bakery: "La", restaurant: "El", clothing: "La", florist: "La" };
   function createBusinessState() {
     return {
-      bakery: {
-        stock: { cereales: 0, eggs: 0, leche: 0, harina: 0 },
-        products: { pan: 0, tartas: 0 },
-        sold: { pan: 0, tartas: 0 }
-      },
-      restaurant: {
-        stock: { carne: 0, tomates: 0, lechugas: 0, papas: 0, eggs: 0 },
-        products: { platos: 0 },
-        sold: 0
-      },
-      clothing: {
-        stock: { lana: 0 },
-        products: { ropa: 0 },
-        sold: 0
-      },
-      florist: {
-        stock: { rosas: 0, claveles: 0, tulipanes: 0, girasoles: 0, lavanda: 0, margaritas: 0, orquideas: 0, lirios: 0, amapolas: 0 },
-        products: { ramos: 0 },
-        sold: 0
-      }
+      bakery: { stock: { cereales: 0, eggs: 0, leche: 0, harina: 0 }, products: { pan: 0, tartas: 0 }, sold: { pan: 0, tartas: 0 } },
+      restaurant: { stock: { carne: 0, tomates: 0, lechugas: 0, papas: 0, eggs: 0 }, products: { platos: 0 }, sold: 0 },
+      clothing: { stock: { lana: 0 }, products: { ropa: 0 }, sold: 0 },
+      florist: { stock: { rosas: 0, claveles: 0, tulipanes: 0, girasoles: 0, lavanda: 0, margaritas: 0, orquideas: 0, lirios: 0, amapolas: 0 }, products: { ramos: 0 }, sold: 0 }
     };
-  }
-  function validCountRecord(record, keys) {
-    return record && keys.every(key => Number.isInteger(record[key]) && record[key] >= 0);
-  }
-  function validBusinessState(businesses) {
-    return businesses &&
-      businesses.bakery &&
-      validCountRecord(businesses.bakery.stock, ["cereales", "eggs", "leche", "harina"]) &&
-      validCountRecord(businesses.bakery.products, ["pan", "tartas"]) &&
-      validCountRecord(businesses.bakery.sold, ["pan", "tartas"]) &&
-      businesses.restaurant &&
-      validCountRecord(businesses.restaurant.stock, ["carne", "tomates", "lechugas", "papas", "eggs"]) &&
-      validCountRecord(businesses.restaurant.products, ["platos"]) &&
-      Number.isInteger(businesses.restaurant.sold) && businesses.restaurant.sold >= 0 &&
-      businesses.clothing &&
-      validCountRecord(businesses.clothing.stock, ["lana"]) &&
-      validCountRecord(businesses.clothing.products, ["ropa"]) &&
-      Number.isInteger(businesses.clothing.sold) && businesses.clothing.sold >= 0;
   }
   const PLOT_SPOTS = [
     { x: -5, z: -7.5, zone: "food" }, { x: -5, z: 7.5, zone: "flower" },
@@ -195,12 +92,6 @@
   ];
   const COW_PEN = { x: -20, z: 0, growRight: false };
   const SHEEP_PEN = { x: -20, z: 12, growRight: false };
-  const CITY_SHOPS = {
-    bakery: { name: "panadería", x: 26, z: -10.5 },
-    restaurant: { name: "restaurante", x: 26, z: -3.5 },
-    clothing: { name: "tienda de ropa", x: 26, z: 3.5 },
-    florist: { name: "floristería", x: 26, z: 10.5 }
-  };
   const CUSTOMER_COLORS = [
     { shirt: [0.83, 0.35, 0.42], pants: [0.24, 0.37, 0.56] },
     { shirt: [0.3, 0.55, 0.78], pants: [0.42, 0.32, 0.22] },
@@ -210,12 +101,8 @@
   let bulkMode = 1;
   let activeEvent = null;
   let nextEventAt = Date.now() + 45000;
-  const TOWN_BUILDINGS = {
-    library: { name: "Biblioteca", cost: 3000, x: 33, z: -10.5, icon: "📚" },
-    burger: { name: "Hamburguesería", cost: 4500, x: 33, z: -3.5, icon: "🍔" },
-    hotel: { name: "Hotel Rural", cost: 7000, x: 33, z: 3.5, icon: "🏨" },
-    helipad: { name: "Helipuerto", cost: 10000, x: 33, z: 10.5, icon: "🚁" }
-  };
+  let timeOfDayMode = "auto"; // "auto" | "day" | "sunset" | "night"
+  let walkTarget = null;
   let cameraZoom = 1.0;
   let aerialView = false;
   let camPanX = 0;
@@ -268,6 +155,7 @@
       level: 1,
       houses: 1,
       cash: 10,
+      barnCapacity: 60,
       bricks: 0,
       glass: 0,
       tools: 0,
@@ -279,11 +167,6 @@
       trainReturnsAt: 0
     };
   }
-  const UNLOCK_ZONES = {
-    river: { name: "Ribera del Río", cost: 2500, x: -11, z: 16 },
-    mountain: { name: "Mirador de Montaña", cost: 6000, x: -30, z: -20 },
-    district: { name: "Distrito Urbano Sur", cost: 12000, x: 26, z: 18 }
-  };
   const state = {
     money: 500,
     totalEarned: 0,
@@ -378,23 +261,11 @@
     interactionTitle: document.getElementById("interaction-title"),
     interactionDescription: document.getElementById("interaction-description"),
     interactButton: document.getElementById("interact-button"),
-    seedButtons: {
-      verduras: document.getElementById("select-vegetables"),
-      rosas: document.getElementById("select-roses"),
-      claveles: document.getElementById("select-carnations"),
-      tulipanes: document.getElementById("select-tulips"),
-      girasoles: document.getElementById("select-sunflowers"),
-      lavanda: document.getElementById("select-lavender"),
-      margaritas: document.getElementById("select-daisies"),
-      orquideas: document.getElementById("select-orchids"),
-      lirios: document.getElementById("select-lilies"),
-      amapolas: document.getElementById("select-poppies"),
-      cereales: document.getElementById("select-cereals"),
-      maiz: document.getElementById("select-corn"),
-      tomates: document.getElementById("select-tomatoes"),
-      lechugas: document.getElementById("select-lettuce"),
-      papas: document.getElementById("select-potatoes")
-    },
+    seedPicker: document.getElementById("seed-picker"),
+    barnPill: document.getElementById("barn-pill"),
+    barnCapLabel: document.getElementById("barn-cap-label"),
+    upgradeBarnBtn: document.getElementById("upgrade-barn-btn"),
+    seedButtons: {},
     canvas: document.getElementById("farm-canvas"),
     zoneSignsLayer: document.getElementById("zone-signs-layer"),
     zonePopover: document.getElementById("zone-popover"),
@@ -411,6 +282,87 @@
   const nextPlotPrice = () => 50 + Math.max(0, state.plots.length - 2) * 50;
   const nextWorkerPrice = () => 80 + state.workers * 80;
   const inventoryCount = () => Object.values(state.inventory).reduce((total, amount) => total + amount, 0);
+  const barnFreeSpace = () => Math.max(0, (state.township.barnCapacity || 60) - inventoryCount());
+  const isCropUnlocked = key => (CROPS[key] ? state.township.level >= (CROPS[key].unlockLevel || 1) : false);
+
+  function storeInBarn(key, amount) {
+    const free = barnFreeSpace();
+    if (free <= 0) {
+      announce("🏠 ¡Granero lleno! Vende productos o amplíalo con materiales del tren.");
+      return 0;
+    }
+    const stored = Math.min(free, amount);
+    state.inventory[key] = (state.inventory[key] || 0) + stored;
+    if (stored < amount) {
+      announce("🏠 Granero al límite: parte de la recogida quedó esperando.");
+    }
+    return stored;
+  }
+
+  function hasMaterials(mats) {
+    if (!mats) return true;
+    const ts = state.township;
+    return ts.bricks >= (mats.bricks || 0) && ts.glass >= (mats.glass || 0) && ts.tools >= (mats.tools || 0);
+  }
+
+  function spendMaterials(mats) {
+    if (!mats) return;
+    state.township.bricks -= (mats.bricks || 0);
+    state.township.glass -= (mats.glass || 0);
+    state.township.tools -= (mats.tools || 0);
+  }
+
+  function formatMatCost(mats) {
+    if (!mats) return "";
+    const parts = [];
+    if (mats.bricks) parts.push(`${mats.bricks}🧱`);
+    if (mats.glass) parts.push(`${mats.glass}🪟`);
+    if (mats.tools) parts.push(`${mats.tools}🛠️`);
+    return parts.join(" ");
+  }
+
+  function buildSeedPickerDOM() {
+    if (!elements.seedPicker) return;
+    elements.seedPicker.replaceChildren();
+    elements.seedButtons = {};
+    const makeGroup = (label, cat) => {
+      const span = document.createElement("span");
+      span.className = cat === "flower" ? "seed-group-label" : "";
+      span.textContent = label;
+      elements.seedPicker.appendChild(span);
+      Object.entries(CROPS).filter(([, c]) => c.category === cat).forEach(([key, crop]) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `seed-choice${cat === "flower" ? " flower-choice" : ""}${selectedSeed === key ? " selected" : ""}`;
+        btn.setAttribute("aria-pressed", String(selectedSeed === key));
+        btn.addEventListener("click", () => {
+          if (!isCropUnlocked(key)) {
+            announce(`🔒 ${crop.name} se desbloquea al Nivel ${crop.unlockLevel}.`);
+            return;
+          }
+          selectSeed(key);
+        });
+        elements.seedButtons[key] = btn;
+        elements.seedPicker.appendChild(btn);
+      });
+    };
+    makeGroup("Alimentos:", "food");
+    makeGroup("Flores (Floristería):", "flower");
+  }
+
+  function refreshSeedButtons() {
+    Object.entries(elements.seedButtons).forEach(([key, btn]) => {
+      if (!btn) return;
+      const crop = CROPS[key];
+      const unlocked = isCropUnlocked(key);
+      btn.classList.toggle("locked", !unlocked);
+      btn.classList.toggle("selected", unlocked && selectedSeed === key);
+      const label = unlocked
+        ? `${crop.icon} ${crop.name} · ${crop.cost} €`
+        : `🔒 ${crop.name} (Nv.${crop.unlockLevel})`;
+      if (btn.textContent !== label) btn.textContent = label;
+    });
+  }
   let selectedSeed = "verduras";
   let nearbyTarget = null;
   const visitors = [];
@@ -482,6 +434,64 @@
     );
   }
 
+  function migrateSave(saved) {
+    if (!saved || typeof saved !== "object") return null;
+    const v = Number(saved.version) || 1;
+    const out = { ...saved, version: 6 };
+    if (v < 4 && !out.businesses) out.businesses = createBusinessState();
+    if (!out.township || typeof out.township !== "object") {
+      out.township = createTownshipState();
+    }
+    // Ensure migrated saves never start with a barn smaller than current items
+    if (!Number.isInteger(out.township.barnCapacity) || out.township.barnCapacity < 60) {
+      const existingItems = out.inventory && typeof out.inventory === "object"
+        ? Object.values(out.inventory).reduce((s, n) => s + (Number.isInteger(n) && n > 0 ? n : 0), 0)
+        : 0;
+      out.township.barnCapacity = Math.max(60, Math.ceil((existingItems + 20) / 30) * 30);
+    }
+    return out;
+  }
+
+  function simulateOfflineProgress(offlineSeconds) {
+    const ms = offlineSeconds * 1000;
+    let ripeCrops = 0;
+    state.plots.forEach(p => {
+      if (p.crop) {
+        p.crop.plantedAt -= ms;
+        if (Date.now() - p.crop.plantedAt >= p.crop.growMs) ripeCrops += 1;
+      }
+    });
+    const newEggs = state.hens * Math.floor(offlineSeconds / 5);
+    const newMilk = state.cows * Math.floor(offlineSeconds / 8);
+    const newWool = state.sheep * Math.floor(offlineSeconds / 10);
+    // Cap raw pen accumulation at 60 per pen while away so it feels natural
+    const addedEggs = Math.min(60, newEggs);
+    const addedMilk = Math.min(60, newMilk);
+    const addedWool = Math.min(60, newWool);
+    state.eggs += addedEggs;
+    state.milk += addedMilk;
+    state.wool += addedWool;
+    let workerCoins = 0;
+    if (state.workers > 0) {
+      workerCoins = Math.floor(state.workers * 12 * (offlineSeconds / 10));
+      if (workerCoins > 0) earnMoney(workerCoins);
+    }
+    const trainArrived = state.township.trainReturnsAt > 0 && state.township.trainReturnsAt <= Date.now();
+    const parts = [];
+    if (ripeCrops > 0) parts.push(`${ripeCrops} cosechas listas`);
+    if (addedEggs > 0) parts.push(`+${addedEggs} 🥚`);
+    if (addedMilk > 0) parts.push(`+${addedMilk} 🥛`);
+    if (addedWool > 0) parts.push(`+${addedWool} 🧶`);
+    if (trainArrived) parts.push("🚂 tu tren llegó");
+    if (workerCoins > 0) parts.push(`+${euro(workerCoins)} de operarios`);
+    if (parts.length > 0) {
+      elements.interactionTitle.textContent = "🌙 ¡Tu ciudad siguió trabajando!";
+      elements.interactionDescription.textContent = `Tras ${Math.max(1, Math.floor(offlineSeconds / 60))} min fuera: ${parts.join(" · ")}.`;
+      announce(`Progreso offline: ${parts.join(", ")}.`);
+    }
+  }
+
+  let pendingSaveData = null;
   function loadGame() {
     let rawSave;
     try {
@@ -494,8 +504,8 @@
     if (!rawSave) return;
 
     try {
-      const saved = JSON.parse(rawSave);
-      if (!saved || typeof saved !== "object") return;
+      const saved = migrateSave(JSON.parse(rawSave));
+      if (!saved) return;
 
       if (Number.isFinite(saved.money) && saved.money >= 0) state.money = saved.money;
       if (Array.isArray(saved.plots) && saved.plots.length >= 2) {
@@ -616,15 +626,15 @@
       }
       const savedLastTick = Number.isFinite(saved.lastTick) ? saved.lastTick : Date.now();
       state.lastTick = Date.now();
+      pendingSaveData = {
+        villageOrders: Array.isArray(saved.villageOrders) ? saved.villageOrders : null,
+        trainCargo: Array.isArray(saved.trainCargo) ? saved.trainCargo : null,
+        planeCargo: Array.isArray(saved.planeCargo) ? saved.planeCargo : null,
+        activeShopComandas: saved.activeShopComandas && typeof saved.activeShopComandas === "object" ? saved.activeShopComandas : null
+      };
       const offlineSeconds = Math.min(28800, Math.max(0, (state.lastTick - savedLastTick) / 1000));
       if (offlineSeconds >= 10) {
-        const offlineEarned = Math.floor(productionPerSecond() * offlineSeconds * 0.5);
-        if (offlineEarned > 0) {
-          earnMoney(offlineEarned);
-          elements.interactionTitle.textContent = "🌙 ¡Ganancias offline!";
-          elements.interactionDescription.textContent = `Mientras no estabas (${Math.floor(offlineSeconds / 60)} min), tu granja generó ${euro(offlineEarned)}.`;
-          announce(`Ganancias offline: +${euro(offlineEarned)}.`);
-        }
+        simulateOfflineProgress(offlineSeconds);
       }
     } catch (error) {
       console.error("No se pudo recuperar la partida guardada.", error);
@@ -632,11 +642,16 @@
     }
   }
 
-  function saveGame() {
+  let saveTimerId = null;
+  function flushSave() {
     if (preserveUnreadableSave) return;
+    if (saveTimerId) {
+      window.clearTimeout(saveTimerId);
+      saveTimerId = null;
+    }
     try {
       window.localStorage.setItem(getActiveSaveKey(), JSON.stringify({
-        version: 5,
+        version: 6,
         money: state.money,
         plots: state.plots,
         player: state.player,
@@ -662,6 +677,10 @@
         unlockedZones: state.unlockedZones,
         township: state.township,
         missions: state.missions,
+        villageOrders,
+        trainCargo,
+        planeCargo,
+        activeShopComandas,
         totalEarned: state.totalEarned,
         nextMilestone: state.nextMilestone,
         goldenSeeds: state.goldenSeeds,
@@ -674,6 +693,14 @@
       saveErrorMessage = "No se pudo guardar. Revisa el almacenamiento del navegador.";
       elements.saveStatus.textContent = saveErrorMessage;
     }
+  }
+
+  function saveGame() {
+    if (preserveUnreadableSave || saveTimerId) return;
+    saveTimerId = window.setTimeout(() => {
+      saveTimerId = null;
+      flushSave();
+    }, 600);
   }
 
   function showFloating(text, anchor) {
@@ -746,16 +773,24 @@
     const cowCount = getBulkCount(180);
     const sheepCount = getBulkCount(130);
     const henCount = getBulkCount(30);
+    const lvl = state.township.level;
+    const cowLocked = lvl < ANIMAL_UNLOCK_LEVEL.cow;
+    const sheepLocked = lvl < ANIMAL_UNLOCK_LEVEL.sheep;
     elements.cowCount.textContent = String(state.cows);
-    elements.cowStatus.textContent = `${state.milk} ${state.milk === 1 ? "litro listo" : "litros listos"}${state.workers ? " · los operarios la recogerán y llevarán a la panadería." : " para recoger junto al establo."}`;
-    elements.buyCow.textContent = cowCount > 1 ? `${cowCount}x · ${euro(cowCount * 180)}` : "180 €";
-    elements.buyCow.disabled = state.money < cowCount * 180;
+    elements.cowStatus.textContent = cowLocked
+      ? `🔒 Se desbloquea al Nivel ${ANIMAL_UNLOCK_LEVEL.cow}.`
+      : `${state.milk} ${state.milk === 1 ? "litro listo" : "litros listos"} en el establo.`;
+    elements.buyCow.textContent = cowLocked ? `🔒 Nv.${ANIMAL_UNLOCK_LEVEL.cow}` : (cowCount > 1 ? `${cowCount}x · ${euro(cowCount * 180)}` : "180 €");
+    elements.buyCow.disabled = cowLocked || state.money < cowCount * 180;
     elements.sheepCount.textContent = String(state.sheep);
-    elements.sheepStatus.textContent = `${state.wool} ${state.wool === 1 ? "vellón listo" : "vellones listos"}${state.workers ? " · los operarios la recogerán y llevarán a la tienda de ropa." : " para recoger en la pradera."}`;
-    elements.buySheep.textContent = sheepCount > 1 ? `${sheepCount}x · ${euro(sheepCount * 130)}` : "130 €";
-    elements.buySheep.disabled = state.money < sheepCount * 130;
+    elements.sheepStatus.textContent = sheepLocked
+      ? `🔒 Se desbloquea al Nivel ${ANIMAL_UNLOCK_LEVEL.sheep}.`
+      : `${state.wool} ${state.wool === 1 ? "vellón listo" : "vellones listos"} en la pradera.`;
+    elements.buySheep.textContent = sheepLocked ? `🔒 Nv.${ANIMAL_UNLOCK_LEVEL.sheep}` : (sheepCount > 1 ? `${sheepCount}x · ${euro(sheepCount * 130)}` : "130 €");
+    elements.buySheep.disabled = sheepLocked || state.money < sheepCount * 130;
     elements.buyHen.innerHTML = `<span aria-hidden="true">🐣</span> Comprar ${henCount} ${henCount === 1 ? "gallina" : "gallinas"} <strong>${euro(henCount * 30)}</strong>`;
     elements.buyHen.disabled = state.money < henCount * 30;
+    refreshSeedButtons();
     elements.goldenSeedsBadge.textContent = `${state.goldenSeeds} 🌱`;
     const pendingSeeds = Math.floor(state.totalEarned / MILESTONE_STEP);
     elements.prestigeButton.disabled = pendingSeeds < 1;
@@ -773,17 +808,23 @@
     const restaurant = state.businesses.restaurant;
     const clothing = state.businesses.clothing;
     const florist = state.businesses.florist;
-    elements.bakeryStatus.textContent =
-      `Harina ${bakery.stock.harina} · Pan ${bakery.products.pan} · Tartas ${bakery.products.tartas} · Vendidos ${bakery.sold.pan + bakery.sold.tartas}`;
-    elements.restaurantStatus.textContent =
-      `Ingredientes ${Object.values(restaurant.stock).reduce((sum, amount) => sum + amount, 0)} · Platos ${restaurant.products.platos} · Vendidos ${restaurant.sold}`;
-    elements.clothingStatus.textContent =
-      `Lana ${clothing.stock.lana} · Prendas ${clothing.products.ropa} · Vendidas ${clothing.sold}`;
-    const totalFlowers = Object.values(florist.stock).reduce((sum, amount) => sum + amount, 0);
-    elements.floristStatus.textContent =
-      `Flores ${totalFlowers} · Ramos ${florist.products.ramos} · Vendidos ${florist.sold}`;
+    const bakerySold = (bakery.sold.pan || 0) + (bakery.sold.tartas || 0);
+    elements.bakeryStatus.textContent = `Receta activa: ${activeShopComandas.bakery.name} · Completados: ${bakerySold}`;
+    elements.restaurantStatus.textContent = `Receta activa: ${activeShopComandas.restaurant.name} · Completados: ${restaurant.sold}`;
+    elements.clothingStatus.textContent = `Receta activa: ${activeShopComandas.clothing.name} · Completados: ${clothing.sold}`;
+    elements.floristStatus.textContent = `Receta activa: ${activeShopComandas.florist.name} · Completados: ${florist.sold}`;
     renderOrders();
-    elements.inventoryTotal.textContent = `${inventoryCount()} en la mochila`;
+    const invNow = inventoryCount();
+    const barnCap = state.township.barnCapacity || 60;
+    elements.inventoryTotal.textContent = `Granero: ${invNow} / ${barnCap}`;
+    if (elements.barnPill) elements.barnPill.classList.toggle("full", invNow >= barnCap);
+    if (elements.barnCapLabel) elements.barnCapLabel.textContent = String(barnCap);
+    if (elements.upgradeBarnBtn) {
+      const steps = Math.max(1, Math.floor((barnCap - 30) / 30));
+      const barnMats = { bricks: 1 + steps, glass: 1 + steps, tools: 2 + steps };
+      elements.upgradeBarnBtn.textContent = formatMatCost(barnMats);
+      elements.upgradeBarnBtn.disabled = !hasMaterials(barnMats);
+    }
     elements.workerDescription.textContent = state.workers
       ? `${state.workers} ${state.workers === 1 ? "operario siembra" : "operarios siembran"} el cultivo elegido, recogen productos y abastecen las tiendas.`
       : "Siembran el cultivo elegido, recogen productos y abastecen las tiendas.";
@@ -798,24 +839,53 @@
     elements.buyWorkers.textContent = state.workers >= MAX_WORKERS ? "Máximo" : euro(nextWorkerPrice());
     setUpgradeButton(elements.buyWatering, state.watering, state.money < 150, "150 €", "Instalado");
     setUpgradeButton(elements.buyTractor, state.tractor, state.money < 1000, "1.000 €", "Comprado");
-    if (elements.buyLibrary) setUpgradeButton(elements.buyLibrary, state.buildings.library, state.money < 3000, "3.000 €", "Construida");
-    if (elements.buyBurger) setUpgradeButton(elements.buyBurger, state.buildings.burger, state.money < 4500, "4.500 €", "Construida");
-    if (elements.buyHotel) setUpgradeButton(elements.buyHotel, state.buildings.hotel, state.money < 7000, "7.000 €", "Construido");
-    if (elements.buyHelipad) setUpgradeButton(elements.buyHelipad, state.buildings.helipad, state.money < 10000, "10.000 €", "Construido");
+    const setBuildingBtn = (btn, built, def, doneText) => {
+      if (!btn || !def) return;
+      if (built) {
+        setUpgradeButton(btn, true, false, "", doneText);
+        return;
+      }
+      if (state.township.level < (def.unlockLevel || 1)) {
+        btn.disabled = true;
+        btn.classList.remove("purchased");
+        btn.textContent = `🔒 Nv.${def.unlockLevel}`;
+        return;
+      }
+      const label = `${euro(def.cost)} · ${formatMatCost(def.materials)}`;
+      const cannot = state.money < def.cost || !hasMaterials(def.materials);
+      setUpgradeButton(btn, false, cannot, label, doneText);
+    };
+    setBuildingBtn(elements.buyLibrary, state.buildings.library, TOWN_BUILDINGS.library, "Construida");
+    setBuildingBtn(elements.buyBurger, state.buildings.burger, TOWN_BUILDINGS.burger, "Construida");
+    setBuildingBtn(elements.buyHotel, state.buildings.hotel, TOWN_BUILDINGS.hotel, "Construido");
+    setBuildingBtn(elements.buyHelipad, state.buildings.helipad, TOWN_BUILDINGS.helipad, "Construido");
     const uRiver = document.getElementById("unlock-river");
     const uMountain = document.getElementById("unlock-mountain");
     const uDistrict = document.getElementById("unlock-district");
-    if (uRiver) setUpgradeButton(uRiver, state.unlockedZones.river, state.money < 2500, "2.500 €", "Desbloqueada");
-    if (uMountain) setUpgradeButton(uMountain, state.unlockedZones.mountain, state.money < 6000, "6.000 €", "Desbloqueada");
-    if (uDistrict) setUpgradeButton(uDistrict, state.unlockedZones.district, state.money < 12000, "12.000 €", "Desbloqueada");
+    setBuildingBtn(uRiver, state.unlockedZones.river, UNLOCK_ZONES.river, "Desbloqueada");
+    setBuildingBtn(uMountain, state.unlockedZones.mountain, UNLOCK_ZONES.mountain, "Desbloqueada");
+    setBuildingBtn(uDistrict, state.unlockedZones.district, UNLOCK_ZONES.district, "Desbloqueada");
     updateTownshipHud();
     if (saveErrorMessage) elements.saveStatus.textContent = saveErrorMessage;
   }
 
   function addXp(points) {
     if (!Number.isFinite(points) || points <= 0) return;
+    const gained = Math.floor(points);
     const ts = state.township;
-    ts.xp += Math.floor(points);
+    ts.xp += gained;
+    if (elements.cityLevel) {
+      const fx = document.createElement("div");
+      fx.className = "harvest-fx xp-fx";
+      fx.style.left = `${45 + (Math.random() * 12)}%`;
+      fx.style.top = "14%";
+      fx.textContent = `+${gained} XP ⭐`;
+      const layer = document.getElementById("fx-layer");
+      if (layer) {
+        layer.appendChild(fx);
+        window.setTimeout(() => fx.remove(), 900);
+      }
+    }
     while (ts.xp >= ts.level * 120) {
       ts.xp -= ts.level * 120;
       ts.level += 1;
@@ -823,7 +893,7 @@
       ts.picks += 3;
       state.money += ts.level * 250;
       playSfx("levelup");
-      announce(`⭐ ¡Subiste a Nivel ${ts.level}! +5 Billetes gratis, +3 picos y +${euro(ts.level * 250)}.`);
+      announce(`⭐ ¡Subiste a Nivel ${ts.level}! Nuevos cultivos/edificios desbloqueados, +5 Billetes y +3 picos.`);
     }
   }
 
@@ -844,8 +914,10 @@
 
   function unlockZone(key) {
     const def = UNLOCK_ZONES[key];
-    if (!def || state.unlockedZones[key] || state.money < def.cost) return;
+    if (!def || state.unlockedZones[key]) return;
+    if (state.township.level < (def.unlockLevel || 1) || state.money < def.cost || !hasMaterials(def.materials)) return;
     state.money -= def.cost;
+    spendMaterials(def.materials);
     state.unlockedZones[key] = true;
     playSfx("levelup");
     addXp(75);
@@ -856,10 +928,14 @@
 
   function buyBuilding(key) {
     const def = TOWN_BUILDINGS[key];
-    if (!def || state.buildings[key] || state.money < def.cost) return;
+    if (!def || state.buildings[key]) return;
+    if (state.township.level < (def.unlockLevel || 1) || state.money < def.cost || !hasMaterials(def.materials)) return;
     state.money -= def.cost;
+    spendMaterials(def.materials);
     state.buildings[key] = true;
-    announce(`¡Has construido ${def.name} en el pueblo!`);
+    playSfx("levelup");
+    addXp(90);
+    announce(`🏗️ ¡Has construido ${def.name} en el pueblo!`);
     updateHud();
     updateInteractionUI();
     saveGame();
@@ -897,51 +973,84 @@
     announce(`¡Renacimiento completado! Tienes ${state.goldenSeeds} Semillas Doradas.`);
   }
 
-  const ORDER_CUSTOMERS = ["Doña Clara", "Chef Mateo", "Lucía", "Don Paco", "Florista Ana", "Panadero Luis"];
   const ORDER_KEYS = Object.keys(RESOURCE_VALUES).filter(k => k !== "carne");
   function createOrder() {
+    const unlockedPool = ORDER_KEYS.filter(k => !CROPS[k] || isCropUnlocked(k));
+    const pool = unlockedPool.length ? unlockedPool : ["verduras", "eggs"];
     const customer = ORDER_CUSTOMERS[Math.floor(Math.random() * ORDER_CUSTOMERS.length)];
-    const key = ORDER_KEYS[Math.floor(Math.random() * ORDER_KEYS.length)];
+    const key = pool[Math.floor(Math.random() * pool.length)];
     const qty = 2 + Math.floor(Math.random() * 5);
     const reward = Math.floor(qty * RESOURCE_VALUES[key] * 1.5 * (state.tractor ? 2 : 1));
-    return { customer, key, qty, reward };
+    return { customer, key, qty, reward, refreshUntil: 0 };
   }
   const villageOrders = [createOrder(), createOrder(), createOrder()];
+  let lastOrdersSig = "";
 
   function fulfillOrder(index) {
     const order = villageOrders[index];
-    if (!order || (state.inventory[order.key] || 0) < order.qty) return;
+    if (!order || order.refreshUntil > Date.now() || (state.inventory[order.key] || 0) < order.qty) return;
     state.inventory[order.key] -= order.qty;
     earnMoney(order.reward);
     announce(`¡Pedido de ${order.customer} entregado! Ganaste ${euro(order.reward)}.`);
     villageOrders[index] = createOrder();
+    lastOrdersSig = "";
     updateHud();
     updateInteractionUI();
     saveGame();
   }
 
+  function trashOrder(index) {
+    villageOrders[index] = { ...createOrder(), refreshUntil: Date.now() + 30000 };
+    lastOrdersSig = "";
+    updateHud();
+    saveGame();
+  }
+
   function renderOrders() {
     if (!elements.ordersList) return;
+    const now = Date.now();
+    const sig = villageOrders.map(o => {
+      const wait = o.refreshUntil > now ? Math.ceil((o.refreshUntil - now) / 1000) : 0;
+      return `${o.customer}:${o.key}:${o.qty}:${state.inventory[o.key] || 0}:${wait}`;
+    }).join("|");
+    if (sig === lastOrdersSig) return;
+    lastOrdersSig = sig;
     elements.ordersList.replaceChildren();
     villageOrders.forEach((order, index) => {
+      const card = document.createElement("article");
+      if (order.refreshUntil > now) {
+        const secs = Math.ceil((order.refreshUntil - now) / 1000);
+        card.className = "order-card";
+        card.innerHTML = `<div class="order-copy"><strong>⏳ Nuevo pedido en camino...</strong><span>Disponible en ${secs}s</span></div>`;
+        elements.ordersList.appendChild(card);
+        return;
+      }
       const have = state.inventory[order.key] || 0;
       const ready = have >= order.qty;
-      const card = document.createElement("article");
       card.className = `order-card${ready ? " ready" : ""}`;
       const copy = document.createElement("div");
       copy.className = "order-copy";
       const title = document.createElement("strong");
       title.textContent = `${RESOURCE_ICONS[order.key]} ${order.customer}: ${order.qty} ${RESOURCE_NAMES[order.key]}`;
       const sub = document.createElement("span");
-      sub.textContent = `Tienes ${have}/${order.qty} · Premio ${euro(order.reward)}`;
+      sub.textContent = `Granero ${have}/${order.qty} · Premio ${euro(order.reward)}`;
       copy.append(title, sub);
+      const actions = document.createElement("div");
+      actions.className = "order-actions";
+      const trashBtn = document.createElement("button");
+      trashBtn.type = "button";
+      trashBtn.className = "order-trash-btn";
+      trashBtn.title = "Descartar pedido (30s espera)";
+      trashBtn.textContent = "🗑️";
+      trashBtn.addEventListener("click", () => trashOrder(index));
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "order-btn";
       btn.disabled = !ready;
       btn.textContent = ready ? "Entregar" : "Falta";
       btn.addEventListener("click", () => fulfillOrder(index));
-      card.append(copy, btn);
+      actions.append(trashBtn, btn);
+      card.append(copy, actions);
       elements.ordersList.appendChild(card);
     });
   }
@@ -1295,43 +1404,43 @@
           announce("Todavía están creciendo. ¡Vuelve en un momento!");
           return;
         }
-        state.inventory[plot.crop.type] += 1;
+        if (!storeInBarn(plot.crop.type, 1)) return;
         plot.crop = null;
         showFloating(`+1 ${crop.icon}`, elements.interactButton);
-        announce(`Recogiste ${crop.name.toLowerCase()}. Llévalas al puesto para venderlas.`);
+        announce(`Recogiste ${crop.name.toLowerCase()} en el granero.`);
       }
     } else if (target.kind === "coop") {
       if (state.eggs === 0 || state.hens === 0) {
-        announce(state.hens === 0 ? "Compra 10 gallinas para tener huevos." : "Aún no hay huevos para recoger.");
+        announce(state.hens === 0 ? "Compra una gallina para tener huevos." : "Aún no hay huevos para recoger.");
         return;
       }
-      const collected = state.eggs;
-      state.inventory.eggs += collected;
-      state.eggs = 0;
-      showFloating(`+${collected} 🥚`, elements.interactButton);
-      announce(`Guardaste ${collected} ${collected === 1 ? "huevo" : "huevos"}. Llévalos al puesto para venderlos.`);
+      const stored = storeInBarn("eggs", state.eggs);
+      if (!stored) return;
+      state.eggs -= stored;
+      showFloating(`+${stored} 🥚`, elements.interactButton);
+      announce(`Guardaste ${stored} ${stored === 1 ? "huevo" : "huevos"} en el granero.`);
     } else if (target.kind === "cowPen") {
       if (state.milk === 0) {
         announce(state.cows === 0 ? "Compra una vaca para producir leche." : "Las vacas todavía están preparando leche.");
         return;
       }
-      const collected = state.milk;
-      state.inventory.leche += collected;
-      state.milk = 0;
-      showFloating(`+${collected} 🥛`, elements.interactButton);
-      announce(`Recogiste ${collected} ${collected === 1 ? "litro de leche" : "litros de leche"}.`);
+      const stored = storeInBarn("leche", state.milk);
+      if (!stored) return;
+      state.milk -= stored;
+      showFloating(`+${stored} 🥛`, elements.interactButton);
+      announce(`Guardaste ${stored} L de leche en el granero.`);
     } else if (target.kind === "sheepPen") {
       if (state.wool === 0) {
         announce(state.sheep === 0 ? "Compra una oveja para producir lana." : "Las ovejas todavía están preparando lana.");
         return;
       }
-      const collected = state.wool;
-      state.inventory.lana += collected;
-      state.wool = 0;
-      showFloating(`+${collected} 🧶`, elements.interactButton);
-      announce(`Recogiste ${collected} ${collected === 1 ? "vellón de lana" : "vellones de lana"}.`);
-    } else if (BUSINESS_SUPPLIES[target.kind]) {
-      deliverToBusiness(target.kind);
+      const stored = storeInBarn("lana", state.wool);
+      if (!stored) return;
+      state.wool -= stored;
+      showFloating(`+${stored} 🧶`, elements.interactButton);
+      announce(`Guardaste ${stored} de lana en el granero.`);
+    } else if (SHOP_RECIPES[target.kind]) {
+      if (canFulfillComanda(target.kind)) fulfillShopComanda(target.kind);
       return;
     } else {
       sellAtMarket();
@@ -1395,6 +1504,7 @@
   }
 
   function buyCow() {
+    if (state.township.level < ANIMAL_UNLOCK_LEVEL.cow) return;
     const count = getBulkCount(180);
     const cost = count * 180;
     if (state.money < cost) return;
@@ -1407,6 +1517,7 @@
   }
 
   function buySheep() {
+    if (state.township.level < ANIMAL_UNLOCK_LEVEL.sheep) return;
     const count = getBulkCount(130);
     const cost = count * 130;
     if (state.money < cost) return;
@@ -1475,19 +1586,28 @@
       uniform mat4 uViewProjection;
       uniform mat4 uModel;
       varying vec3 vNormal;
+      varying float vDist;
       void main() {
-        gl_Position = uViewProjection * uModel * vec4(aPosition, 1.0);
+        vec4 worldPos = uModel * vec4(aPosition, 1.0);
+        vec4 clipPos = uViewProjection * worldPos;
+        gl_Position = clipPos;
         vNormal = normalize(mat3(uModel) * aNormal);
+        vDist = clipPos.w;
       }
     `;
     const fragmentSource = `
       precision mediump float;
       uniform vec3 uColor;
+      uniform vec3 uFogColor;
+      uniform vec3 uLightTint;
       varying vec3 vNormal;
+      varying float vDist;
       void main() {
         vec3 lightDirection = normalize(vec3(-0.45, 0.85, 0.5));
-        float light = 0.62 + 0.38 * max(dot(normalize(vNormal), lightDirection), 0.0);
-        gl_FragColor = vec4(uColor * light, 1.0);
+        float light = 0.58 + 0.42 * max(dot(normalize(vNormal), lightDirection), 0.0);
+        vec3 lit = uColor * light * uLightTint;
+        float fog = clamp((vDist - 58.0) / 115.0, 0.0, 0.62);
+        gl_FragColor = vec4(mix(lit, uFogColor, fog), 1.0);
       }
     `;
     const vertexShader = compileShader(gl.VERTEX_SHADER, vertexSource);
@@ -1505,7 +1625,9 @@
       normal: gl.getAttribLocation(program, "aNormal"),
       viewProjection: gl.getUniformLocation(program, "uViewProjection"),
       model: gl.getUniformLocation(program, "uModel"),
-      color: gl.getUniformLocation(program, "uColor")
+      color: gl.getUniformLocation(program, "uColor"),
+      fogColor: gl.getUniformLocation(program, "uFogColor"),
+      lightTint: gl.getUniformLocation(program, "uLightTint")
     };
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
@@ -1690,9 +1812,13 @@
     gl.enableVertexAttribArray(locations.normal);
     gl.vertexAttribPointer(locations.normal, 3, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
-    gl.uniformMatrix4fv(locations.model, false, modelMatrix(x, y, z, sx, sy, sz, angle));
+    gl.uniformMatrix4fv(locations.model, false, writeModelMatrix(x, y, z, sx, sy, sz, angle || 0));
     gl.uniform3fv(locations.color, color);
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  function drawShadow(x, z, rx, rz) {
+    drawMesh(meshes.sphere, x + 0.18, -0.07, z - 0.12, rx, 0.03, rz, [0.19, 0.36, 0.17]);
   }
 
   function drawBox(x, y, z, sx, sy, sz, color, angle) {
@@ -1708,6 +1834,7 @@
   }
 
   function drawTree(x, z, size) {
+    drawShadow(x, z, 1.35 * size, 1.15 * size);
     drawBox(x, 0.55 * size, z, 0.28 * size, 1.1 * size, 0.28 * size, [0.43, 0.27, 0.14]);
     drawSphere(x, 1.45 * size, z, 1.2 * size, 1.35 * size, 1.2 * size, [0.2, 0.57, 0.24]);
     drawSphere(x - 0.35 * size, 1.28 * size, z + 0.17 * size, 0.72 * size, 0.78 * size, 0.72 * size, [0.31, 0.69, 0.28]);
@@ -1831,6 +1958,7 @@
     }[kind];
     const x = shop.x;
     const z = shop.z;
+    drawShadow(x, z, 4.3, 3.6);
     drawBox(x, 0.82, z, 3.8, 1.64, 3.2, palette.wall);
     drawCone(x, 1.92, z, 4.35, 0.8, 3.75, palette.roof);
     drawBox(x - 1.86, 0.66, z, 0.12, 1.25, 0.56, [0.4, 0.24, 0.16]);
@@ -2689,26 +2817,41 @@
       elements.canvas.height = height;
       gl.viewport(0, 0, width, height);
     }
-    if (activeEvent && activeEvent.kind === "golden_hour") {
-      gl.clearColor(0.95, 0.72, 0.44, 1);
-    } else if (activeEvent && activeEvent.kind === "rain") {
-      gl.clearColor(0.48, 0.6, 0.72, 1);
-    } else {
-      gl.clearColor(0.66, 0.85, 0.94, 1);
+    let sky = [0.66, 0.85, 0.94];
+    let tint = [1.0, 1.0, 1.0];
+    const autoPhase = (now / 90000) % 1;
+    const effectiveMode = timeOfDayMode !== "auto"
+      ? timeOfDayMode
+      : (activeEvent && activeEvent.kind === "golden_hour" ? "sunset"
+        : (activeEvent && activeEvent.kind === "rain" ? "rain"
+          : (autoPhase > 0.78 ? "night" : (autoPhase > 0.62 ? "sunset" : "day"))));
+    if (effectiveMode === "sunset") {
+      sky = [0.95, 0.68, 0.42];
+      tint = [1.06, 0.9, 0.76];
+    } else if (effectiveMode === "night") {
+      sky = [0.11, 0.17, 0.31];
+      tint = [0.58, 0.68, 0.92];
+    } else if (effectiveMode === "rain") {
+      sky = [0.48, 0.6, 0.72];
+      tint = [0.85, 0.9, 0.98];
     }
+    gl.clearColor(sky[0], sky[1], sky[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(program);
+    if (locations.fogColor) gl.uniform3fv(locations.fogColor, sky);
+    if (locations.lightTint) gl.uniform3fv(locations.lightTint, tint);
     const player = state.player;
     const eyeY = (aerialView ? 48 : 28) * cameraZoom;
     const eyeZOffset = (aerialView ? 24 : 32) * cameraZoom;
     const focusX = (aerialView ? 6 : player.x * 0.55 + 2) + camPanX;
     const focusZ = (aerialView ? 0 : player.z * 0.55) + camPanZ;
-    const viewProjection = multiplyMatrices(
-      perspectiveMatrix(Math.PI / 2.8, width / height, 0.1, 290),
-      lookAtMatrix(
-        [focusX + (aerialView ? 0 : 6), eyeY, focusZ + eyeZOffset],
-        [focusX, 0, focusZ]
-      )
+    const viewProjection = computeViewProjection(
+      Math.PI / 2.8,
+      width / height,
+      0.1,
+      290,
+      [focusX + (aerialView ? 0 : 6), eyeY, focusZ + eyeZOffset],
+      [focusX, 0, focusZ]
     );
     gl.uniformMatrix4fv(locations.viewProjection, false, viewProjection);
 
@@ -2769,38 +2912,6 @@
     updateZoneSigns(viewProjection, Date.now());
   }
 
-  const SHOP_RECIPES = {
-    florist: [
-      { name: "Ramo Primaveral", items: { rosas: 3, tulipanes: 3, lavanda: 1 } },
-      { name: "Ramo del Sol", items: { girasoles: 3, margaritas: 2, claveles: 2 } },
-      { name: "Ramo Real", items: { orquideas: 2, lirios: 2, amapolas: 3 } }
-    ],
-    restaurant: [
-      { name: "Hamburguesa con papas fritas", items: { cow: 1, papas: 3, tomates: 2 } },
-      { name: "Ensalada campera", items: { lechugas: 3, tomates: 2, eggs: 2 } },
-      { name: "Estofado de la granja", items: { cow: 1, verduras: 2, papas: 3 } }
-    ],
-    bakery: [
-      { name: "Tarta de la abuela", items: { cereales: 3, eggs: 3, leche: 2 } },
-      { name: "Pan de maíz artesanal", items: { maiz: 3, cereales: 2, leche: 1 } }
-    ],
-    clothing: [
-      { name: "Abrigo de lana", items: { lana: 4 } },
-      { name: "Bufanda y gorro", items: { lana: 2 } }
-    ],
-    burger: [
-      { name: "Doble Burger con queso", items: { cow: 1, papas: 3, tomates: 2, leche: 1 } },
-      { name: "Menú Granjero Deluxe", items: { cow: 1, lechugas: 3, eggs: 2, papas: 3 } }
-    ],
-    hotel: [
-      { name: "Desayuno Rural VIP", items: { eggs: 4, leche: 3, cereales: 3 } },
-      { name: "Suite Floral de Lujo", items: { orquideas: 3, rosas: 3, lavanda: 2 } }
-    ],
-    helipad: [
-      { name: "Exportación Floral", items: { rosas: 5, tulipanes: 5, girasoles: 4 } },
-      { name: "Cargamento Agrícola", items: { tomates: 6, papas: 6, cereales: 6, eggs: 4 } }
-    ]
-  };
   const activeShopComandas = Object.fromEntries(
     Object.keys(SHOP_RECIPES).map(kind => [kind, SHOP_RECIPES[kind][0]])
   );
@@ -2898,11 +3009,12 @@
         });
         seedKeys.forEach(seedKey => {
           const c = CROPS[seedKey];
+          const unlocked = isCropUnlocked(seedKey);
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "plot-seed-btn";
-          btn.textContent = `${c.icon} ${c.name} (${c.cost}€)`;
-          btn.disabled = state.money < c.cost;
+          btn.textContent = unlocked ? `${c.icon} ${c.name} (${c.cost}€)` : `🔒 ${c.name} (Nv.${c.unlockLevel})`;
+          btn.disabled = !unlocked || state.money < c.cost;
           btn.addEventListener("click", () => {
             if (plot.crop || state.money < c.cost) return;
             selectedSeed = seedKey;
@@ -2989,9 +3101,6 @@
           : `${icon} ${label}: ${have}/${qty} ✓`, have >= qty);
       });
       addBtn(`✅ Elaborar y vender (${euro(reward)})`, !readyComanda, () => fulfillShopComanda(id));
-      if (BUSINESS_SUPPLIES[id]) {
-        addBtn(`Entregar suelto (${looseCount})`, looseCount === 0, () => { deliverToBusiness(id, false); renderZonePopover(); }, "bulk-btn");
-      }
     }
   }
 
@@ -2999,25 +3108,28 @@
   function handleZoneSignAction(id) {
     const now = Date.now();
     if (id === "coop" && state.eggs > 0) {
-      const taken = state.eggs;
-      state.inventory.eggs += taken;
-      state.eggs = 0;
-      announce(`Recogiste ${taken} huevos del gallinero.`);
+      const stored = storeInBarn("eggs", state.eggs);
+      if (stored > 0) {
+        state.eggs -= stored;
+        announce(`Guardaste ${stored} huevos en el granero.`);
+      }
     } else if (id === "cows" && state.milk > 0) {
-      const taken = state.milk;
-      state.inventory.leche += taken;
-      state.milk = 0;
-      announce(`Recogiste ${taken} litros de leche del establo.`);
+      const stored = storeInBarn("leche", state.milk);
+      if (stored > 0) {
+        state.milk -= stored;
+        announce(`Guardaste ${stored} L de leche en el granero.`);
+      }
     } else if (id === "sheep" && state.wool > 0) {
-      const taken = state.wool;
-      state.inventory.lana += taken;
-      state.wool = 0;
-      announce(`Recogiste ${taken} vellones de lana de la pradera.`);
+      const stored = storeInBarn("lana", state.wool);
+      if (stored > 0) {
+        state.wool -= stored;
+        announce(`Guardaste ${stored} de lana en el granero.`);
+      }
     } else if (id === "food" || id === "flower") {
       let harvested = 0;
       state.plots.forEach(plot => {
-        if (plot.zone === id && plot.crop && now - plot.crop.plantedAt >= plot.crop.growMs) {
-          state.inventory[plot.crop.type] += 1;
+        if (plot.zone === id && plot.crop && now - plot.crop.plantedAt >= plot.crop.growMs && barnFreeSpace() > 0) {
+          storeInBarn(plot.crop.type, 1);
           plot.crop = null;
           harvested += 1;
         }
@@ -3025,13 +3137,13 @@
       if (harvested > 0) {
         playSfx("harvest");
         bumpMission("harvest", harvested);
-        announce(`Cosechaste ${harvested} ${id === "flower" ? "flores" : "cultivos"} del ${id === "flower" ? "jardín" : "huerto"}.`);
+        announce(`Cosechaste ${harvested} ${id === "flower" ? "flores" : "cultivos"} en el granero.`);
       }
     } else if (id === "market") {
       sellAtMarket(false);
       return;
-    } else if (BUSINESS_SUPPLIES[id]) {
-      deliverToBusiness(id, false);
+    } else if (SHOP_RECIPES[id]) {
+      if (canFulfillComanda(id)) fulfillShopComanda(id);
       return;
     }
     updateHud();
@@ -3059,7 +3171,7 @@
     dock.hidden = !floatingDockActive;
     if (!floatingDockActive) return;
     dock.replaceChildren();
-    Object.entries(CROPS).forEach(([key, crop]) => {
+    Object.entries(CROPS).filter(([k]) => isCropUnlocked(k)).forEach(([key, crop]) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `seed-dock-item${selectedSeed === key ? " active" : ""}`;
@@ -3088,7 +3200,7 @@
     const now = Date.now();
     if (!plot || !plot.crop || now - plot.crop.plantedAt < plot.crop.growMs) return;
     const type = plot.crop.type;
-    state.inventory[type] = (state.inventory[type] || 0) + 1;
+    if (!storeInBarn(type, 1)) return;
     plot.crop = null;
     playSfx("harvest");
     bumpMission("harvest", 1);
@@ -3101,6 +3213,7 @@
   function plantSinglePlot(plotIndex, sx, sy) {
     const plot = state.plots[plotIndex];
     if (!plot || plot.crop) return;
+    if (!isCropUnlocked(selectedSeed)) selectedSeed = "verduras";
     floatingDockActive = true;
     renderFloatingSeedDock();
     const crop = CROPS[selectedSeed];
@@ -3283,10 +3396,23 @@
   window.addEventListener("pointercancel", () => { pointerDownOnStage = false; });
 
   function updateMovement(deltaSeconds) {
-    const horizontal = Number(keys.right) - Number(keys.left);
-    const vertical = Number(keys.down) - Number(keys.up);
+    let horizontal = Number(keys.right) - Number(keys.left);
+    let vertical = Number(keys.down) - Number(keys.up);
+    if (horizontal || vertical) {
+      walkTarget = null;
+    } else if (walkTarget) {
+      const dx = walkTarget.x - state.player.x;
+      const dz = walkTarget.z - state.player.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.35) {
+        walkTarget = null;
+        return false;
+      }
+      horizontal = dx / dist;
+      vertical = dz / dist;
+    }
     if (!horizontal && !vertical) return false;
-    const length = Math.hypot(horizontal, vertical);
+    const length = Math.hypot(horizontal, vertical) || 1;
     const speed = 6.6 * deltaSeconds / length;
     const maxZ = 28 + Math.max(0, Math.ceil(state.plots.length / 12) - 2) * 4;
     state.player.x = Math.max(-45, Math.min(45, state.player.x + horizontal * speed));
@@ -3441,7 +3567,7 @@
   function updateAccountUI() {
     const users = loadUsers();
     const displayName = currentUser && users[currentUser] ? users[currentUser].username : null;
-    if (accountLabel) accountLabel.textContent = displayName ? `${displayName} · Cuenta` : "Iniciar sesión";
+    if (accountLabel) accountLabel.textContent = displayName ? `Perfil: ${displayName}` : "Perfiles";
     if (authLogout) authLogout.hidden = !currentUser;
   }
 
@@ -3647,13 +3773,7 @@
     renderMissions();
   }
 
-  const MISSION_DEFS = {
-    harvest: { title: "🌾 Cosechador", desc: "Cosecha cultivos o flores", coins: 600, cash: 3, picks: 0 },
-    comandas: { title: "📋 Maestro de Comandas", desc: "Completa encargos en tiendas", coins: 1200, cash: 4, picks: 0 },
-    mine: { title: "⛏️ Minero Experto", desc: "Excava rocas en la mina", coins: 800, cash: 2, picks: 5 },
-    transport: { title: "🚂 Magnate del Transporte", desc: "Envía trenes o aviones", coins: 1500, cash: 5, picks: 0 }
-  };
-
+  let lastMissionsSig = "";
   function bumpMission(key, amount = 1) {
     if (!state.missions || !state.missions[key]) return;
     state.missions[key].count += amount;
@@ -3662,6 +3782,9 @@
   function renderMissions() {
     const list = document.getElementById("missions-list");
     if (!list || !state.missions) return;
+    const sig = Object.keys(MISSION_DEFS).map(k => `${k}:${state.missions[k].count}/${state.missions[k].target}`).join("|");
+    if (sig === lastMissionsSig) return;
+    lastMissionsSig = sig;
     list.replaceChildren();
     Object.entries(MISSION_DEFS).forEach(([key, def]) => {
       const m = state.missions[key];
@@ -4026,16 +4149,46 @@
       if (camAerialBtn) camAerialBtn.classList.remove("active");
     });
   }
+  if (elements.upgradeBarnBtn) {
+    elements.upgradeBarnBtn.addEventListener("click", () => {
+      const barnCap = state.township.barnCapacity || 60;
+      const steps = Math.max(1, Math.floor((barnCap - 30) / 30));
+      const barnMats = { bricks: 1 + steps, glass: 1 + steps, tools: 2 + steps };
+      if (!hasMaterials(barnMats)) return;
+      spendMaterials(barnMats);
+      state.township.barnCapacity = barnCap + 30;
+      playSfx("levelup");
+      addXp(50);
+      announce(`🏠 ¡Granero ampliado a ${state.township.barnCapacity} espacios!`);
+      updateHud();
+      saveGame();
+    });
+  }
+
+  const timeCycleBtn = document.getElementById("time-cycle-btn");
+  if (timeCycleBtn) {
+    const modes = ["auto", "day", "sunset", "night"];
+    const icons = { auto: "☀️", day: "🌤️", sunset: "🌅", night: "🌙" };
+    timeCycleBtn.addEventListener("click", () => {
+      timeOfDayMode = modes[(modes.indexOf(timeOfDayMode) + 1) % modes.length];
+      timeCycleBtn.textContent = icons[timeOfDayMode];
+    });
+  }
+
   if (elements.canvas) {
     elements.canvas.addEventListener("wheel", event => {
       event.preventDefault();
       cameraZoom = Math.max(0.55, Math.min(2.0, cameraZoom + (event.deltaY > 0 ? 0.1 : -0.1)));
     }, { passive: false });
     let dragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
     let dragLastX = 0;
     let dragLastY = 0;
     elements.canvas.addEventListener("pointerdown", event => {
       dragging = true;
+      dragStartX = event.clientX;
+      dragStartY = event.clientY;
       dragLastX = event.clientX;
       dragLastY = event.clientY;
       elements.canvas.classList.add("dragging");
@@ -4047,16 +4200,30 @@
       const dy = event.clientY - dragLastY;
       dragLastX = event.clientX;
       dragLastY = event.clientY;
-      const scale = 0.08 * cameraZoom;
-      camPanX = Math.max(-45, Math.min(55, camPanX - dx * scale));
-      camPanZ = Math.max(-35, Math.min(35, camPanZ - dy * scale));
+      if (Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) > 6) {
+        const scale = 0.08 * cameraZoom;
+        camPanX = Math.max(-45, Math.min(55, camPanX - dx * scale));
+        camPanZ = Math.max(-35, Math.min(35, camPanZ - dy * scale));
+      }
     });
-    const endDrag = () => {
+    const endDrag = event => {
+      if (dragging && event && Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) <= 6) {
+        const rect = elements.canvas.getBoundingClientRect();
+        const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+        const focusX = (aerialView ? 6 : state.player.x * 0.55 + 2) + camPanX;
+        const focusZ = (aerialView ? 0 : state.player.z * 0.55) + camPanZ;
+        const maxZ = 28 + Math.max(0, Math.ceil(state.plots.length / 12) - 2) * 4;
+        walkTarget = {
+          x: Math.max(-45, Math.min(45, focusX + nx * 20 * cameraZoom)),
+          z: Math.max(-maxZ, Math.min(maxZ, focusZ + ny * 15 * cameraZoom))
+        };
+      }
       dragging = false;
       elements.canvas.classList.remove("dragging");
     };
     elements.canvas.addEventListener("pointerup", endDrag);
-    elements.canvas.addEventListener("pointercancel", endDrag);
+    elements.canvas.addEventListener("pointercancel", () => { dragging = false; elements.canvas.classList.remove("dragging"); });
   }
 
   const exportSaveBtn = document.getElementById("export-save-btn");
@@ -4097,8 +4264,21 @@
     });
   }
 
+  buildSeedPickerDOM();
   restoreSession();
   loadGame();
+  if (pendingSaveData) {
+    if (pendingSaveData.villageOrders && pendingSaveData.villageOrders.length === 3) {
+      pendingSaveData.villageOrders.forEach((o, i) => { if (o && o.key) villageOrders[i] = o; });
+    }
+    if (pendingSaveData.trainCargo && pendingSaveData.trainCargo.length) trainCargo = pendingSaveData.trainCargo;
+    if (pendingSaveData.planeCargo && pendingSaveData.planeCargo.length) planeCargo = pendingSaveData.planeCargo;
+    if (pendingSaveData.activeShopComandas) {
+      Object.entries(pendingSaveData.activeShopComandas).forEach(([k, rec]) => {
+        if (rec && rec.name && rec.items && SHOP_RECIPES[k]) activeShopComandas[k] = rec;
+      });
+    }
+  }
   updateAccountUI();
   if (!saveErrorMessage) elements.saveStatus.textContent = "Guardado automático activo en este dispositivo.";
   updateHud();
@@ -4111,7 +4291,7 @@
     elements.interactionTitle.textContent = "Escena 3D no disponible";
     elements.interactionDescription.textContent = "Prueba a abrir el juego en un navegador con WebGL activado.";
   }
-  window.setInterval(saveGame, 1000);
-  window.addEventListener("pagehide", saveGame);
+  window.setInterval(saveGame, 2500);
+  window.addEventListener("pagehide", flushSave);
   requestAnimationFrame(gameLoop);
 })();

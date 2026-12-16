@@ -995,57 +995,63 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
 /* --- TOWNSHIP SPEECH-BUBBLE PINS, SICKLE HARVEST & FLOATING SEED DOCK --- */
 .ts-bubble {
   position: absolute;
-  transform: translate(-50%, -112%);
+  transform: translate(-50%, -110%);
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
-  padding: 0.34rem 0.56rem;
-  min-width: 2.5rem;
-  min-height: 2.5rem;
-  border-radius: 22px;
-  border: 2.5px solid #d6c7a9;
+  gap: 0.18rem;
+  padding: 0.22rem 0.42rem;
+  min-width: 1.9rem;
+  min-height: 1.9rem;
+  border-radius: 16px;
+  border: 2px solid #d6c7a9;
   background: radial-gradient(circle at 35% 25%, #ffffff 0%, #fff9ea 85%);
   color: #3a2a18;
-  font-size: 0.95rem;
+  font-size: 0.78rem;
   font-weight: 800;
-  box-shadow: 0 6px 14px rgba(28, 38, 18, 0.26), inset 0 -2px 0 rgba(190, 168, 130, 0.35);
+  box-shadow: 0 4px 10px rgba(28, 38, 18, 0.24);
   cursor: pointer;
   user-select: none;
-  animation: tsFloat 2.1s ease-in-out infinite;
-  transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  touch-action: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ts-bubble:hover:not(:disabled),
+.ts-bubble:focus-visible {
+  transform: translate(-50%, -112%) !important;
+  z-index: 5;
+}
+
+.ts-bubble:active:not(:disabled) {
+  transform: translate(-50%, -108%) scale(0.97) !important;
+  z-index: 5;
 }
 
 .ts-bubble::after {
   content: "";
   position: absolute;
-  bottom: -8px;
+  bottom: -6px;
   left: 50%;
   transform: translateX(-50%);
-  border-width: 8px 7px 0 7px;
+  border-width: 6px 5px 0 5px;
   border-style: solid;
   border-color: #fff9ea transparent transparent transparent;
-  filter: drop-shadow(0 2px 1px rgba(120, 95, 60, 0.35));
-}
-
-.ts-bubble:hover {
-  transform: translate(-50%, -120%) scale(1.1);
-  z-index: 5;
+  pointer-events: none;
 }
 
 .ts-bubble.round-pin {
   border-radius: 50%;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 2.15rem;
+  height: 2.15rem;
   padding: 0;
-  font-size: 1.3rem;
+  font-size: 1.05rem;
 }
 
 .ts-bubble.sickle-pin {
   border-radius: 50%;
-  width: 2.85rem;
-  height: 2.85rem;
+  width: 2.3rem;
+  height: 2.3rem;
   padding: 0;
   border-color: #eab308;
   background: radial-gradient(circle at 35% 25%, #ffffff 0%, #fef3c7 90%);
@@ -1056,10 +1062,10 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
 }
 
 .ts-bubble.shop-need-pin {
-  padding: 0.3rem 0.55rem;
-  border-radius: 16px;
-  gap: 0.32rem;
-  font-size: 0.82rem;
+  padding: 0.18rem 0.36rem;
+  border-radius: 12px;
+  gap: 0.2rem;
+  font-size: 0.7rem;
 }
 
 .ts-bubble.ready-craft {
@@ -1075,11 +1081,11 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
 .ts-need-chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.1rem;
-  padding: 0.1rem 0.26rem;
-  border-radius: 8px;
+  gap: 0.08rem;
+  padding: 0.06rem 0.2rem;
+  border-radius: 6px;
   background: rgba(255, 255, 255, 0.75);
-  font-size: 0.78rem;
+  font-size: 0.68rem;
 }
 
 .ts-need-chip.missing {
@@ -1187,4 +1193,39 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
 .seed-dock-item:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.inventory-pill.full {
+  background: #fee2e2;
+  border-color: #ef4444;
+  color: #991b1b;
+  font-weight: 800;
+}
+
+.seed-choice.locked {
+  opacity: 0.52;
+  background: #f1f5f9;
+  color: #64748b;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.xp-fx {
+  color: #fde047;
+  text-shadow: 0 2px 6px rgba(113, 63, 18, 0.85);
+}
+
+.order-actions {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.order-trash-btn {
+  border: 1px solid #cbd5c0;
+  background: #f8faf5;
+  border-radius: 8px;
+  padding: 0.38rem 0.45rem;
+  font-size: 0.75rem;
+  cursor: pointer;
 }

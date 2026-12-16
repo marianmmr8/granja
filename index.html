@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5fff0">
   <title>La granjita feliz</title>
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
   <header class="topbar">
@@ -14,9 +14,9 @@
         <span class="brand-icon" aria-hidden="true">🌻</span>
         <span>La granjita <strong>feliz</strong></span>
       </a>
-      <button type="button" class="stat-pill account-pill" id="account-button" aria-label="Cuenta de usuario">
+      <button type="button" class="stat-pill account-pill" id="account-button" aria-label="Perfiles locales">
         <span aria-hidden="true">👤</span>
-        <span id="account-label">Iniciar sesión</span>
+        <span id="account-label">Perfiles</span>
       </button>
       <button type="button" class="stat-pill sound-pill" id="sound-toggle" aria-label="Activar o silenciar sonido">🔊</button>
     </div>
@@ -45,9 +45,9 @@
         <span aria-hidden="true">📈</span>
         <span id="production">0 €/s</span>
       </div>
-      <div class="stat-pill inventory-pill">
-        <span aria-hidden="true">🧺</span>
-        <span id="inventory-total">0 en la mochila</span>
+      <div class="stat-pill inventory-pill" id="barn-pill">
+        <span aria-hidden="true">🏠</span>
+        <span id="inventory-total">Granero: 0 / 60</span>
       </div>
       <div class="stat-pill event-pill" id="event-pill" hidden>
         <span aria-hidden="true">⚡</span>
@@ -92,6 +92,7 @@
             <button type="button" id="zoom-out" title="Alejar cámara">➖</button>
             <button type="button" id="cam-aerial" title="Vista aérea">🗺️</button>
             <button type="button" id="cam-center" title="Centrar en tu granjero">🎯</button>
+            <button type="button" id="time-cycle-btn" title="Ciclo Día / Atardecer / Noche">☀️</button>
           </div>
           <div class="zone-popover" id="zone-popover" hidden role="dialog" aria-label="Detalles de la zona">
             <div class="zone-popover-head">
@@ -112,25 +113,7 @@
           <button class="cow-sale-button" id="sell-cow-button" hidden>Vender vaca para carne</button>
         </div>
         <div class="farm-tools">
-          <div class="seed-picker" id="seed-picker" aria-label="Elegir semilla">
-            <span>Alimentos:</span>
-            <button class="seed-choice selected" id="select-vegetables" aria-pressed="true">🥕 Verduras · 5 €</button>
-            <button class="seed-choice" id="select-cereals" aria-pressed="false">🌾 Cereales · 8 €</button>
-            <button class="seed-choice" id="select-corn" aria-pressed="false">🌽 Maíz · 10 €</button>
-            <button class="seed-choice" id="select-tomatoes" aria-pressed="false">🍅 Tomates · 12 €</button>
-            <button class="seed-choice" id="select-lettuce" aria-pressed="false">🥬 Lechugas · 8 €</button>
-            <button class="seed-choice" id="select-potatoes" aria-pressed="false">🥔 Papas · 10 €</button>
-            <span class="seed-group-label">Flores (Floristería):</span>
-            <button class="seed-choice rose-choice" id="select-roses" aria-pressed="false">🌹 Rosas · 15 €</button>
-            <button class="seed-choice flower-choice" id="select-carnations" aria-pressed="false">🌺 Claveles · 12 €</button>
-            <button class="seed-choice flower-choice" id="select-tulips" aria-pressed="false">🌷 Tulipanes · 14 €</button>
-            <button class="seed-choice flower-choice" id="select-sunflowers" aria-pressed="false">🌻 Girasoles · 16 €</button>
-            <button class="seed-choice flower-choice" id="select-lavender" aria-pressed="false">🪻 Lavanda · 18 €</button>
-            <button class="seed-choice flower-choice" id="select-daisies" aria-pressed="false">🌼 Margaritas · 10 €</button>
-            <button class="seed-choice flower-choice" id="select-orchids" aria-pressed="false">🌸 Orquídeas · 22 €</button>
-            <button class="seed-choice flower-choice" id="select-lilies" aria-pressed="false">🪷 Lirios · 20 €</button>
-            <button class="seed-choice flower-choice" id="select-poppies" aria-pressed="false">🏵️ Amapolas · 13 €</button>
-          </div>
+          <div class="seed-picker" id="seed-picker" aria-label="Elegir semilla"></div>
           <div class="move-pad" aria-label="Controles para mover al personaje">
             <button data-direction="up" aria-label="Avanzar">▲</button>
             <button data-direction="left" aria-label="Mover a la izquierda">◀</button>
@@ -264,6 +247,14 @@
             <span>🪙 <strong id="mat-ingots">0</strong> lingotes</span>
           </div>
           <div class="township-grid">
+            <article class="upgrade-card">
+              <div class="upgrade-icon" aria-hidden="true">🏠</div>
+              <div class="upgrade-info">
+                <strong>Granero (<span id="barn-cap-label">60</span> cap.)</strong>
+                <span id="barn-upgrade-desc">Amplía +30 espacios con materiales del tren.</span>
+              </div>
+              <button class="upgrade-button" id="upgrade-barn-btn">2🧱 2🪟 3🛠️</button>
+            </article>
             <article class="upgrade-card">
               <div class="upgrade-icon" aria-hidden="true">🚂</div>
               <div class="upgrade-info">
@@ -455,13 +446,13 @@
   <div class="modal-backdrop" id="auth-modal" hidden>
     <section class="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <div class="auth-header">
-        <h2 id="auth-title">👤 Tu cuenta de granjero</h2>
+        <h2 id="auth-title">👤 Perfiles locales</h2>
         <button type="button" class="auth-close" id="auth-close" aria-label="Cerrar">✕</button>
       </div>
-      <p class="tiny-note" id="auth-subtitle">Regístrate o inicia sesión para guardar tu progreso en tu cuenta en este ordenador.</p>
+      <p class="tiny-note" id="auth-subtitle">Crea o cambia de perfil en este navegador (usa Exportar / Importar abajo para llevar tu partida a otro dispositivo).</p>
       <div class="auth-tabs" role="tablist">
-        <button type="button" class="auth-tab selected" id="tab-login" role="tab" aria-selected="true">Iniciar sesión</button>
-        <button type="button" class="auth-tab" id="tab-register" role="tab" aria-selected="false">Registrarse</button>
+        <button type="button" class="auth-tab selected" id="tab-login" role="tab" aria-selected="true">Entrar a perfil</button>
+        <button type="button" class="auth-tab" id="tab-register" role="tab" aria-selected="false">Nuevo perfil</button>
       </div>
       <form id="auth-form" class="auth-form">
         <label>
@@ -520,6 +511,8 @@
   </div>
 
   <div class="sr-only" id="announcements" aria-live="polite"></div>
-  <script src="script.js?v=18"></script>
+  <script src="js/data.js?v=20"></script>
+  <script src="js/math3d.js?v=20"></script>
+  <script src="script.js?v=20"></script>
 </body>
 </html>

@@ -1,0 +1,132 @@
+(() => {
+  const CROPS = {
+    verduras:   { name: "Verduras",   icon: "🥕", cost: 5,  growMs: 4000, value: 15, color: [0.98, 0.53, 0.12], category: "food",   unlockLevel: 1 },
+    cereales:   { name: "Cereales",   icon: "🌾", cost: 8,  growMs: 6000, value: 20, color: [0.88, 0.68, 0.23], category: "food",   unlockLevel: 1 },
+    maiz:       { name: "Maíz",       icon: "🌽", cost: 10, growMs: 7000, value: 25, color: [0.96, 0.76, 0.19], category: "food",   unlockLevel: 2 },
+    lechugas:   { name: "Lechugas",   icon: "🥬", cost: 8,  growMs: 5000, value: 22, color: [0.35, 0.68, 0.28], category: "food",   unlockLevel: 2 },
+    tomates:    { name: "Tomates",    icon: "🍅", cost: 12, growMs: 6500, value: 30, color: [0.88, 0.22, 0.16], category: "food",   unlockLevel: 3 },
+    papas:      { name: "Papas",      icon: "🥔", cost: 10, growMs: 7000, value: 28, color: [0.66, 0.48, 0.27], category: "food",   unlockLevel: 3 },
+    rosas:      { name: "Rosas",      icon: "🌹", cost: 15, growMs: 8000, value: 45, color: [0.91, 0.20, 0.36], category: "flower", unlockLevel: 1 },
+    margaritas: { name: "Margaritas", icon: "🌼", cost: 10, growMs: 5500, value: 30, color: [0.99, 0.96, 0.82], category: "flower", unlockLevel: 1 },
+    claveles:   { name: "Claveles",   icon: "🌺", cost: 12, growMs: 6500, value: 36, color: [0.95, 0.32, 0.55], category: "flower", unlockLevel: 2 },
+    tulipanes:  { name: "Tulipanes",  icon: "🌷", cost: 14, growMs: 7000, value: 42, color: [0.97, 0.45, 0.64], category: "flower", unlockLevel: 3 },
+    girasoles:  { name: "Girasoles",  icon: "🌻", cost: 16, growMs: 8500, value: 50, color: [0.99, 0.82, 0.14], category: "flower", unlockLevel: 4 },
+    amapolas:   { name: "Amapolas",   icon: "🏵️", cost: 13, growMs: 6500, value: 39, color: [0.94, 0.24, 0.18], category: "flower", unlockLevel: 4 },
+    lavanda:    { name: "Lavanda",    icon: "🪻", cost: 18, growMs: 9000, value: 58, color: [0.62, 0.42, 0.88], category: "flower", unlockLevel: 5 },
+    lirios:     { name: "Lirios",     icon: "🪷", cost: 20, growMs: 9000, value: 65, color: [0.98, 0.72, 0.82], category: "flower", unlockLevel: 5 },
+    orquideas:  { name: "Orquídeas",  icon: "🌸", cost: 22, growMs: 9500, value: 72, color: [0.96, 0.52, 0.86], category: "flower", unlockLevel: 6 }
+  };
+
+  const ANIMAL_UNLOCK_LEVEL = { hen: 1, sheep: 2, cow: 3 };
+
+  const EXTRA_RESOURCES = {
+    eggs:  { value: 20, plural: "huevos",  singular: "huevo",          icon: "🥚" },
+    leche: { value: 28, plural: "leche",   singular: "litro de leche", icon: "🥛" },
+    lana:  { value: 32, plural: "lana",    singular: "vellón de lana", icon: "🧶" },
+    carne: { value: 36, plural: "carne",   singular: "ración de carne", icon: "🥩" }
+  };
+
+  const RESOURCE_VALUES = {};
+  const RESOURCE_NAMES = {};
+  const RESOURCE_SINGULAR = {};
+  const RESOURCE_ICONS = {};
+
+  Object.entries(CROPS).forEach(([k, c]) => {
+    RESOURCE_VALUES[k] = c.value;
+    RESOURCE_NAMES[k] = c.name.toLowerCase();
+    RESOURCE_SINGULAR[k] = c.name.toLowerCase().replace(/s$/, "");
+    RESOURCE_ICONS[k] = c.icon;
+  });
+  RESOURCE_SINGULAR.maiz = "maíz";
+  RESOURCE_SINGULAR.claveles = "clavel";
+  RESOURCE_SINGULAR.tulipanes = "tulipán";
+  RESOURCE_SINGULAR.girasoles = "girasol";
+  RESOURCE_SINGULAR.lavanda = "lavanda";
+
+  Object.entries(EXTRA_RESOURCES).forEach(([k, r]) => {
+    RESOURCE_VALUES[k] = r.value;
+    RESOURCE_NAMES[k] = r.plural;
+    RESOURCE_SINGULAR[k] = r.singular;
+    RESOURCE_ICONS[k] = r.icon;
+  });
+
+  const CITY_SHOPS = {
+    bakery:     { name: "panadería",      x: 26, z: -10.5, icon: "🥖", productLabel: "horneados" },
+    restaurant: { name: "restaurante",    x: 26, z: -3.5,  icon: "🍲", productLabel: "platos" },
+    clothing:   { name: "tienda de ropa", x: 26, z: 3.5,   icon: "🧵", productLabel: "prendas" },
+    florist:    { name: "floristería",    x: 26, z: 10.5,  icon: "💐", productLabel: "ramos" }
+  };
+
+  const TOWN_BUILDINGS = {
+    library: { name: "Biblioteca",     cost: 3000,  x: 33, z: -10.5, icon: "📚", unlockLevel: 2, materials: { bricks: 3, glass: 2, tools: 0 } },
+    burger:  { name: "Hamburguesería", cost: 4500,  x: 33, z: -3.5,  icon: "🍔", unlockLevel: 3, materials: { bricks: 4, glass: 3, tools: 1 } },
+    hotel:   { name: "Hotel Rural",    cost: 7000,  x: 33, z: 3.5,   icon: "🏨", unlockLevel: 4, materials: { bricks: 6, glass: 5, tools: 2 } },
+    helipad: { name: "Helipuerto",     cost: 10000, x: 33, z: 10.5,  icon: "🚁", unlockLevel: 5, materials: { bricks: 8, glass: 6, tools: 4 } }
+  };
+
+  const UNLOCK_ZONES = {
+    river:    { name: "Ribera del Río",      cost: 2500,  x: -11, z: 16,  unlockLevel: 2, materials: { bricks: 2, glass: 0, tools: 2 } },
+    mountain: { name: "Mirador de Montaña",  cost: 6000,  x: -30, z: -20, unlockLevel: 4, materials: { bricks: 4, glass: 2, tools: 3 } },
+    district: { name: "Distrito Urbano Sur", cost: 12000, x: 26,  z: 18,  unlockLevel: 5, materials: { bricks: 8, glass: 6, tools: 5 } }
+  };
+
+  const SHOP_RECIPES = {
+    bakery: [
+      { name: "Pan campesino",         items: { cereales: 3, eggs: 2 } },
+      { name: "Tarta de la abuela",    items: { cereales: 3, eggs: 3, leche: 2 } },
+      { name: "Pan de maíz artesanal", items: { maiz: 3, cereales: 2, leche: 1 } }
+    ],
+    restaurant: [
+      { name: "Tortilla y verduras",        items: { verduras: 3, eggs: 3 } },
+      { name: "Ensalada campera",           items: { lechugas: 3, tomates: 2, eggs: 2 } },
+      { name: "Hamburguesa con papas",      items: { cow: 1, papas: 3, tomates: 2 } },
+      { name: "Estofado de la granja",      items: { cow: 1, verduras: 2, papas: 3 } }
+    ],
+    clothing: [
+      { name: "Bufanda y gorro", items: { lana: 2 } },
+      { name: "Abrigo de lana",  items: { lana: 4 } }
+    ],
+    florist: [
+      { name: "Ramo Silvestre",  items: { rosas: 2, margaritas: 3 } },
+      { name: "Ramo Primaveral", items: { rosas: 3, tulipanes: 3, claveles: 2 } },
+      { name: "Ramo del Sol",    items: { girasoles: 3, margaritas: 2, amapolas: 2 } },
+      { name: "Ramo Real",       items: { orquideas: 2, lirios: 2, lavanda: 2 } }
+    ],
+    burger: [
+      { name: "Doble Burger con queso", items: { cow: 1, papas: 3, tomates: 2, leche: 1 } },
+      { name: "Menú Granjero Deluxe",   items: { cow: 1, lechugas: 3, eggs: 2, papas: 3 } }
+    ],
+    hotel: [
+      { name: "Desayuno Rural VIP",   items: { eggs: 4, leche: 3, cereales: 3 } },
+      { name: "Suite Floral de Lujo", items: { rosas: 3, tulipanes: 3, lavanda: 2 } }
+    ],
+    helipad: [
+      { name: "Exportación Floral",  items: { rosas: 5, margaritas: 5, girasoles: 4 } },
+      { name: "Cargamento Agrícola", items: { tomates: 6, papas: 6, cereales: 6, eggs: 4 } }
+    ]
+  };
+
+  const MISSION_DEFS = {
+    harvest:   { title: "🌾 Cosechador",             desc: "Cosecha cultivos o flores",   coins: 600,  cash: 3, picks: 0 },
+    comandas:  { title: "📋 Maestro de Fábricas",    desc: "Elabora encargos en locales", coins: 1200, cash: 4, picks: 0 },
+    mine:      { title: "⛏️ Minero Experto",         desc: "Excava rocas en la mina",     coins: 800,  cash: 2, picks: 5 },
+    transport: { title: "🚂 Magnate del Transporte", desc: "Envía trenes o aviones",      coins: 1500, cash: 5, picks: 0 }
+  };
+
+  const ORDER_CUSTOMERS = ["Doña Clara", "Chef Mateo", "Lucía", "Don Paco", "Florista Ana", "Panadero Luis"];
+
+  window.GranjaData = {
+    CROPS,
+    ANIMAL_UNLOCK_LEVEL,
+    RESOURCE_VALUES,
+    RESOURCE_NAMES,
+    RESOURCE_SINGULAR,
+    RESOURCE_ICONS,
+    CITY_SHOPS,
+    TOWN_BUILDINGS,
+    UNLOCK_ZONES,
+    SHOP_RECIPES,
+    MISSION_DEFS,
+    ORDER_CUSTOMERS
+  };
+})();
