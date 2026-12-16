@@ -2,7 +2,7 @@
 
 > 🚧 **Estado del proyecto:** Este juego se encuentra actualmente **en pruebas (versión beta)** y en desarrollo continuo, por lo que algunas mecánicas, diseños o guardados pueden cambiar en futuras actualizaciones.
 
-Juego 3D de gestión y simulación de granja hecho con **HTML, CSS, JavaScript y WebGL**, inspirado en juegos de granja tipo *Farm Valley* y *farming tycoon*.
+Juego 3D de gestión de granja y construcción de ciudad hecho con **HTML, CSS, JavaScript y WebGL**, inspirado en *Township* y *Farm Valley* — **100% gratuito y sin pagos reales**.
 
 👉 **Jugar ahora online:** [https://granja-silk.vercel.app/](https://granja-silk.vercel.app/)
 
@@ -34,29 +34,40 @@ El mapa 3D está organizado en **4 zonas claras**:
 - Abre [https://granja-silk.vercel.app/](https://granja-silk.vercel.app/).
 - Pulsa **👤 Iniciar sesión** en la barra superior si quieres registrarte con **usuario y contraseña** para guardar tu progreso en tu cuenta en ese ordenador (si juegas sin cuenta, tu partida también se guarda automáticamente en el navegador).
 
-### 2. Controles
+### 2. Controles y cámara
 - **Moverse**: teclas `W A S D`, flechas del teclado o los botones direccionales en pantalla.
-- **Acciones automáticas (estilo Farm Valley)**:
-  - Camina cerca de una parcela vacía para **sembrar** la semilla elegida.
-  - Pasa por encima de cultivos maduros o corrales para **recoger** automáticamente.
-  - Pisa las zonas luminosas frente al puesto de venta o las tiendas para **entregar y cobrar**.
-- **Señales interactivas en el mapa**: pincha en cualquier icono sobre las zonas (`🐔`, `🐄`, `🐑`, `🥕`, `💐`, `🥖`, `🍲`, `🧵`, `💰`) para abrir una ventanita con el detalle de lo que hay listo para recoger o la comanda activa del negocio.
-- **Tecla `E` / `Espacio`**: interacción manual rápida cuando estás junto a un punto.
+- **Cámara libre y zoom**: arrastra con el ratón (o el dedo) sobre el mapa 3D para explorar todo el valle, haz **zoom** con la rueda del ratón o **`➕ / ➖`**, cambia a **vista aérea (`🗺️`)** o vuelve a tu granjero con **`🎯`**.
+- **Plantar, recolectar y atender tiendas**:
+  - Al acercarte a una **parcela vacía**, se abre una ventanita para que elijas exactamente qué semilla plantar.
+  - Al pasar por encima de **cultivos maduros** o corrales, se recogen automáticamente.
+  - Al acercarte a cualquier **tienda o edificio**, aparece automáticamente qué ingredientes faltan para elaborar su comanda y el botón para entregar y cobrar.
+- **Señales interactivas en el mapa**: pincha en cualquier icono (`🐔`, `🐄`, `🐑`, `🥕`, `💐`, `🥖`, `🍲`, `🧵`, `🍔`, `🏨`, `🚁`, `💰`) para ver detalles o recoger/entregar.
+- **Sonido (`🔊 / 🔇`)**: efectos de sonido ligeros integrados en el navegador con botón para silenciar en la barra superior.
 
 ### 3. Cultivos, animales y encargos
 - **Compra múltiple**: usa el selector **`x1`**, **`x5`**, **`x10`** o **`MAX`** para comprar gallinas (30 € c/u), vacas (180 €) y ovejas (130 €) a tu ritmo.
 - **Comandas de negocios (+80% de premio)**: cada tienda tiene encargos con recetas específicas (por ejemplo, ramos combinados en la **Floristería** o *hamburguesa con papas fritas* en el **Restaurante** usando una vaca, papas y tomates).
 - **Tablón de pedidos (+50% de premio)**: atiende encargos rápidos de los vecinos desde el panel lateral.
 
-### 4. Automatización y progresión infinita
+### 4. Construcción de ciudad, Township y minijuegos (100% gratis)
+- **🏗️ Edificios construibles**: construye en 3D la **📚 Biblioteca** (+30% ventas), **🍔 Hamburguesería**, **🏨 Hotel Rural** y **🚁 Helipuerto de Exportación** (pedidos ×2,5).
+- **🗺️ Zonas desbloqueables y paisaje animado**: explora un valle 3D con montañas nevadas, río animado con puentes y barquito, molino de viento, nubes y clima dinámico (atardecer dorado y lluvia 3D). Desbloquea la **🌉 Ribera del Río**, **🏔️ Mirador de Montaña** y **🏙️ Distrito Urbano Sur**.
+- **🚂 Estación de Tren y ✈️ Avión de Exportación**: envía cargamentos para conseguir materiales de construcción (`🧱 ladrillos`, `🪟 cristales`, `🛠️ herramientas`), picos, XP y **💵 Billetes gratis**.
+- **🏡 Viviendas, ⭐ Nivel y 👥 Población**: sube de nivel ganando XP y construye casas 3D para aumentar tu población e ingresos.
+- **⛏️ La Mina y Fundición**: excava cobre, plata y oro para fundir **🪙 Lingotes** que aceleran permanentemente el crecimiento de los cultivos (+15% por lingote).
+- **💎 Minijuego Match-3**: tablero jugable 6×6 integrado para ganar monedas, materiales y Billetes gratis.
+- **🎯 Misiones y logros**: retos progresivos con recompensas extra.
+
+### 5. Automatización, progresión infinita y copias de seguridad
 - **🧑‍🌾 Operarios (hasta 10)**: siembran, cosechan, recogen huevos/leche/lana y abastecen las tiendas automáticamente.
 - **💧 Regador automático**: duplica la velocidad de crecimiento de los cultivos.
 - **🚜 Tractor Dorado**: ara, siembra y cosecha parcelas automáticamente y **duplica el valor de venta**.
 - **➕ Parcelas ilimitadas**: el terreno crece automáticamente conforme compras nuevas parcelas.
 - **🎁 Recompensas cada 50.000 € ganados**: recibes premios aleatorios (nuevas parcelas, gallinas, vacas, ovejas, operarios o lotes de cultivos).
-- **⚡ Eventos temporales**: *Hora Dorada* (ventas ×2) y *Lluvia Fértil* (crecimiento ×2) durante 45 segundos.
+- **⚡ Eventos temporales**: *Hora Dorada* (ventas ×2 y atardecer dorado) y *Lluvia Fértil* (crecimiento ×2 y lluvia 3D) durante 45 segundos.
 - **🌙 Ganancias offline**: tu granja sigue generando ingresos mientras no estás (hasta 8 horas).
 - **🌟 Renacimiento (Prestigio)**: a partir de 50.000 € ganados puedes reiniciar la granja a cambio de **Semillas Doradas** permanentes (**+25%** de ingresos extra cada una).
+- **💾 Exportar / 📂 Importar partida**: descarga una copia de seguridad en `.json` desde el pie de página para llevar tu granja a otro ordenador o móvil.
 
 ---
 

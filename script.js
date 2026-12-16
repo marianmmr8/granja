@@ -218,6 +218,8 @@
   };
   let cameraZoom = 1.0;
   let aerialView = false;
+  let camPanX = 0;
+  let camPanZ = 0;
   let soundEnabled = true;
   let audioCtx = null;
 
@@ -275,12 +277,18 @@
       trainReturnsAt: 0
     };
   }
+  const UNLOCK_ZONES = {
+    river: { name: "Ribera del Río", cost: 2500, x: -11, z: 16 },
+    mountain: { name: "Mirador de Montaña", cost: 6000, x: -30, z: -20 },
+    district: { name: "Distrito Urbano Sur", cost: 12000, x: 26, z: 18 }
+  };
   const state = {
     money: 500,
     totalEarned: 0,
     nextMilestone: MILESTONE_STEP,
     goldenSeeds: 0,
     buildings: { library: false, burger: false, hotel: false, helipad: false },
+    unlockedZones: { river: false, mountain: false, district: false },
     township: createTownshipState(),
     missions: createMissionsState(),
     plots: PLOT_SPOTS.slice(0, 2).map(spot => ({ ...spot, crop: null })),
@@ -570,6 +578,13 @@
           helipad: Boolean(saved.buildings.helipad)
         };
       }
+      if (saved.unlockedZones && typeof saved.unlockedZones === "object") {
+        state.unlockedZones = {
+          river: Boolean(saved.unlockedZones.river),
+          mountain: Boolean(saved.unlockedZones.mountain),
+          district: Boolean(saved.unlockedZones.district)
+        };
+      }
       if (saved.township && typeof saved.township === "object") {
         const defTs = createTownshipState();
         state.township = { ...defTs, ...saved.township };
@@ -642,6 +657,7 @@
         tractor: state.tractor,
         tractorVehicle: state.tractorVehicle,
         buildings: state.buildings,
+        unlockedZones: state.unlockedZones,
         township: state.township,
         missions: state.missions,
         totalEarned: state.totalEarned,
@@ -784,6 +800,12 @@
     if (elements.buyBurger) setUpgradeButton(elements.buyBurger, state.buildings.burger, state.money < 4500, "4.500 €", "Construida");
     if (elements.buyHotel) setUpgradeButton(elements.buyHotel, state.buildings.hotel, state.money < 7000, "7.000 €", "Construido");
     if (elements.buyHelipad) setUpgradeButton(elements.buyHelipad, state.buildings.helipad, state.money < 10000, "10.000 €", "Construido");
+    const uRiver = document.getElementById("unlock-river");
+    const uMountain = document.getElementById("unlock-mountain");
+    const uDistrict = document.getElementById("unlock-district");
+    if (uRiver) setUpgradeButton(uRiver, state.unlockedZones.river, state.money < 2500, "2.500 €", "Desbloqueada");
+    if (uMountain) setUpgradeButton(uMountain, state.unlockedZones.mountain, state.money < 6000, "6.000 €", "Desbloqueada");
+    if (uDistrict) setUpgradeButton(uDistrict, state.unlockedZones.district, state.money < 12000, "12.000 €", "Desbloqueada");
     updateTownshipHud();
     if (saveErrorMessage) elements.saveStatus.textContent = saveErrorMessage;
   }
@@ -809,12 +831,25 @@
     const eventMult = activeEvent && activeEvent.kind === "golden_hour" ? 2 : 1;
     const libraryMult = state.buildings.library ? 1.3 : 1;
     const houseMult = 1 + Math.max(0, state.township.houses - 1) * 0.1;
-    const finalAmount = Math.floor(amount * prestigeMult * eventMult * libraryMult * houseMult);
+    const zoneMult = 1 + (state.unlockedZones.river ? 0.15 : 0) + (state.unlockedZones.mountain ? 0.2 : 0) + (state.unlockedZones.district ? 0.25 : 0);
+    const finalAmount = Math.floor(amount * prestigeMult * eventMult * libraryMult * houseMult * zoneMult);
     state.money += finalAmount;
     state.totalEarned += finalAmount;
     playSfx("coin");
     addXp(Math.max(1, Math.floor(finalAmount / 25)));
     checkMilestoneRewards();
+  }
+
+  function unlockZone(key) {
+    const def = UNLOCK_ZONES[key];
+    if (!def || state.unlockedZones[key] || state.money < def.cost) return;
+    state.money -= def.cost;
+    state.unlockedZones[key] = true;
+    playSfx("levelup");
+    addXp(75);
+    announce(`🗺️ ¡Has desbloqueado ${def.name}!`);
+    updateHud();
+    saveGame();
   }
 
   function buyBuilding(key) {
@@ -852,6 +887,7 @@
     state.watering = false;
     state.tractor = false; state.tractorVehicle = null;
     state.buildings = { library: false, burger: false, hotel: false, helipad: false };
+    state.unlockedZones = { river: false, mountain: false, district: false };
     state.township = createTownshipState();
     updateHud();
     updateInteractionUI();
@@ -2385,7 +2421,98 @@
     }
   }
 
+  function drawConstructionSite(x, z, w = 4.6, d = 4.2) {
+    drawBox(x, -0.05, z, w, 0.08, d, [0.76, 0.67, 0.48]);
+    const post = [0.64, 0.42, 0.22];
+    [[-w / 2, -d / 2], [w / 2, -d / 2], [-w / 2, d / 2], [w / 2, d / 2]].forEach(([dx, dz]) => {
+      drawBox(x + dx, 0.35, z + dz, 0.16, 0.7, 0.16, post);
+    });
+    drawBox(x, 0.48, z - d / 2, w, 0.1, 0.1, [0.95, 0.78, 0.22]);
+    drawBox(x, 0.48, z + d / 2, w, 0.1, 0.1, [0.95, 0.78, 0.22]);
+  }
+
+  function drawLandscape(now) {
+    // Mountains with snow caps along the northern & western horizon
+    const peaks = [
+      [-42, -30, 14, 15], [-26, -33, 16, 18], [-8, -35, 18, 20],
+      [12, -34, 15, 17], [32, -32, 16, 19], [48, -28, 14, 16],
+      [-48, -10, 13, 14], [-50, 10, 14, 15]
+    ];
+    peaks.forEach(([mx, mz, w, h]) => {
+      drawCone(mx, h * 0.42, mz, w, h, w * 0.9, [0.43, 0.47, 0.49], 7);
+      drawCone(mx, h * 0.76, mz, w * 0.42, h * 0.36, w * 0.38, [0.95, 0.97, 0.99], 7);
+    });
+
+    // Animated blue river running North-South at x = -11 with bridges & bobbing boat
+    const shimmer = Math.sin(now / 420) * 0.05;
+    drawBox(-11, -0.1, 0, 3.2, 0.08, 92, [0.18, 0.56 + shimmer, 0.86]);
+    for (let rz = -36; rz <= 36; rz += 6) {
+      const waveOffset = ((now / 350 + rz) % 6) - 3;
+      drawBox(-11 + Math.sin(rz) * 0.5, -0.04, rz + waveOffset * 0.4, 0.7, 0.04, 1.8, [0.55, 0.85, 0.98]);
+    }
+    // Wooden bridges over the river
+    [0, -12, 12].forEach(bz => {
+      drawBox(-11, 0.04, bz, 4.4, 0.14, 2.8, [0.64, 0.44, 0.24]);
+      drawBox(-11, 0.38, bz - 1.35, 4.4, 0.12, 0.14, [0.52, 0.34, 0.18]);
+      drawBox(-11, 0.38, bz + 1.35, 4.4, 0.12, 0.14, [0.52, 0.34, 0.18]);
+    });
+    // Tiny animated wooden boat on the river
+    const boatZ = 5.5 + Math.sin(now / 1800) * 3.2;
+    drawBox(-11, 0.16, boatZ, 0.9, 0.26, 1.9, [0.62, 0.38, 0.2]);
+    drawCone(-11, 0.85, boatZ, 0.12, 1.1, 0.9, [0.98, 0.98, 0.95]);
+
+    // Spinning windmill
+    const wx = -6.5, wz = -15;
+    drawCone(wx, 1.8, wz, 2.2, 3.6, 2.2, [0.92, 0.87, 0.76], 8);
+    drawCone(wx, 3.8, wz, 2.4, 0.9, 2.4, [0.76, 0.28, 0.22], 8);
+    const bladeAngle = now / 450;
+    drawBox(wx, 2.8, wz + 1.15, 3.4, 0.24, 0.12, [0.85, 0.72, 0.48], bladeAngle);
+    drawBox(wx, 2.8, wz + 1.15, 0.24, 3.4, 0.12, [0.85, 0.72, 0.48], bladeAngle);
+
+    // Soft drifting clouds
+    for (let c = 0; c < 6; c += 1) {
+      const cx = (((now / 650) + c * 22) % 130) - 65;
+      const cz = -24 + (c % 3) * 18;
+      const cy = 16.5 + (c % 2) * 2.2;
+      drawSphere(cx, cy, cz, 4.5, 1.5, 2.8, [0.98, 0.99, 1]);
+      drawSphere(cx + 2.0, cy - 0.2, cz + 0.4, 3.2, 1.2, 2.2, [0.96, 0.98, 1]);
+    }
+
+    // Unlockable expansion zones (construction sites until unlocked)
+    if (state.unlockedZones.river) {
+      drawBox(-11, -0.06, 17, 7.5, 0.08, 6.0, [0.46, 0.74, 0.38]);
+      drawCone(-7.2, 1.9, 17, 2.8, 0.9, 2.8, [0.84, 0.36, 0.46], 6);
+      drawBox(-7.2, 0.8, 17, 2.0, 1.4, 2.0, [0.96, 0.92, 0.84]);
+    } else {
+      drawConstructionSite(-7.2, 17, 5.2, 4.6);
+    }
+
+    if (state.unlockedZones.mountain) {
+      drawBox(-30, 0.9, -20, 4.6, 1.8, 3.8, [0.56, 0.38, 0.24]);
+      drawCone(-30, 2.3, -20, 5.4, 1.2, 4.6, [0.92, 0.95, 0.98]);
+      drawTree(-34, -18, 1.1);
+      drawTree(-26, -18, 1.0);
+    } else {
+      drawConstructionSite(-30, -20, 5.5, 4.8);
+    }
+
+    if (state.unlockedZones.district) {
+      drawBox(26, -0.06, 18, 12, 0.08, 8.5, [0.76, 0.74, 0.68]);
+      drawSphere(26, 0.45, 18, 3.2, 0.7, 3.2, [0.68, 0.7, 0.74]);
+      const jet = 1.0 + Math.sin(now / 180) * 0.28;
+      drawSphere(26, 1.1 + jet * 0.3, 18, 1.2, jet, 1.2, [0.35, 0.78, 0.98]);
+    } else {
+      drawConstructionSite(26, 18, 7.5, 5.5);
+    }
+  }
+
   function drawConstructedBuildings(now) {
+    ["library", "burger", "hotel", "helipad"].forEach(key => {
+      if (!state.buildings[key]) {
+        const b = TOWN_BUILDINGS[key];
+        drawConstructionSite(b.x, b.z, 4.6, 4.2);
+      }
+    });
     if (state.buildings.library) {
       const b = TOWN_BUILDINGS.library;
       drawBox(b.x, 1.15, b.z, 4.4, 2.3, 3.8, [0.86, 0.79, 0.66]);
@@ -2500,10 +2627,10 @@
     const player = state.player;
     const eyeY = (aerialView ? 48 : 28) * cameraZoom;
     const eyeZOffset = (aerialView ? 24 : 32) * cameraZoom;
-    const focusX = aerialView ? 6 : player.x * 0.55 + 2;
-    const focusZ = aerialView ? 0 : player.z * 0.55;
+    const focusX = (aerialView ? 6 : player.x * 0.55 + 2) + camPanX;
+    const focusZ = (aerialView ? 0 : player.z * 0.55) + camPanZ;
     const viewProjection = multiplyMatrices(
-      perspectiveMatrix(Math.PI / 2.8, width / height, 0.1, 260),
+      perspectiveMatrix(Math.PI / 2.8, width / height, 0.1, 290),
       lookAtMatrix(
         [focusX + (aerialView ? 0 : 6), eyeY, focusZ + eyeZOffset],
         [focusX, 0, focusZ]
@@ -2535,6 +2662,7 @@
     drawAnimalPen(SHEEP_PEN, state.sheep, "sheep");
     Object.keys(CITY_SHOPS).forEach(kind => drawTownShop(kind, now));
     drawConstructedBuildings(now);
+    drawLandscape(now);
     drawHouses();
     drawTrainStation(now);
     drawMineEntrance();
@@ -2903,7 +3031,7 @@
     const vertical = Number(keys.down) - Number(keys.up);
     if (!horizontal && !vertical) return false;
     const length = Math.hypot(horizontal, vertical);
-    const speed = 5.2 * deltaSeconds / length;
+    const speed = 6.6 * deltaSeconds / length;
     const maxZ = 28 + Math.max(0, Math.ceil(state.plots.length / 12) - 2) * 4;
     state.player.x = Math.max(-45, Math.min(45, state.player.x + horizontal * speed));
     state.player.z = Math.max(-maxZ, Math.min(maxZ, state.player.z + vertical * speed));
@@ -3002,6 +3130,12 @@
   if (elements.buyBurger) elements.buyBurger.addEventListener("click", () => buyBuilding("burger"));
   if (elements.buyHotel) elements.buyHotel.addEventListener("click", () => buyBuilding("hotel"));
   if (elements.buyHelipad) elements.buyHelipad.addEventListener("click", () => buyBuilding("helipad"));
+  const unlockRiverBtn = document.getElementById("unlock-river");
+  const unlockMountainBtn = document.getElementById("unlock-mountain");
+  const unlockDistrictBtn = document.getElementById("unlock-district");
+  if (unlockRiverBtn) unlockRiverBtn.addEventListener("click", () => unlockZone("river"));
+  if (unlockMountainBtn) unlockMountainBtn.addEventListener("click", () => unlockZone("mountain"));
+  if (unlockDistrictBtn) unlockDistrictBtn.addEventListener("click", () => unlockZone("district"));
   const resetSaveBtn = document.getElementById("reset-save-btn");
   if (resetSaveBtn) {
     resetSaveBtn.addEventListener("click", () => {
@@ -3043,6 +3177,7 @@
     state.watering = false;
     state.tractor = false; state.tractorVehicle = null;
     state.buildings = { library: false, burger: false, hotel: false, helipad: false };
+    state.unlockedZones = { river: false, mountain: false, district: false };
     state.township = createTownshipState();
     state.lastTick = Date.now();
   }
@@ -3617,19 +3752,55 @@
   const zoomInBtn = document.getElementById("zoom-in");
   const zoomOutBtn = document.getElementById("zoom-out");
   const camAerialBtn = document.getElementById("cam-aerial");
-  if (zoomInBtn) zoomInBtn.addEventListener("click", () => { cameraZoom = Math.max(0.65, cameraZoom - 0.15); });
-  if (zoomOutBtn) zoomOutBtn.addEventListener("click", () => { cameraZoom = Math.min(1.85, cameraZoom + 0.15); });
+  const camCenterBtn = document.getElementById("cam-center");
+  if (zoomInBtn) zoomInBtn.addEventListener("click", () => { cameraZoom = Math.max(0.55, cameraZoom - 0.15); });
+  if (zoomOutBtn) zoomOutBtn.addEventListener("click", () => { cameraZoom = Math.min(2.0, cameraZoom + 0.15); });
   if (camAerialBtn) {
     camAerialBtn.addEventListener("click", () => {
       aerialView = !aerialView;
       camAerialBtn.classList.toggle("active", aerialView);
     });
   }
+  if (camCenterBtn) {
+    camCenterBtn.addEventListener("click", () => {
+      camPanX = 0;
+      camPanZ = 0;
+      aerialView = false;
+      cameraZoom = 1.0;
+      if (camAerialBtn) camAerialBtn.classList.remove("active");
+    });
+  }
   if (elements.canvas) {
     elements.canvas.addEventListener("wheel", event => {
       event.preventDefault();
-      cameraZoom = Math.max(0.65, Math.min(1.85, cameraZoom + (event.deltaY > 0 ? 0.1 : -0.1)));
+      cameraZoom = Math.max(0.55, Math.min(2.0, cameraZoom + (event.deltaY > 0 ? 0.1 : -0.1)));
     }, { passive: false });
+    let dragging = false;
+    let dragLastX = 0;
+    let dragLastY = 0;
+    elements.canvas.addEventListener("pointerdown", event => {
+      dragging = true;
+      dragLastX = event.clientX;
+      dragLastY = event.clientY;
+      elements.canvas.classList.add("dragging");
+      if (elements.canvas.setPointerCapture) elements.canvas.setPointerCapture(event.pointerId);
+    });
+    elements.canvas.addEventListener("pointermove", event => {
+      if (!dragging) return;
+      const dx = event.clientX - dragLastX;
+      const dy = event.clientY - dragLastY;
+      dragLastX = event.clientX;
+      dragLastY = event.clientY;
+      const scale = 0.08 * cameraZoom;
+      camPanX = Math.max(-45, Math.min(55, camPanX - dx * scale));
+      camPanZ = Math.max(-35, Math.min(35, camPanZ - dy * scale));
+    });
+    const endDrag = () => {
+      dragging = false;
+      elements.canvas.classList.remove("dragging");
+    };
+    elements.canvas.addEventListener("pointerup", endDrag);
+    elements.canvas.addEventListener("pointercancel", endDrag);
   }
 
   const exportSaveBtn = document.getElementById("export-save-btn");

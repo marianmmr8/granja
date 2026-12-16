@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5fff0">
   <title>La granjita feliz</title>
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <header class="topbar">
@@ -89,6 +89,7 @@
             <button type="button" id="zoom-in" title="Acercar cámara">➕</button>
             <button type="button" id="zoom-out" title="Alejar cámara">➖</button>
             <button type="button" id="cam-aerial" title="Vista aérea">🗺️</button>
+            <button type="button" id="cam-center" title="Centrar en tu granjero">🎯</button>
           </div>
           <div class="zone-popover" id="zone-popover" hidden role="dialog" aria-label="Detalles de la zona">
             <div class="zone-popover-head">
@@ -304,6 +305,41 @@
           </div>
         </section>
 
+        <section class="panel zones-panel" id="zones-panel">
+          <div class="section-heading compact-heading">
+            <div>
+              <p class="eyebrow">Expande tu valle</p>
+              <h2>Desbloquear zonas <span aria-hidden="true">🗺️</span></h2>
+            </div>
+          </div>
+          <div class="upgrade-list">
+            <article class="upgrade-card">
+              <div class="upgrade-icon" aria-hidden="true">🌉</div>
+              <div class="upgrade-info">
+                <strong>Ribera del Río</strong>
+                <span>Desbloquea el parque del río y +15% a tus ingresos.</span>
+              </div>
+              <button class="upgrade-button" id="unlock-river">2.500 €</button>
+            </article>
+            <article class="upgrade-card">
+              <div class="upgrade-icon" aria-hidden="true">🏔️</div>
+              <div class="upgrade-info">
+                <strong>Mirador de Montaña</strong>
+                <span>Desbloquea el refugio alpino y +20% a tus ingresos.</span>
+              </div>
+              <button class="upgrade-button" id="unlock-mountain">6.000 €</button>
+            </article>
+            <article class="upgrade-card">
+              <div class="upgrade-icon" aria-hidden="true">🏙️</div>
+              <div class="upgrade-info">
+                <strong>Distrito Urbano Sur</strong>
+                <span>Desbloquea la plaza sur con fuente animada y +25% a tus ingresos.</span>
+              </div>
+              <button class="upgrade-button gold-button" id="unlock-district">12.000 €</button>
+            </article>
+          </div>
+        </section>
+
         <section class="panel buildings-panel" id="buildings-panel">
           <div class="section-heading compact-heading">
             <div>
@@ -482,6 +518,6 @@
   </div>
 
   <div class="sr-only" id="announcements" aria-live="polite"></div>
-  <script src="script.js?v=16"></script>
+  <script src="script.js?v=17"></script>
 </body>
 </html>

@@ -982,3 +982,12 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   background: #dcfce7;
   border-color: #16a34a;
 }
+
+#farm-canvas {
+  cursor: grab;
+  touch-action: none;
+}
+
+#farm-canvas.dragging {
+  cursor: grabbing;
+}
