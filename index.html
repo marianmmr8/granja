@@ -103,6 +103,17 @@
             <button type="button" id="time-cycle-btn" title="Ciclo Día / Atardecer / Noche">☀️</button>
             <button type="button" id="fullscreen-toggle" title="Pantalla completa" aria-label="Activar pantalla completa">⛶</button>
           </div>
+          <button type="button" class="mobile-options-toggle" id="mobile-options-toggle" aria-label="Abrir opciones" aria-expanded="false" aria-controls="mobile-options-menu">☰</button>
+          <nav class="mobile-options-menu" id="mobile-options-menu" aria-label="Opciones de la granja" hidden>
+            <strong>Opciones</strong>
+            <a href="#farm-panel" data-scroll-target="farm-panel">🌱 Granja</a>
+            <a href="#seed-picker" data-scroll-target="seed-picker">🌾 Semillas</a>
+            <a href="#interaction-panel" data-scroll-target="interaction-panel">🧺 Recoger</a>
+            <a href="#animals-panel" data-scroll-target="animals-panel">🐔 Animales</a>
+            <a href="#town-panel" data-scroll-target="town-panel">🏘️ Tiendas</a>
+            <a href="#upgrades-panel" data-scroll-target="upgrades-panel">🧑‍🌾 Mejoras</a>
+            <a href="#buy-plot" data-scroll-target="buy-plot">➕ Comprar parcela</a>
+          </nav>
           <div class="movement-joystick" id="movement-joystick" role="group" aria-label="Joystick para mover al personaje">
             <div class="movement-joystick-knob" aria-hidden="true"></div>
           </div>

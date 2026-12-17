@@ -6,6 +6,7 @@
   let currentProfileName = null;
   let supabaseUser = null;
   let authMode = "login";
+  let authOperationPending = false;
   const supabaseClient = window.GranjaSupabase && window.GranjaSupabase.configured
     ? window.GranjaSupabase.client
     : null;
@@ -150,13 +151,10 @@
   let activeEvent = null;
   let nextEventAt = Date.now() + 45000;
   let timeOfDayMode = "auto"; // "auto" | "day" | "sunset" | "night"
-  const coarseLandscape = typeof window.matchMedia === "function"
-    && window.matchMedia("(pointer: coarse)").matches
-    && window.matchMedia("(orientation: landscape)").matches;
-  let cameraZoom = coarseLandscape ? 1.35 : 1.0;
-  let aerialView = coarseLandscape;
+  let cameraZoom = 1.0;
+  let aerialView = false;
   let cameraYaw = 0;
-  let camPanX = coarseLandscape ? 12 : 0;
+  let camPanX = 0;
   let camPanZ = 0;
   let floatingDockActive = false;
   let pointerDownOnStage = false;
@@ -1128,6 +1126,7 @@
 
   let lastAutoInteractAt = 0;
   let autoOpenedZoneKey = null;
+  let autoClosedZoneKey = null;
   let activePlantPlotIndex = null;
 
   function findNearbyConstructedShop() {
@@ -1145,8 +1144,13 @@
     if (now - lastAutoInteractAt < 220) return;
     const target = findNearbyTarget();
     const extraShop = findNearbyConstructedShop();
+    const nearbyZoneKey = extraShop
+      ? extraShop.kind
+      : (target && target.kind === "plot" ? `plot-${target.index}` : (target ? target.kind : null));
+    if (nearbyZoneKey !== autoClosedZoneKey) autoClosedZoneKey = null;
 
     if (extraShop) {
+      if (autoClosedZoneKey === extraShop.kind) return;
       if (openPopoverZoneId !== extraShop.kind) {
         openPopoverZoneId = extraShop.kind;
         activePlantPlotIndex = null;
@@ -1158,6 +1162,7 @@
     }
 
     if (target && SHOP_RECIPES[target.kind]) {
+      if (autoClosedZoneKey === target.kind) return;
       if (openPopoverZoneId !== target.kind) {
         openPopoverZoneId = target.kind;
         activePlantPlotIndex = null;
@@ -1169,6 +1174,7 @@
     }
 
     if (target && target.kind === "plot") {
+      if (autoClosedZoneKey === `plot-${target.index}`) return;
       const plot = state.plots[target.index];
       if (!plot.crop) {
         if (openPopoverZoneId !== "plant-plot" || activePlantPlotIndex !== target.index) {
@@ -3040,7 +3046,12 @@
   let openPopoverZoneId = null;
   if (elements.zonePopoverClose && elements.zonePopover) {
     elements.zonePopoverClose.addEventListener("click", () => {
+      autoClosedZoneKey = openPopoverZoneId === "plant-plot"
+        ? `plot-${activePlantPlotIndex}`
+        : openPopoverZoneId;
       openPopoverZoneId = null;
+      activePlantPlotIndex = null;
+      autoOpenedZoneKey = null;
       elements.zonePopover.hidden = true;
     });
   }
@@ -3687,32 +3698,39 @@
   if (tabRegister) tabRegister.addEventListener("click", () => setAuthMode("register"));
   if (authLogout) {
     authLogout.addEventListener("click", async () => {
+      if (authOperationPending) return;
+      authOperationPending = true;
       saveGame();
-      if (supabaseClient) {
-        const { error } = await supabaseClient.auth.signOut();
-        if (error) {
-          console.error("No se pudo cerrar la sesión de Supabase.", error);
-          authError.textContent = "No se pudo cerrar la sesión. Inténtalo de nuevo.";
-          authError.hidden = false;
-          return;
+      try {
+        if (supabaseClient) {
+          const { error } = await supabaseClient.auth.signOut();
+          if (error) {
+            console.error("No se pudo cerrar la sesión de Supabase.", error);
+            authError.textContent = "No se pudo cerrar la sesión. Inténtalo de nuevo.";
+            authError.hidden = false;
+            return;
+          }
         }
+        supabaseUser = null;
+        currentUser = null;
+        currentProfileName = null;
+        try { window.localStorage.removeItem(SESSION_KEY); } catch (e) { }
+        resetStateToFresh();
+        loadGame();
+        updateAccountUI();
+        updateHud();
+        updateInteractionUI();
+        if (authModal) authModal.hidden = true;
+        announce("Sesión cerrada.");
+      } finally {
+        authOperationPending = false;
       }
-      supabaseUser = null;
-      currentUser = null;
-      currentProfileName = null;
-      try { window.localStorage.removeItem(SESSION_KEY); } catch (e) { }
-      resetStateToFresh();
-      loadGame();
-      updateAccountUI();
-      updateHud();
-      updateInteractionUI();
-      if (authModal) authModal.hidden = true;
-      announce("Sesión cerrada.");
     });
   }
   if (authForm) {
     authForm.addEventListener("submit", async event => {
       event.preventDefault();
+      if (authOperationPending) return;
       const email = (authEmail.value || "").trim().toLowerCase();
       const rawName = (authUsername.value || "").trim();
       const pass = authPassword.value || "";
@@ -3726,12 +3744,9 @@
         authError.hidden = false;
         return;
       }
+      authOperationPending = true;
       authSubmit.disabled = true;
-      let enteredFullscreenForLogin = false;
       try {
-        if (authMode === "login" && !isFarmFullscreen()) {
-          enteredFullscreenForLogin = await enterFarmFullscreen();
-        }
         if (authMode === "register") {
           const { data, error } = await supabaseClient.auth.signUp({
             email,
@@ -3771,11 +3786,11 @@
           announce(`¡Bienvenido de nuevo, ${currentProfileName || email}!`);
         }
       } catch (error) {
-        if (enteredFullscreenForLogin) await exitFarmFullscreen();
         console.error("No se pudo completar la autenticación.", error);
         authError.textContent = error.message || "No se pudo completar la autenticación.";
         authError.hidden = false;
       } finally {
+        authOperationPending = false;
         authSubmit.disabled = false;
       }
     });
@@ -4298,7 +4313,9 @@
   const camCenterBtn = document.getElementById("cam-center");
   const fullscreenToggleBtn = document.getElementById("fullscreen-toggle");
   const worldStage = document.getElementById("world-stage");
-  if (camAerialBtn && aerialView) camAerialBtn.classList.add("active");
+  let fullscreenOperationPending = false;
+  const mobileOptionsToggle = document.getElementById("mobile-options-toggle");
+  const mobileOptionsMenu = document.getElementById("mobile-options-menu");
 
   function getFullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement || null;
@@ -4380,12 +4397,20 @@
 
   if (fullscreenToggleBtn) {
     fullscreenToggleBtn.addEventListener("click", async () => {
-      if (isFarmFullscreen()) {
-        await exitFarmFullscreen();
-      } else {
-        await enterFarmFullscreen();
+      if (fullscreenOperationPending) return;
+      fullscreenOperationPending = true;
+      fullscreenToggleBtn.disabled = true;
+      try {
+        if (isFarmFullscreen()) {
+          await exitFarmFullscreen();
+        } else {
+          await enterFarmFullscreen();
+        }
+      } finally {
+        fullscreenOperationPending = false;
+        fullscreenToggleBtn.disabled = false;
+        updateFullscreenButton();
       }
-      updateFullscreenButton();
     });
   }
   document.addEventListener("fullscreenchange", () => {
@@ -4397,6 +4422,27 @@
     if (!isFarmFullscreen()) unlockOrientation();
   });
   updateFullscreenButton();
+
+  if (mobileOptionsToggle && mobileOptionsMenu) {
+    mobileOptionsToggle.addEventListener("click", () => {
+      const opening = mobileOptionsMenu.hidden;
+      mobileOptionsMenu.hidden = !opening;
+      mobileOptionsToggle.setAttribute("aria-expanded", String(opening));
+    });
+    mobileOptionsMenu.querySelectorAll("[data-scroll-target]").forEach(link => {
+      link.addEventListener("click", async event => {
+        event.preventDefault();
+        const target = document.getElementById(link.dataset.scrollTarget);
+        if (!target) return;
+        mobileOptionsMenu.hidden = true;
+        mobileOptionsToggle.setAttribute("aria-expanded", "false");
+        if (isFarmFullscreen()) await exitFarmFullscreen();
+        requestAnimationFrame(() => {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      });
+    });
+  }
   if (zoomInBtn) zoomInBtn.addEventListener("click", () => { cameraZoom = Math.max(0.55, cameraZoom - 0.15); });
   if (zoomOutBtn) zoomOutBtn.addEventListener("click", () => { cameraZoom = Math.min(2.0, cameraZoom + 0.15); });
   if (camAerialBtn) {
