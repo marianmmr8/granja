@@ -6,6 +6,13 @@ Juego 3D de gestión de granja y construcción de ciudad hecho con **HTML, CSS, 
 
 👉 **Jugar ahora online:** [https://granja-silk.vercel.app/](https://granja-silk.vercel.app/)
 
+### Instalar en móvil
+
+- **Android/Chrome:** abre el enlace, pulsa el menú ⋮ y elige **Instalar aplicación** o **Añadir a pantalla de inicio**.
+- **iPhone/Safari:** abre el enlace, pulsa **Compartir** y elige **Añadir a pantalla de inicio**.
+
+El juego se adapta al ancho del móvil y puede abrirse desde el icono como una aplicación independiente.
+
 ## 📸 Capturas del juego
 
 ### Vista general del valle 3D

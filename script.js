@@ -4413,3 +4413,11 @@
   window.addEventListener("pagehide", flushSave);
   requestAnimationFrame(gameLoop);
 })();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(error => {
+      console.error("No se pudo instalar el modo aplicación.", error);
+    });
+  });
+}
