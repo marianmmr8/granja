@@ -1,0 +1,13 @@
+# Supabase credentials (local configuration)
+supabase-config.js
+
+# Local environment and editor files
+.env
+.env.*
+!.env.example
+.vscode/
+
+# Dependencies and build output
+node_modules/
+dist/
+.vercel/

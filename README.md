@@ -109,8 +109,11 @@ Después abre `http://localhost:8080` en tu navegador (o abre directamente `inde
 2. En **SQL Editor**, ejecuta [`supabase/schema.sql`](supabase/schema.sql).
 3. En **Authentication → Providers**, activa **Email** y configura la URL del sitio.
 4. Copia **Project URL** y **anon/public key** desde **Project Settings → API**.
-5. Pega esos valores en [`supabase-config.js`](supabase-config.js).
-6. Sube los archivos a tu hosting. No uses la `service_role` key en el navegador.
+5. En Vercel, crea las variables `SUPABASE_URL` y `SUPABASE_ANON_KEY` con esos valores.
+6. Despliega de nuevo el proyecto. `/api/config.js` leerá las variables del servidor y las entregará al navegador.
+7. Para ejecutar localmente, copia [`supabase-config.example.js`](supabase-config.example.js) como `supabase-config.js` y usa ese archivo en lugar de `/api/config.js`.
+
+`supabase-config.js` queda ignorado por Git y no se subirá a GitHub. No uses la `service_role` key en el navegador.
 
 El esquema crea `profiles` y `game_saves`, activa RLS y permite que cada usuario lea y escriba únicamente su propia partida. El JSON de guardado se sincroniza automáticamente mientras hay una sesión activa.
 
