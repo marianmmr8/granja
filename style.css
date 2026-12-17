@@ -220,12 +220,37 @@ h2 { margin: 0; color: #36513b; font-size: 21px; line-height: 1.2; }
 .seed-choice.selected { border-color: #9dc58c; background: #e3f1d8; box-shadow: inset 0 0 0 1px #9dc58c; }
 .seed-choice.rose-choice { border-color: #f0d7df; background: #fff4f6; color: #a56376; }
 .seed-choice.rose-choice.selected { border-color: #d997ab; background: #fbe5eb; box-shadow: inset 0 0 0 1px #d997ab; }
-.move-pad { display: grid; grid-template: repeat(2, 31px) / repeat(3, 34px); gap: 3px; flex: 0 0 auto; }
-.move-pad button { padding: 0; border: 1px solid #d9e5d0; border-radius: 8px; background: #f3f8ed; color: #57814f; cursor: pointer; font-size: 11px; font-weight: 900; touch-action: none; user-select: none; }
-.move-pad button[data-direction="up"] { grid-area: 1 / 2; }
-.move-pad button[data-direction="left"] { grid-area: 2 / 1; }
-.move-pad button[data-direction="down"] { grid-area: 2 / 2; }
-.move-pad button[data-direction="right"] { grid-area: 2 / 3; }
+.movement-joystick {
+  width: 76px;
+  height: 76px;
+  flex: 0 0 auto;
+  position: relative;
+  border: 2px solid #b7d4aa;
+  border-radius: 50%;
+  background: radial-gradient(circle, #eef7e8 0%, #dcebd2 72%, #bfd8b3 100%);
+  box-shadow: inset 0 0 12px rgba(67, 112, 61, .16), 0 3px 8px rgba(67, 112, 61, .12);
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+.movement-joystick-knob {
+  width: 34px;
+  height: 34px;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border: 2px solid #86ad79;
+  border-radius: 50%;
+  background: #f9fff5;
+  box-shadow: 0 3px 7px rgba(55, 91, 49, .25);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  will-change: transform;
+}
+.movement-joystick.active {
+  border-color: #74a768;
+  background: radial-gradient(circle, #f4fbef 0%, #cfe5c5 72%, #add19f 100%);
+}
 .game-instructions { margin: 8px 2px 13px; }
 .plot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .plot-card {
@@ -451,7 +476,7 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   .plot-card { min-height: 166px; }
   .world-stage { height: clamp(350px, 112vw, 430px); }
   .farm-tools { align-items: flex-start; flex-wrap: wrap; }
-  .move-pad { display: none; }
+  .movement-joystick { width: 68px; height: 68px; }
   .touch-control-hint {
     width: 100%;
     display: flex;

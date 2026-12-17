@@ -122,16 +122,13 @@
         </div>
         <div class="farm-tools">
           <div class="touch-control-hint" aria-hidden="true">
-            <span>👆 Toca para caminar</span>
+            <span>🕹️ Joystick para caminar</span>
             <span>↔ Arrastra para cámara</span>
             <span>🤏 2 dedos para girar</span>
           </div>
           <div class="seed-picker" id="seed-picker" aria-label="Elegir semilla"></div>
-          <div class="move-pad" aria-label="Controles para mover al personaje">
-            <button data-direction="up" aria-label="Avanzar">▲</button>
-            <button data-direction="left" aria-label="Mover a la izquierda">◀</button>
-            <button data-direction="down" aria-label="Retroceder">▼</button>
-            <button data-direction="right" aria-label="Mover a la derecha">▶</button>
+          <div class="movement-joystick" id="movement-joystick" role="group" aria-label="Joystick para mover al personaje">
+            <div class="movement-joystick-knob" aria-hidden="true"></div>
           </div>
         </div>
         <p class="tiny-note game-instructions">Estilo Farm Valley: camina cerca de parcelas, animales o tiendas para sembrar, recoger y vender automáticamente (o haz clic en los carteles / pulsa E).</p>

@@ -150,7 +150,6 @@
   let activeEvent = null;
   let nextEventAt = Date.now() + 45000;
   let timeOfDayMode = "auto"; // "auto" | "day" | "sunset" | "night"
-  let walkTarget = null;
   let cameraZoom = 1.0;
   let aerialView = false;
   let cameraYaw = 0;
@@ -325,6 +324,7 @@
     webglMessage: document.getElementById("webgl-message")
   };
   const keys = { up: false, down: false, left: false, right: false };
+  const joystickVector = { x: 0, y: 0 };
   const euro = value => `${Math.floor(value).toLocaleString("es-ES")} €`;
   const formatResourceCount = (key, amount) =>
     `${amount} ${amount === 1 ? RESOURCE_SINGULAR[key] : RESOURCE_NAMES[key]}`;
@@ -3490,18 +3490,9 @@
   function updateMovement(deltaSeconds) {
     let horizontal = Number(keys.right) - Number(keys.left);
     let vertical = Number(keys.down) - Number(keys.up);
-    if (horizontal || vertical) {
-      walkTarget = null;
-    } else if (walkTarget) {
-      const dx = walkTarget.x - state.player.x;
-      const dz = walkTarget.z - state.player.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 0.35) {
-        walkTarget = null;
-        return false;
-      }
-      horizontal = dx / dist;
-      vertical = dz / dist;
+    if (joystickVector.x || joystickVector.y) {
+      horizontal = joystickVector.x;
+      vertical = joystickVector.y;
     }
     if (!horizontal && !vertical) return false;
     const length = Math.hypot(horizontal, vertical) || 1;
@@ -3817,17 +3808,59 @@
     const direction = directionForKey(event.key.toLowerCase());
     if (direction) keys[direction] = false;
   });
-  window.addEventListener("blur", () => Object.keys(keys).forEach(direction => { keys[direction] = false; }));
-  document.querySelectorAll(".move-pad button").forEach(button => {
-    const direction = button.dataset.direction;
-    button.addEventListener("pointerdown", event => {
+  const movementJoystick = document.getElementById("movement-joystick");
+  const movementJoystickKnob = movementJoystick
+    ? movementJoystick.querySelector(".movement-joystick-knob")
+    : null;
+  let joystickPointerId = null;
+
+  function resetMovementJoystick() {
+    joystickPointerId = null;
+    joystickVector.x = 0;
+    joystickVector.y = 0;
+    if (movementJoystick) movementJoystick.classList.remove("active");
+    if (movementJoystickKnob) movementJoystickKnob.style.transform = "translate(-50%, -50%)";
+  }
+
+  function updateMovementJoystick(event) {
+    if (!movementJoystick || !movementJoystickKnob) return;
+    const rect = movementJoystick.getBoundingClientRect();
+    const maxDistance = rect.width * 0.31;
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    const distance = Math.hypot(dx, dy);
+    const scale = distance > maxDistance ? maxDistance / distance : 1;
+    const knobX = dx * scale;
+    const knobY = dy * scale;
+    joystickVector.x = knobX / maxDistance;
+    joystickVector.y = knobY / maxDistance;
+    movementJoystickKnob.style.transform =
+      `translate(calc(-50% + ${knobX}px), calc(-50% + ${knobY}px))`;
+  }
+
+  if (movementJoystick) {
+    movementJoystick.addEventListener("pointerdown", event => {
       event.preventDefault();
-      keys[direction] = true;
-      button.setPointerCapture(event.pointerId);
+      joystickPointerId = event.pointerId;
+      movementJoystick.setPointerCapture(event.pointerId);
+      movementJoystick.classList.add("active");
+      updateMovementJoystick(event);
+    });
+    movementJoystick.addEventListener("pointermove", event => {
+      if (event.pointerId !== joystickPointerId) return;
+      event.preventDefault();
+      updateMovementJoystick(event);
     });
     ["pointerup", "pointercancel", "lostpointercapture"].forEach(eventName => {
-      button.addEventListener(eventName, () => { keys[direction] = false; });
+      movementJoystick.addEventListener(eventName, event => {
+        if (event.pointerId !== joystickPointerId) return;
+        resetMovementJoystick();
+      });
     });
+  }
+  window.addEventListener("blur", () => {
+    Object.keys(keys).forEach(direction => { keys[direction] = false; });
+    resetMovementJoystick();
   });
 
   // --- TOWNSHIP SYSTEMS: TRAIN, PLANE, HOUSES, MINE & MATCH-3 ---
@@ -4310,33 +4343,14 @@
     let dragStartY = 0;
     let dragLastX = 0;
     let dragLastY = 0;
-    let movedDuringGesture = false;
     let lastRotateAngle = 0;
 
     function resetSinglePointer(pointer) {
       gestureMode = "pan";
-      movedDuringGesture = false;
       dragStartX = pointer.x;
       dragStartY = pointer.y;
       dragLastX = pointer.x;
       dragLastY = pointer.y;
-    }
-
-    function setWalkTargetFromTap(event) {
-      const rect = elements.canvas.getBoundingClientRect();
-      const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-      const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-      const focusX = (aerialView ? 6 : state.player.x * 0.55 + 2) + camPanX;
-      const focusZ = (aerialView ? 0 : state.player.z * 0.55) + camPanZ;
-      const maxZ = 28 + Math.max(0, Math.ceil(state.plots.length / 12) - 2) * 4;
-      const yawCos = Math.cos(cameraYaw);
-      const yawSin = Math.sin(cameraYaw);
-      const screenX = nx * 20 * cameraZoom;
-      const screenY = ny * 15 * cameraZoom;
-      walkTarget = {
-        x: Math.max(-45, Math.min(45, focusX + screenX * yawCos + screenY * yawSin)),
-        z: Math.max(-maxZ, Math.min(maxZ, focusZ - screenX * yawSin + screenY * yawCos))
-      };
     }
 
     elements.canvas.addEventListener("pointerdown", event => {
@@ -4348,7 +4362,6 @@
       } else if (activePointers.size === 2) {
         const [first, second] = [...activePointers.values()];
         gestureMode = "rotate";
-        movedDuringGesture = true;
         lastRotateAngle = Math.atan2(second.y - first.y, second.x - first.x);
       }
     });
@@ -4364,7 +4377,6 @@
         cameraYaw = (cameraYaw + angleDelta + Math.PI * 2) % (Math.PI * 2);
         lastRotateAngle = rotateAngle;
         gestureMode = "rotate";
-        movedDuringGesture = true;
         return;
       }
       if (gestureMode !== "pan") return;
@@ -4373,33 +4385,24 @@
       dragLastX = event.clientX;
       dragLastY = event.clientY;
       if (Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) > 6) {
-        movedDuringGesture = true;
         const scale = 0.08 * cameraZoom;
         camPanX = Math.max(-45, Math.min(55, camPanX - dx * scale));
         camPanZ = Math.max(-35, Math.min(35, camPanZ - dy * scale));
       }
     });
-    function endPointer(event, cancelled = false) {
+    function endPointer(event) {
       const pointer = activePointers.get(event.pointerId);
       if (!pointer) return;
-      const isTap = !cancelled
-        && activePointers.size === 1
-        && gestureMode === "pan"
-        && !movedDuringGesture
-        && Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) <= 6;
-      if (isTap) setWalkTargetFromTap(event);
       activePointers.delete(event.pointerId);
       if (activePointers.size === 1) {
         resetSinglePointer([...activePointers.values()][0]);
-        movedDuringGesture = true;
       } else if (activePointers.size === 0) {
         gestureMode = "none";
-        movedDuringGesture = false;
         elements.canvas.classList.remove("dragging");
       }
     }
     elements.canvas.addEventListener("pointerup", endPointer);
-    elements.canvas.addEventListener("pointercancel", event => endPointer(event, true));
+    elements.canvas.addEventListener("pointercancel", endPointer);
   }
 
   const exportSaveBtn = document.getElementById("export-save-btn");
