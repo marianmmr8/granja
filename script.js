@@ -3724,7 +3724,11 @@
         return;
       }
       authSubmit.disabled = true;
+      let enteredFullscreenForLogin = false;
       try {
+        if (authMode === "login" && !isFarmFullscreen()) {
+          enteredFullscreenForLogin = await enterFarmFullscreen();
+        }
         if (authMode === "register") {
           const { data, error } = await supabaseClient.auth.signUp({
             email,
@@ -3764,6 +3768,7 @@
           announce(`¡Bienvenido de nuevo, ${currentProfileName || email}!`);
         }
       } catch (error) {
+        if (enteredFullscreenForLogin) await exitFarmFullscreen();
         console.error("No se pudo completar la autenticación.", error);
         authError.textContent = error.message || "No se pudo completar la autenticación.";
         authError.hidden = false;
@@ -4288,6 +4293,106 @@
   const zoomOutBtn = document.getElementById("zoom-out");
   const camAerialBtn = document.getElementById("cam-aerial");
   const camCenterBtn = document.getElementById("cam-center");
+  const fullscreenToggleBtn = document.getElementById("fullscreen-toggle");
+  const worldStage = document.getElementById("world-stage");
+
+  function getFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function isFarmFullscreen() {
+    return Boolean(worldStage && getFullscreenElement() === worldStage);
+  }
+
+  function updateFullscreenButton() {
+    if (!fullscreenToggleBtn) return;
+    const active = isFarmFullscreen();
+    fullscreenToggleBtn.textContent = active ? "✕" : "⛶";
+    fullscreenToggleBtn.title = active ? "Salir de pantalla completa" : "Pantalla completa";
+    fullscreenToggleBtn.setAttribute("aria-label", active ? "Salir de pantalla completa" : "Activar pantalla completa");
+  }
+
+  async function lockLandscapeOrientation() {
+    const orientation = window.screen && window.screen.orientation;
+    if (!orientation || typeof orientation.lock !== "function") {
+      console.warn("Este navegador no permite bloquear la orientación horizontal.");
+      return;
+    }
+    try {
+      await orientation.lock("landscape");
+    } catch (error) {
+      console.warn("El navegador no permitió bloquear la orientación horizontal.", error);
+    }
+  }
+
+  async function unlockOrientation() {
+    const orientation = window.screen && window.screen.orientation;
+    if (!orientation || typeof orientation.unlock !== "function") return;
+    try {
+      orientation.unlock();
+    } catch (error) {
+      console.warn("No se pudo desbloquear la orientación.", error);
+    }
+  }
+
+  async function enterFarmFullscreen() {
+    if (!worldStage) return false;
+    if (isFarmFullscreen()) {
+      await lockLandscapeOrientation();
+      return true;
+    }
+    const requestFullscreen = worldStage.requestFullscreen || worldStage.webkitRequestFullscreen;
+    if (typeof requestFullscreen !== "function") {
+      console.warn("Este navegador no admite pantalla completa.");
+      return false;
+    }
+    try {
+      await requestFullscreen.call(worldStage);
+      await lockLandscapeOrientation();
+      return true;
+    } catch (error) {
+      console.warn("No se pudo activar la pantalla completa.", error);
+      return false;
+    }
+  }
+
+  async function exitFarmFullscreen() {
+    if (!isFarmFullscreen()) {
+      await unlockOrientation();
+      return;
+    }
+    const exitFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
+    if (typeof exitFullscreen !== "function") {
+      console.warn("Este navegador no admite salir de pantalla completa.");
+      return;
+    }
+    try {
+      await exitFullscreen.call(document);
+    } catch (error) {
+      console.warn("No se pudo salir de pantalla completa.", error);
+    }
+    await unlockOrientation();
+  }
+
+  if (fullscreenToggleBtn) {
+    fullscreenToggleBtn.addEventListener("click", async () => {
+      if (isFarmFullscreen()) {
+        await exitFarmFullscreen();
+      } else {
+        await enterFarmFullscreen();
+      }
+      updateFullscreenButton();
+    });
+  }
+  document.addEventListener("fullscreenchange", () => {
+    updateFullscreenButton();
+    if (!isFarmFullscreen()) unlockOrientation();
+  });
+  document.addEventListener("webkitfullscreenchange", () => {
+    updateFullscreenButton();
+    if (!isFarmFullscreen()) unlockOrientation();
+  });
+  updateFullscreenButton();
   if (zoomInBtn) zoomInBtn.addEventListener("click", () => { cameraZoom = Math.max(0.55, cameraZoom - 0.15); });
   if (zoomOutBtn) zoomOutBtn.addEventListener("click", () => { cameraZoom = Math.min(2.0, cameraZoom + 0.15); });
   if (camAerialBtn) {

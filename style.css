@@ -153,6 +153,13 @@ h2 { margin: 0; color: #36513b; font-size: 21px; line-height: 1.2; }
   background: linear-gradient(#a9dcf1, #e0f3db 70%, #84be69);
   box-shadow: inset 0 0 24px rgba(49, 100, 54, .12);
 }
+.world-stage:fullscreen,
+.world-stage:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+  border: 0;
+  border-radius: 0;
+}
 #farm-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 .world-label {
   position: absolute;
@@ -224,7 +231,10 @@ h2 { margin: 0; color: #36513b; font-size: 21px; line-height: 1.2; }
   width: 76px;
   height: 76px;
   flex: 0 0 auto;
-  position: relative;
+  position: absolute;
+  right: 18px;
+  bottom: 20px;
+  z-index: 5;
   border: 2px solid #b7d4aa;
   border-radius: 50%;
   background: radial-gradient(circle, #eef7e8 0%, #dcebd2 72%, #bfd8b3 100%);

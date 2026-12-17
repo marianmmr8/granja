@@ -84,7 +84,7 @@
           </div>
           <span class="count-badge" id="plot-count">2 parcelas</span>
         </div>
-        <div class="world-stage">
+        <div class="world-stage" id="world-stage">
           <canvas id="farm-canvas" role="img" aria-label="Granja tridimensional. Muévete con WASD o las flechas y pulsa E para interactuar."></canvas>
           <div class="world-label world-label-player">TÚ 🧑‍🌾</div>
           <div class="world-label world-label-market">VENTA 💰</div>
@@ -101,6 +101,10 @@
             <button type="button" id="cam-aerial" title="Vista aérea">🗺️</button>
             <button type="button" id="cam-center" title="Centrar en tu granjero">🎯</button>
             <button type="button" id="time-cycle-btn" title="Ciclo Día / Atardecer / Noche">☀️</button>
+            <button type="button" id="fullscreen-toggle" title="Pantalla completa" aria-label="Activar pantalla completa">⛶</button>
+          </div>
+          <div class="movement-joystick" id="movement-joystick" role="group" aria-label="Joystick para mover al personaje">
+            <div class="movement-joystick-knob" aria-hidden="true"></div>
           </div>
           <div class="zone-popover" id="zone-popover" hidden role="dialog" aria-label="Detalles de la zona">
             <div class="zone-popover-head">
@@ -127,9 +131,6 @@
             <span>🤏 2 dedos para girar</span>
           </div>
           <div class="seed-picker" id="seed-picker" aria-label="Elegir semilla"></div>
-          <div class="movement-joystick" id="movement-joystick" role="group" aria-label="Joystick para mover al personaje">
-            <div class="movement-joystick-knob" aria-hidden="true"></div>
-          </div>
         </div>
         <p class="tiny-note game-instructions">Estilo Farm Valley: camina cerca de parcelas, animales o tiendas para sembrar, recoger y vender automáticamente (o haz clic en los carteles / pulsa E).</p>
         <button class="buy-plot-button" id="buy-plot">
