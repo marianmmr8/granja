@@ -8,11 +8,20 @@ Juego 3D de gestión de granja y construcción de ciudad hecho con **HTML, CSS, 
 
 ## 📸 Capturas del juego
 
-### Vista general de la granja 3D
+### Vista general del valle 3D
 ![Vista general de La Granjita Feliz](assets/granja-mapa.jpg)
 
-### Registro e inicio de sesión por usuario
-<img src="assets/cuenta-granjero.png" alt="Cuenta de granjero - Iniciar sesión y registrarse" width="380">
+### Cultivos por nivel, Gallinero y Establo
+![Semillas, Gallinero y Establo](assets/semillas-y-animales.png)
+
+### Tablón de pedidos y Tiendas del pueblo
+![Tablón de pedidos y Tiendas del pueblo](assets/pedidos-y-tiendas.png)
+
+### Misiones, Estación de Tren, Mina, Minijuego y Construcción
+![Misiones, Estación, Mina y Construcción](assets/misiones-y-township.png)
+
+### Perfiles de usuario
+<img src="assets/cuenta-granjero.png" alt="Perfiles de granjero - Iniciar sesión y registrarse" width="380">
 
 ---
 
