@@ -1,9 +1,14 @@
-(() => {
+(async () => {
   const SAVE_KEY = "granjita-feliz-save-v1";
   const USERS_KEY = "granjita-feliz-users-v1";
   const SESSION_KEY = "granjita-feliz-session-v1";
   let currentUser = null;
+  let currentProfileName = null;
+  let supabaseUser = null;
   let authMode = "login";
+  const supabaseClient = window.GranjaSupabase && window.GranjaSupabase.configured
+    ? window.GranjaSupabase.client
+    : null;
 
   function hashPassword(text) {
     let hash = 2166136261;
@@ -32,7 +37,50 @@
     return currentUser ? `granjita-feliz-save-user-${currentUser}` : SAVE_KEY;
   }
 
-  function restoreSession() {
+  async function loadProfileName(userId) {
+    if (!supabaseClient) return null;
+    const { data, error } = await supabaseClient
+      .from("profiles")
+      .select("username")
+      .eq("id", userId)
+      .maybeSingle();
+    if (error) {
+      console.error("No se pudo cargar el perfil.", error);
+      return null;
+    }
+    return data ? data.username : null;
+  }
+
+  async function loadRemoteSave(userId) {
+    if (!supabaseClient) return;
+    const { data, error } = await supabaseClient
+      .from("game_saves")
+      .select("save_data")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) {
+      console.error("No se pudo cargar la partida desde Supabase.", error);
+      saveErrorMessage = "No se pudo cargar la partida desde la nube.";
+      return;
+    }
+    if (data && data.save_data) {
+      window.localStorage.setItem(getActiveSaveKey(), JSON.stringify(data.save_data));
+    }
+  }
+
+  async function restoreSession() {
+    if (supabaseClient) {
+      const { data, error } = await supabaseClient.auth.getSession();
+      if (error) {
+        console.error("No se pudo recuperar la sesión de Supabase.", error);
+      } else if (data.session) {
+        supabaseUser = data.session.user;
+        currentUser = supabaseUser.id;
+        currentProfileName = await loadProfileName(currentUser);
+        await loadRemoteSave(currentUser);
+        return;
+      }
+    }
     try {
       const savedUser = window.localStorage.getItem(SESSION_KEY);
       const users = loadUsers();
@@ -650,7 +698,7 @@
       saveTimerId = null;
     }
     try {
-      window.localStorage.setItem(getActiveSaveKey(), JSON.stringify({
+      const payload = {
         version: 6,
         money: state.money,
         plots: state.plots,
@@ -685,9 +733,28 @@
         nextMilestone: state.nextMilestone,
         goldenSeeds: state.goldenSeeds,
         lastTick: state.lastTick,
-      }));
+      };
+      window.localStorage.setItem(getActiveSaveKey(), JSON.stringify(payload));
+      if (supabaseUser && supabaseClient) {
+        supabaseClient
+          .from("game_saves")
+          .upsert(
+            { user_id: supabaseUser.id, save_data: payload },
+            { onConflict: "user_id" }
+          )
+          .then(({ error }) => {
+            if (error) {
+              console.error("No se pudo sincronizar la partida.", error);
+              elements.saveStatus.textContent = "Guardado local; no se pudo sincronizar.";
+              return;
+            }
+            elements.saveStatus.textContent = "Progreso guardado en la nube.";
+          });
+      }
       saveErrorMessage = "";
-      elements.saveStatus.textContent = "Progreso guardado en este dispositivo.";
+      if (!supabaseUser) {
+        elements.saveStatus.textContent = "Progreso guardado en este dispositivo.";
+      }
     } catch (error) {
       console.error("No se pudo guardar la partida.", error);
       saveErrorMessage = "No se pudo guardar. Revisa el almacenamiento del navegador.";
@@ -3556,7 +3623,9 @@
   const tabLogin = document.getElementById("tab-login");
   const tabRegister = document.getElementById("tab-register");
   const authForm = document.getElementById("auth-form");
+  const authEmail = document.getElementById("auth-email");
   const authUsername = document.getElementById("auth-username");
+  const authUsernameLabel = document.getElementById("auth-username-label");
   const authPassword = document.getElementById("auth-password");
   const authError = document.getElementById("auth-error");
   const authSubmit = document.getElementById("auth-submit");
@@ -3586,7 +3655,7 @@
 
   function updateAccountUI() {
     const users = loadUsers();
-    const displayName = currentUser && users[currentUser] ? users[currentUser].username : null;
+    const displayName = currentProfileName || (currentUser && users[currentUser] ? users[currentUser].username : null);
     if (accountLabel) accountLabel.textContent = displayName ? `Perfil: ${displayName}` : "Perfiles";
     if (authLogout) authLogout.hidden = !currentUser;
   }
@@ -3602,6 +3671,8 @@
       tabRegister.setAttribute("aria-selected", String(mode === "register"));
     }
     if (authSubmit) authSubmit.textContent = mode === "register" ? "Crear cuenta y guardar" : "Entrar en mi granja";
+    if (authUsernameLabel) authUsernameLabel.hidden = mode !== "register";
+    if (authUsername) authUsername.required = mode === "register";
     if (authError) authError.hidden = true;
   }
 
@@ -3609,16 +3680,27 @@
     accountButton.addEventListener("click", () => {
       setAuthMode("login");
       authModal.hidden = false;
-      if (authUsername) authUsername.focus();
+      if (authEmail) authEmail.focus();
     });
   }
   if (authClose && authModal) authClose.addEventListener("click", () => { authModal.hidden = true; });
   if (tabLogin) tabLogin.addEventListener("click", () => setAuthMode("login"));
   if (tabRegister) tabRegister.addEventListener("click", () => setAuthMode("register"));
   if (authLogout) {
-    authLogout.addEventListener("click", () => {
+    authLogout.addEventListener("click", async () => {
       saveGame();
+      if (supabaseClient) {
+        const { error } = await supabaseClient.auth.signOut();
+        if (error) {
+          console.error("No se pudo cerrar la sesión de Supabase.", error);
+          authError.textContent = "No se pudo cerrar la sesión. Inténtalo de nuevo.";
+          authError.hidden = false;
+          return;
+        }
+      }
+      supabaseUser = null;
       currentUser = null;
+      currentProfileName = null;
       try { window.localStorage.removeItem(SESSION_KEY); } catch (e) { }
       resetStateToFresh();
       loadGame();
@@ -3630,51 +3712,67 @@
     });
   }
   if (authForm) {
-    authForm.addEventListener("submit", event => {
+    authForm.addEventListener("submit", async event => {
       event.preventDefault();
+      const email = (authEmail.value || "").trim().toLowerCase();
       const rawName = (authUsername.value || "").trim();
-      const key = rawName.toLowerCase();
       const pass = authPassword.value || "";
-      if (rawName.length < 2 || pass.length < 4) {
-        authError.textContent = "Usuario mínimo 2 caracteres y contraseña mínimo 4.";
+      if (!email || !email.includes("@") || pass.length < 6 || (authMode === "register" && rawName.length < 2)) {
+        authError.textContent = "Introduce un correo válido, nombre mínimo 2 caracteres y contraseña mínimo 6.";
         authError.hidden = false;
         return;
       }
-      const users = loadUsers();
-      const hashed = hashPassword(`${key}:${pass}`);
-      if (authMode === "register") {
-        if (users[key]) {
-          authError.textContent = "Ese usuario ya existe. Prueba a iniciar sesión.";
-          authError.hidden = false;
-          return;
+      if (!supabaseClient) {
+        authError.textContent = "Supabase no está configurado. Completa supabase-config.js.";
+        authError.hidden = false;
+        return;
+      }
+      authSubmit.disabled = true;
+      try {
+        if (authMode === "register") {
+          const { data, error } = await supabaseClient.auth.signUp({
+            email,
+            password: pass,
+            options: { data: { username: rawName } }
+          });
+          if (error) throw error;
+          if (!data.session) {
+            authModal.hidden = true;
+            authPassword.value = "";
+            announce("Cuenta creada. Revisa tu correo para confirmar la cuenta.");
+            return;
+          }
+          supabaseUser = data.session.user;
+          currentUser = supabaseUser.id;
+          currentProfileName = rawName;
+          saveGame();
+          updateAccountUI();
+          updateHud();
+          authModal.hidden = true;
+          authPassword.value = "";
+          announce(`¡Cuenta creada para ${rawName}! Tu progreso se sincronizará.`);
+        } else {
+          const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password: pass });
+          if (error) throw error;
+          supabaseUser = data.user;
+          currentUser = supabaseUser.id;
+          currentProfileName = await loadProfileName(currentUser);
+          await loadRemoteSave(currentUser);
+          resetStateToFresh();
+          loadGame();
+          updateAccountUI();
+          updateHud();
+          updateInteractionUI();
+          authModal.hidden = true;
+          authPassword.value = "";
+          announce(`¡Bienvenido de nuevo, ${currentProfileName || email}!`);
         }
-        users[key] = { username: rawName, passHash: hashed };
-        saveUsers(users);
-        currentUser = key;
-        window.localStorage.setItem(SESSION_KEY, currentUser);
-        saveGame();
-        updateAccountUI();
-        updateHud();
-        authModal.hidden = true;
-        authPassword.value = "";
-        announce(`¡Cuenta creada para ${rawName}! Tu progreso se guardará en tu usuario.`);
-      } else {
-        if (!users[key] || users[key].passHash !== hashed) {
-          authError.textContent = "Usuario o contraseña incorrectos.";
-          authError.hidden = false;
-          return;
-        }
-        saveGame();
-        currentUser = key;
-        window.localStorage.setItem(SESSION_KEY, currentUser);
-        resetStateToFresh();
-        loadGame();
-        updateAccountUI();
-        updateHud();
-        updateInteractionUI();
-        authModal.hidden = true;
-        authPassword.value = "";
-        announce(`¡Bienvenido de nuevo, ${users[key].username}!`);
+      } catch (error) {
+        console.error("No se pudo completar la autenticación.", error);
+        authError.textContent = error.message || "No se pudo completar la autenticación.";
+        authError.hidden = false;
+      } finally {
+        authSubmit.disabled = false;
       }
     });
   }
@@ -4285,7 +4383,7 @@
   }
 
   buildSeedPickerDOM();
-  restoreSession();
+  await restoreSession();
   loadGame();
   if (pendingSaveData) {
     if (pendingSaveData.villageOrders && pendingSaveData.villageOrders.length === 3) {

@@ -39,9 +39,13 @@ El mapa 3D está organizado en **4 zonas claras**:
 
 ## 🕹️ Cómo jugar
 
-### 1. Entra y crea tu cuenta (opcional)
+### 1. Entra y crea tu cuenta
 - Abre [https://granja-silk.vercel.app/](https://granja-silk.vercel.app/).
-- Pulsa **👤 Iniciar sesión** en la barra superior si quieres registrarte con **usuario y contraseña** para guardar tu progreso en tu cuenta en ese ordenador (si juegas sin cuenta, tu partida también se guarda automáticamente en el navegador).
+- Pulsa **👤 Perfiles** en la barra superior.
+- Regístrate con **correo electrónico**, nombre de granjero y contraseña (mínimo 6 caracteres).
+- La partida se sincroniza con Supabase y puedes iniciar sesión desde otro dispositivo.
+- Si Supabase pide confirmar el correo, abre el enlace recibido antes de iniciar sesión.
+- Sin iniciar sesión, la partida continúa guardándose localmente en el navegador.
 
 ### 2. Controles y cámara
 - **Moverse**: teclas `W A S D`, flechas del teclado o los botones direccionales en pantalla.
@@ -98,3 +102,22 @@ Después abre `http://localhost:8080` en tu navegador (o abre directamente `inde
 - `index.html`: interfaz principal, paneles de semillas, animales, negocios, pedidos y modal de usuario.
 - `style.css`: estilos responsivos, carteles interactivos, ventanitas emergentes y tarjetas.
 - `script.js`: motor 3D en WebGL, lógica de cultivos, animales, operarios, tractor, comandas, eventos, prestigio y guardado por usuario.
+
+## ☁️ Configurar Supabase
+
+1. Crea un proyecto en [Supabase](https://supabase.com/).
+2. En **SQL Editor**, ejecuta [`supabase/schema.sql`](supabase/schema.sql).
+3. En **Authentication → Providers**, activa **Email** y configura la URL del sitio.
+4. Copia **Project URL** y **anon/public key** desde **Project Settings → API**.
+5. Pega esos valores en [`supabase-config.js`](supabase-config.js).
+6. Sube los archivos a tu hosting. No uses la `service_role` key en el navegador.
+
+El esquema crea `profiles` y `game_saves`, activa RLS y permite que cada usuario lea y escriba únicamente su propia partida. El JSON de guardado se sincroniza automáticamente mientras hay una sesión activa.
+
+### Seguridad incluida
+
+- RLS impide que un usuario acceda a perfiles o partidas de otro usuario.
+- Solo la clave pública `anon` se usa en el navegador; nunca añadas `service_role`.
+- Las sesiones se guardan mediante Supabase Auth y el CSP limita qué scripts y conexiones puede cargar el navegador.
+- `vercel.json` añade cabeceras anti-clickjacking, HTTPS, MIME sniffing y permisos mínimos.
+- La partida sigue teniendo una copia local, pero la copia remota queda protegida por la sesión y RLS.

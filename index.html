@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5fff0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; media-src 'self' data:; worker-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'; upgrade-insecure-requests">
+  <meta http-equiv="X-Content-Type-Options" content="nosniff">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>La granjita feliz</title>
   <link rel="stylesheet" href="style.css?v=22">
 </head>
@@ -446,22 +449,26 @@
   <div class="modal-backdrop" id="auth-modal" hidden>
     <section class="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
       <div class="auth-header">
-        <h2 id="auth-title">👤 Perfiles locales</h2>
+        <h2 id="auth-title">👤 Perfil de granjero</h2>
         <button type="button" class="auth-close" id="auth-close" aria-label="Cerrar">✕</button>
       </div>
-      <p class="tiny-note" id="auth-subtitle">Crea o cambia de perfil en este navegador (usa Exportar / Importar abajo para llevar tu partida a otro dispositivo).</p>
+      <p class="tiny-note" id="auth-subtitle">Inicia sesión para sincronizar tu granja entre dispositivos.</p>
       <div class="auth-tabs" role="tablist">
         <button type="button" class="auth-tab selected" id="tab-login" role="tab" aria-selected="true">Entrar a perfil</button>
         <button type="button" class="auth-tab" id="tab-register" role="tab" aria-selected="false">Nuevo perfil</button>
       </div>
       <form id="auth-form" class="auth-form">
         <label>
-          <span>Usuario</span>
-          <input type="text" id="auth-username" required minlength="2" maxlength="24" autocomplete="username" placeholder="Ej. maria99">
+          <span>Correo electrónico</span>
+          <input type="email" id="auth-email" required maxlength="254" autocomplete="email" placeholder="maria@example.com">
+        </label>
+        <label id="auth-username-label" hidden>
+          <span>Nombre de granjero</span>
+          <input type="text" id="auth-username" minlength="2" maxlength="24" autocomplete="nickname" placeholder="Ej. maria99">
         </label>
         <label>
           <span>Contraseña</span>
-          <input type="password" id="auth-password" required minlength="4" maxlength="64" autocomplete="current-password" placeholder="Mínimo 4 caracteres">
+          <input type="password" id="auth-password" required minlength="6" maxlength="64" autocomplete="current-password" placeholder="Mínimo 6 caracteres">
         </label>
         <p class="auth-error" id="auth-error" hidden></p>
         <div class="auth-actions">
@@ -511,6 +518,9 @@
   </div>
 
   <div class="sr-only" id="announcements" aria-live="polite"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
+  <script src="js/supabase.js"></script>
   <script src="js/data.js?v=22"></script>
   <script src="js/math3d.js?v=22"></script>
   <script src="script.js?v=22"></script>
