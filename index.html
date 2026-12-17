@@ -13,7 +13,7 @@
   <title>La granjita feliz</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
   <header class="topbar">
@@ -121,6 +121,11 @@
           <button class="cow-sale-button" id="sell-cow-button" hidden>Vender vaca para carne</button>
         </div>
         <div class="farm-tools">
+          <div class="touch-control-hint" aria-hidden="true">
+            <span>👆 Toca para caminar</span>
+            <span>↔ Arrastra para cámara</span>
+            <span>🤏 2 dedos para girar</span>
+          </div>
           <div class="seed-picker" id="seed-picker" aria-label="Elegir semilla"></div>
           <div class="move-pad" aria-label="Controles para mover al personaje">
             <button data-direction="up" aria-label="Avanzar">▲</button>
@@ -528,6 +533,6 @@
   <script src="js/supabase.js"></script>
   <script src="js/data.js?v=22"></script>
   <script src="js/math3d.js?v=22"></script>
-  <script src="script.js?v=23"></script>
+  <script src="script.js?v=24"></script>
 </body>
 </html>

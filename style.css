@@ -214,6 +214,7 @@ h2 { margin: 0; color: #36513b; font-size: 21px; line-height: 1.2; }
 .cow-sale-button { flex: 0 0 auto; padding: 9px 10px; border: 1px solid #e8c1ad; border-radius: 10px; background: #fff0e8; color: #a35436; cursor: pointer; font-size: 10px; font-weight: 900; }
 .cow-sale-button[hidden] { display: none; }
 .farm-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; }
+.touch-control-hint { display: none; }
 .seed-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: #7d8977; font-size: 10px; font-weight: 800; }
 .seed-choice { padding: 7px 9px; border: 1px solid #dce8d3; border-radius: 9px; background: #f4f8ee; color: #5d7b51; cursor: pointer; font-size: 10px; font-weight: 900; }
 .seed-choice.selected { border-color: #9dc58c; background: #e3f1d8; box-shadow: inset 0 0 0 1px #9dc58c; }
@@ -449,8 +450,23 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   .progress-wrap { margin-top: 21px; }
   .plot-card { min-height: 166px; }
   .world-stage { height: clamp(350px, 112vw, 430px); }
-  .farm-tools { align-items: flex-start; }
-  .seed-picker { max-width: calc(100% - 115px); }
+  .farm-tools { align-items: flex-start; flex-wrap: wrap; }
+  .move-pad { display: none; }
+  .touch-control-hint {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px 10px;
+    padding: 8px;
+    border: 1px solid #dce8d3;
+    border-radius: 10px;
+    background: #f4f8ee;
+    color: #5d7b51;
+    font-size: 9px;
+    font-weight: 800;
+  }
+  .seed-picker { max-width: 100%; }
   .interaction-panel { align-items: flex-start; flex-wrap: wrap; }
   .cow-sale-button { margin-left: auto; }
   .world-label-town { right: 11px; top: 42px; }
@@ -471,7 +487,7 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   .top-stats { gap: 4px; }
   .stat-pill { padding: 6px 6px; }
   .world-stage { height: 350px; }
-  .seed-picker { max-width: calc(100% - 105px); }
+  .seed-picker { max-width: 100%; }
   .seed-choice { padding: 6px; font-size: 9px; }
 }
 

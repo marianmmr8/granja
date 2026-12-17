@@ -153,6 +153,7 @@
   let walkTarget = null;
   let cameraZoom = 1.0;
   let aerialView = false;
+  let cameraYaw = 0;
   let camPanX = 0;
   let camPanZ = 0;
   let floatingDockActive = false;
@@ -2908,16 +2909,20 @@
     if (locations.fogColor) gl.uniform3fv(locations.fogColor, sky);
     if (locations.lightTint) gl.uniform3fv(locations.lightTint, tint);
     const player = state.player;
-    const eyeY = (aerialView ? 48 : 28) * cameraZoom;
-    const eyeZOffset = (aerialView ? 24 : 32) * cameraZoom;
     const focusX = (aerialView ? 6 : player.x * 0.55 + 2) + camPanX;
     const focusZ = (aerialView ? 0 : player.z * 0.55) + camPanZ;
+    const eyeY = (aerialView ? 48 : 28) * cameraZoom;
+    const horizontalOffset = aerialView ? [0, 24] : [6, 32];
+    const yawCos = Math.cos(cameraYaw);
+    const yawSin = Math.sin(cameraYaw);
+    const eyeX = focusX + horizontalOffset[0] * yawCos - horizontalOffset[1] * yawSin;
+    const eyeZ = focusZ + horizontalOffset[0] * yawSin + horizontalOffset[1] * yawCos;
     const viewProjection = computeViewProjection(
       Math.PI / 2.8,
       width / height,
       0.1,
       290,
-      [focusX + (aerialView ? 0 : 6), eyeY, focusZ + eyeZOffset],
+      [eyeX, eyeY, eyeZ],
       [focusX, 0, focusZ]
     );
     gl.uniformMatrix4fv(locations.viewProjection, false, viewProjection);
@@ -4262,6 +4267,7 @@
     camCenterBtn.addEventListener("click", () => {
       camPanX = 0;
       camPanZ = 0;
+      cameraYaw = 0;
       aerialView = false;
       cameraZoom = 1.0;
       if (camAerialBtn) camAerialBtn.classList.remove("active");
@@ -4298,50 +4304,102 @@
       event.preventDefault();
       cameraZoom = Math.max(0.55, Math.min(2.0, cameraZoom + (event.deltaY > 0 ? 0.1 : -0.1)));
     }, { passive: false });
-    let dragging = false;
+    const activePointers = new Map();
+    let gestureMode = "none";
     let dragStartX = 0;
     let dragStartY = 0;
     let dragLastX = 0;
     let dragLastY = 0;
+    let movedDuringGesture = false;
+    let lastRotateAngle = 0;
+
+    function resetSinglePointer(pointer) {
+      gestureMode = "pan";
+      movedDuringGesture = false;
+      dragStartX = pointer.x;
+      dragStartY = pointer.y;
+      dragLastX = pointer.x;
+      dragLastY = pointer.y;
+    }
+
+    function setWalkTargetFromTap(event) {
+      const rect = elements.canvas.getBoundingClientRect();
+      const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+      const focusX = (aerialView ? 6 : state.player.x * 0.55 + 2) + camPanX;
+      const focusZ = (aerialView ? 0 : state.player.z * 0.55) + camPanZ;
+      const maxZ = 28 + Math.max(0, Math.ceil(state.plots.length / 12) - 2) * 4;
+      const yawCos = Math.cos(cameraYaw);
+      const yawSin = Math.sin(cameraYaw);
+      const screenX = nx * 20 * cameraZoom;
+      const screenY = ny * 15 * cameraZoom;
+      walkTarget = {
+        x: Math.max(-45, Math.min(45, focusX + screenX * yawCos + screenY * yawSin)),
+        z: Math.max(-maxZ, Math.min(maxZ, focusZ - screenX * yawSin + screenY * yawCos))
+      };
+    }
+
     elements.canvas.addEventListener("pointerdown", event => {
-      dragging = true;
-      dragStartX = event.clientX;
-      dragStartY = event.clientY;
-      dragLastX = event.clientX;
-      dragLastY = event.clientY;
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       elements.canvas.classList.add("dragging");
       if (elements.canvas.setPointerCapture) elements.canvas.setPointerCapture(event.pointerId);
+      if (activePointers.size === 1) {
+        resetSinglePointer(activePointers.get(event.pointerId));
+      } else if (activePointers.size === 2) {
+        const [first, second] = [...activePointers.values()];
+        gestureMode = "rotate";
+        movedDuringGesture = true;
+        lastRotateAngle = Math.atan2(second.y - first.y, second.x - first.x);
+      }
     });
     elements.canvas.addEventListener("pointermove", event => {
-      if (!dragging) return;
+      if (!activePointers.has(event.pointerId)) return;
+      activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (activePointers.size >= 2) {
+        const [first, second] = [...activePointers.values()];
+        const rotateAngle = Math.atan2(second.y - first.y, second.x - first.x);
+        let angleDelta = rotateAngle - lastRotateAngle;
+        while (angleDelta > Math.PI) angleDelta -= Math.PI * 2;
+        while (angleDelta < -Math.PI) angleDelta += Math.PI * 2;
+        cameraYaw = (cameraYaw + angleDelta + Math.PI * 2) % (Math.PI * 2);
+        lastRotateAngle = rotateAngle;
+        gestureMode = "rotate";
+        movedDuringGesture = true;
+        return;
+      }
+      if (gestureMode !== "pan") return;
       const dx = event.clientX - dragLastX;
       const dy = event.clientY - dragLastY;
       dragLastX = event.clientX;
       dragLastY = event.clientY;
       if (Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) > 6) {
+        movedDuringGesture = true;
         const scale = 0.08 * cameraZoom;
         camPanX = Math.max(-45, Math.min(55, camPanX - dx * scale));
         camPanZ = Math.max(-35, Math.min(35, camPanZ - dy * scale));
       }
     });
-    const endDrag = event => {
-      if (dragging && event && Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) <= 6) {
-        const rect = elements.canvas.getBoundingClientRect();
-        const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-        const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-        const focusX = (aerialView ? 6 : state.player.x * 0.55 + 2) + camPanX;
-        const focusZ = (aerialView ? 0 : state.player.z * 0.55) + camPanZ;
-        const maxZ = 28 + Math.max(0, Math.ceil(state.plots.length / 12) - 2) * 4;
-        walkTarget = {
-          x: Math.max(-45, Math.min(45, focusX + nx * 20 * cameraZoom)),
-          z: Math.max(-maxZ, Math.min(maxZ, focusZ + ny * 15 * cameraZoom))
-        };
+    function endPointer(event, cancelled = false) {
+      const pointer = activePointers.get(event.pointerId);
+      if (!pointer) return;
+      const isTap = !cancelled
+        && activePointers.size === 1
+        && gestureMode === "pan"
+        && !movedDuringGesture
+        && Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) <= 6;
+      if (isTap) setWalkTargetFromTap(event);
+      activePointers.delete(event.pointerId);
+      if (activePointers.size === 1) {
+        resetSinglePointer([...activePointers.values()][0]);
+        movedDuringGesture = true;
+      } else if (activePointers.size === 0) {
+        gestureMode = "none";
+        movedDuringGesture = false;
+        elements.canvas.classList.remove("dragging");
       }
-      dragging = false;
-      elements.canvas.classList.remove("dragging");
-    };
-    elements.canvas.addEventListener("pointerup", endDrag);
-    elements.canvas.addEventListener("pointercancel", () => { dragging = false; elements.canvas.classList.remove("dragging"); });
+    }
+    elements.canvas.addEventListener("pointerup", endPointer);
+    elements.canvas.addEventListener("pointercancel", event => endPointer(event, true));
   }
 
   const exportSaveBtn = document.getElementById("export-save-btn");
