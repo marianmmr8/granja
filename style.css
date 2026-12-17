@@ -513,6 +513,40 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
     padding: calc(8px + env(safe-area-inset-top)) 12px 8px;
   }
 }
+
+@media (orientation: landscape) and (pointer: coarse) {
+  body { padding-top: 0; }
+  .topbar,
+  .game-nav,
+  .section-heading,
+  .interaction-panel,
+  .farm-tools,
+  .game-instructions,
+  .buy-plot-button {
+    display: none;
+  }
+  .game-layout {
+    width: 100vw;
+    max-width: none;
+    margin: 0;
+  }
+  .game-columns {
+    margin: 0;
+  }
+  .panel {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .world-stage {
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
 @media (max-width: 380px) {
   .game-layout { width: calc(100% - 20px); }
   .stat-pill { gap: 4px; padding: 6px 7px; font-size: 9px; }

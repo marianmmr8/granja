@@ -150,10 +150,13 @@
   let activeEvent = null;
   let nextEventAt = Date.now() + 45000;
   let timeOfDayMode = "auto"; // "auto" | "day" | "sunset" | "night"
-  let cameraZoom = 1.0;
-  let aerialView = false;
+  const coarseLandscape = typeof window.matchMedia === "function"
+    && window.matchMedia("(pointer: coarse)").matches
+    && window.matchMedia("(orientation: landscape)").matches;
+  let cameraZoom = coarseLandscape ? 1.35 : 1.0;
+  let aerialView = coarseLandscape;
   let cameraYaw = 0;
-  let camPanX = 0;
+  let camPanX = coarseLandscape ? 12 : 0;
   let camPanZ = 0;
   let floatingDockActive = false;
   let pointerDownOnStage = false;
@@ -4295,6 +4298,7 @@
   const camCenterBtn = document.getElementById("cam-center");
   const fullscreenToggleBtn = document.getElementById("fullscreen-toggle");
   const worldStage = document.getElementById("world-stage");
+  if (camAerialBtn && aerialView) camAerialBtn.classList.add("active");
 
   function getFullscreenElement() {
     return document.fullscreenElement || document.webkitFullscreenElement || null;
