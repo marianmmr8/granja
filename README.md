@@ -105,17 +105,86 @@ Después abre `http://localhost:8080` en tu navegador (o abre directamente `inde
 
 ## ☁️ Configurar Supabase
 
+### 1. Crear la base de datos
+
 1. Crea un proyecto en [Supabase](https://supabase.com/).
-2. En **SQL Editor**, ejecuta [`supabase/schema.sql`](supabase/schema.sql).
-3. En **Authentication → Providers**, activa **Email** y configura la URL del sitio.
-4. Copia **Project URL** y **anon/public key** desde **Project Settings → API**.
-5. En Vercel, crea las variables `SUPABASE_URL` y `SUPABASE_ANON_KEY` con esos valores.
-6. Despliega de nuevo el proyecto. `/api/config.js` leerá las variables del servidor y las entregará al navegador.
-7. Para ejecutar localmente, copia [`supabase-config.example.js`](supabase-config.example.js) como `supabase-config.js` y usa ese archivo en lugar de `/api/config.js`.
+2. En **SQL Editor**, ejecuta todo el contenido de [`supabase/schema.sql`](supabase/schema.sql).
+3. En **Authentication → Providers**, activa **Email**.
+4. En **Authentication → URL Configuration**, añade la URL de Vercel como **Site URL** y en **Redirect URLs** si se usa confirmación por correo.
 
-`supabase-config.js` queda ignorado por Git y no se subirá a GitHub. No uses la `service_role` key en el navegador.
+El esquema crea:
 
-El esquema crea `profiles` y `game_saves`, activa RLS y permite que cada usuario lea y escriba únicamente su propia partida. El JSON de guardado se sincroniza automáticamente mientras hay una sesión activa.
+- `public.profiles`: usuario de Supabase (`id`) y nombre de granjero.
+- `public.game_saves`: una fila por usuario con el progreso completo en `save_data` (`jsonb`).
+- RLS: cada usuario autenticado solo puede leer y escribir su propio perfil y partida.
+- Trigger `handle_new_user`: crea automáticamente el perfil al registrarse.
+- Triggers `set_updated_at`: actualiza `updated_at` cuando cambia una fila.
+
+### 2. Conectar Supabase con Vercel
+
+1. En Supabase abre **Project Settings → API**.
+2. Copia **Project URL** y la clave pública **Publishable / anon**.
+3. En Vercel abre **Settings → Environment Variables**.
+4. Crea:
+
+```text
+SUPABASE_URL=https://TU-PROYECTO.supabase.co
+SUPABASE_ANON_KEY=sb_publishable_...
+```
+
+5. Selecciona los entornos **Production**, **Preview** y **Development**.
+6. Haz **Redeploy** para que Vercel vuelva a construir el proyecto.
+
+La clave `anon`/`publishable` es segura para usar en el navegador. Nunca uses ni subas la clave `service_role`.
+
+### 3. Cómo funciona la conexión
+
+- `index.html` carga `/api/config.js`.
+- [`api/config.js`](api/config.js) lee las variables de Vercel en el servidor.
+- El endpoint devuelve `window.SUPABASE_CONFIG` con la URL y la clave pública.
+- [`js/supabase.js`](js/supabase.js) crea el cliente Supabase.
+- [`script.js`](script.js) inicia sesión, carga la partida remota y sincroniza el progreso.
+- El guardado local continúa funcionando como respaldo.
+
+El flujo de datos es:
+
+```text
+Vercel Environment Variables
+  -> /api/config.js
+  -> window.SUPABASE_CONFIG
+  -> cliente Supabase
+  -> Auth + tablas profiles/game_saves
+```
+
+### 4. Ejecutar localmente
+
+Para desarrollo local:
+
+1. Copia [`supabase-config.example.js`](supabase-config.example.js) como `supabase-config.js`.
+2. Pega la URL y la clave pública en ese archivo local.
+3. En `index.html`, cambia la carga de `/api/config.js` por `supabase-config.js`.
+
+`supabase-config.js` está incluido en `.gitignore`, por lo que no se subirá a GitHub.
+
+### 5. Comprobar que los datos se guardan
+
+1. Abre `https://granja-silk.vercel.app/api/config.js`.
+2. Debe devolver JavaScript con `window.SUPABASE_CONFIG`; no debe devolver 404.
+3. En la aplicación, registra o inicia sesión con correo y contraseña.
+4. Espera al menos 3 segundos para que se ejecute el guardado automático.
+5. En Supabase abre **Authentication → Users** y confirma que aparece el usuario.
+6. Abre **Table Editor → public → game_saves**.
+7. Debe aparecer una fila con el `user_id` del usuario y el progreso dentro de `save_data`.
+
+También se puede comprobar desde **SQL Editor**:
+
+```sql
+select user_id, updated_at, save_data
+from public.game_saves
+order by updated_at desc;
+```
+
+El progreso completo se guarda como JSON dentro de `save_data`; no se guarda como columnas separadas.
 
 ### Seguridad incluida
 
