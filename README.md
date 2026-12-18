@@ -67,7 +67,7 @@ El mapa 3D está organizado en **4 zonas claras**:
 ### 3. Cultivos, animales y encargos
 - **Compra múltiple**: usa el selector **`x1`**, **`x5`**, **`x10`** o **`MAX`** para comprar gallinas (30 € c/u), vacas (180 €) y ovejas (130 €) a tu ritmo.
 - **Comandas de negocios (+80% de premio)**: cada tienda tiene encargos con recetas específicas (por ejemplo, ramos combinados en la **Floristería** o *hamburguesa con papas fritas* en el **Restaurante** usando una vaca, papas y tomates).
-- **Tablón de pedidos (+50% de premio)**: atiende encargos rápidos de los vecinos desde el panel lateral.
+- **Tablón de pedidos (+50% de premio)**: atiende encargos rápidos de los vecinos desde el panel lateral. Los pedidos pueden pedir 2–3 ingredientes y, al avanzar de nivel, productos elaborados. Cada pedido tiene un límite de tiempo y una recompensa proporcional.
 
 ### 4. Construcción de ciudad, Township y minijuegos (100% gratis)
 - **🏗️ Edificios construibles**: construye en 3D la **📚 Biblioteca** (+30% ventas), **🍔 Hamburguesería**, **🏨 Hotel Rural** y **🚁 Helipuerto de Exportación** (pedidos ×2,5).

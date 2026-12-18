@@ -147,6 +147,7 @@
   ];
   const MAX_PLOTS = PLOT_SPOTS.length;
   const ANIMAL_PRODUCTION_MS = { eggs: 8000, milk: 10000, wool: 10000 };
+  const ORDER_DURATION_MS = 60000;
   const ANIMAL_PICKUP_LIMITS = { eggs: 12, milk: 3, wool: 3 };
   const TRACTOR_ROUTE = [
     { x: -7, z: 13 }, { x: 14.5, z: 13 }, { x: 14.5, z: -13 }, { x: -7, z: -13 }
@@ -491,7 +492,10 @@
   function migrateSave(saved) {
     if (!saved || typeof saved !== "object") return null;
     const v = Number(saved.version) || 1;
-    const out = { ...saved, version: 7 };
+    const out = { ...saved, version: 8 };
+    if (Array.isArray(out.villageOrders)) {
+      out.villageOrders = out.villageOrders.map(normalizeOrder);
+    }
     if (v < 4 && !out.businesses) out.businesses = createBusinessState();
     if (!out.township || typeof out.township !== "object") {
       out.township = createTownshipState();
@@ -708,7 +712,7 @@
     }
     try {
       const payload = {
-        version: 7,
+        version: 8,
         money: state.money,
         plots: state.plots,
         player: state.player,
@@ -1045,22 +1049,105 @@
   }
 
   const ORDER_KEYS = Object.keys(RESOURCE_VALUES).filter(k => k !== "carne");
+  const ORDER_PRODUCT_META = {
+    pan: { kind: "bakery", productKey: "pan", name: "pan", icon: "🥖", value: 95 },
+    tartas: { kind: "bakery", productKey: "tartas", name: "tarta", icon: "🍰", value: 150 },
+    platos: { kind: "restaurant", productKey: "platos", name: "plato", icon: "🍲", value: 170 },
+    ropa: { kind: "clothing", productKey: "ropa", name: "prenda", icon: "🧵", value: 145 },
+    ramos: { kind: "florist", productKey: "ramos", name: "ramo", icon: "💐", value: 135 }
+  };
+
+  function normalizeOrder(order) {
+    if (!order || typeof order !== "object") return null;
+    const items = Array.isArray(order.items) && order.items.length > 0
+      ? order.items.map(item => ({
+          key: item.key,
+          qty: Number.isInteger(item.qty) && item.qty > 0 ? item.qty : 1,
+          source: item.source === "product" ? "product" : "inventory",
+          kind: item.kind || "",
+          productKey: item.productKey || item.key
+        }))
+      : [{ key: order.key, qty: Number.isInteger(order.qty) && order.qty > 0 ? order.qty : 1, source: "inventory" }];
+    return {
+      ...order,
+      items,
+      reward: Number.isFinite(order.reward) && order.reward > 0 ? order.reward : 100,
+      refreshUntil: Number.isFinite(order.refreshUntil) ? order.refreshUntil : 0,
+      expiresAt: Number.isFinite(order.expiresAt)
+        ? Math.min(order.expiresAt, Date.now() + ORDER_DURATION_MS)
+        : Date.now() + ORDER_DURATION_MS
+    };
+  }
+
+  function orderItemValue(item) {
+    if (item.source === "product") return ORDER_PRODUCT_META[item.key]?.value || 100;
+    return RESOURCE_VALUES[item.key] || 20;
+  }
+
+  function orderItemName(item) {
+    if (item.source === "product") return ORDER_PRODUCT_META[item.key]?.name || item.key;
+    return RESOURCE_NAMES[item.key] || item.key;
+  }
+
+  function orderItemIcon(item) {
+    if (item.source === "product") return ORDER_PRODUCT_META[item.key]?.icon || "📦";
+    return RESOURCE_ICONS[item.key] || "📦";
+  }
+
+  function haveForOrderItem(item) {
+    if (item.source === "product") {
+      const kind = item.kind || ORDER_PRODUCT_META[item.key]?.kind;
+      const productKey = item.productKey || ORDER_PRODUCT_META[item.key]?.productKey;
+      return kind && productKey ? (state.businesses[kind]?.products[productKey] || 0) : 0;
+    }
+    return state.inventory[item.key] || 0;
+  }
+
+  function consumeOrderItem(item) {
+    if (item.source === "product") {
+      const kind = item.kind || ORDER_PRODUCT_META[item.key]?.kind;
+      const productKey = item.productKey || ORDER_PRODUCT_META[item.key]?.productKey;
+      if (kind && productKey) state.businesses[kind].products[productKey] -= item.qty;
+      return;
+    }
+    state.inventory[item.key] -= item.qty;
+  }
+
   function createOrder() {
     const unlockedPool = ORDER_KEYS.filter(k => !CROPS[k] || isCropUnlocked(k));
     const pool = unlockedPool.length ? unlockedPool : ["verduras", "eggs"];
     const customer = ORDER_CUSTOMERS[Math.floor(Math.random() * ORDER_CUSTOMERS.length)];
-    const key = pool[Math.floor(Math.random() * pool.length)];
-    const qty = 2 + Math.floor(Math.random() * 5);
-    const reward = Math.floor(qty * RESOURCE_VALUES[key] * 1.5 * (state.tractor ? 2 : 1));
-    return { customer, key, qty, reward, refreshUntil: 0 };
+    const itemCount = state.township.level >= 3 && Math.random() < 0.35 ? 3 : 2;
+    const resourceKeys = [...pool].sort(() => Math.random() - 0.5);
+    const items = [];
+    const includeProduct = state.township.level >= 2 && Math.random() < 0.35;
+    if (includeProduct) {
+      const productKeys = Object.keys(ORDER_PRODUCT_META);
+      const key = productKeys[Math.floor(Math.random() * productKeys.length)];
+      items.push({
+        key,
+        qty: 1,
+        source: "product",
+        kind: ORDER_PRODUCT_META[key].kind,
+        productKey: ORDER_PRODUCT_META[key].productKey
+      });
+    }
+    while (items.length < itemCount) {
+      const key = resourceKeys.shift();
+      if (!key) break;
+      items.push({ key, qty: 2 + Math.floor(Math.random() * 3), source: "inventory" });
+    }
+    const baseReward = items.reduce((sum, item) => sum + item.qty * orderItemValue(item), 0);
+    const reward = Math.floor(baseReward * 1.5 * (state.tractor ? 2 : 1) * (items.length === 3 ? 1.15 : 1));
+    return { customer, items, reward, refreshUntil: 0, expiresAt: Date.now() + ORDER_DURATION_MS };
   }
   const villageOrders = [createOrder(), createOrder(), createOrder()];
   let lastOrdersSig = "";
 
   function fulfillOrder(index) {
     const order = villageOrders[index];
-    if (!order || order.refreshUntil > Date.now() || (state.inventory[order.key] || 0) < order.qty) return;
-    state.inventory[order.key] -= order.qty;
+    if (!order || order.refreshUntil > Date.now() || !order.items.every(item => haveForOrderItem(item) >= item.qty)) return;
+    order.items.forEach(consumeOrderItem);
     earnMoney(order.reward);
     announce(`¡Pedido de ${order.customer} entregado! Ganaste ${euro(order.reward)}.`);
     villageOrders[index] = createOrder();
@@ -1080,9 +1167,14 @@
   function renderOrders() {
     if (!elements.ordersList) return;
     const now = Date.now();
+    villageOrders.forEach((order, index) => {
+      if (order.expiresAt > 0 && order.expiresAt <= now) villageOrders[index] = createOrder();
+    });
     const sig = villageOrders.map(o => {
       const wait = o.refreshUntil > now ? Math.ceil((o.refreshUntil - now) / 1000) : 0;
-      return `${o.customer}:${o.key}:${o.qty}:${state.inventory[o.key] || 0}:${wait}`;
+      const remaining = o.expiresAt > now ? Math.ceil((o.expiresAt - now) / 1000) : 0;
+      const inventorySig = o.items.map(item => `${item.key}:${haveForOrderItem(item)}`).join(",");
+      return `${o.customer}:${o.items.map(item => `${item.key}:${item.qty}`).join(",")}:${inventorySig}:${wait}:${remaining}`;
     }).join("|");
     if (sig === lastOrdersSig) return;
     lastOrdersSig = sig;
@@ -1096,16 +1188,25 @@
         elements.ordersList.appendChild(card);
         return;
       }
-      const have = state.inventory[order.key] || 0;
-      const ready = have >= order.qty;
+      const ready = order.items.every(item => haveForOrderItem(item) >= item.qty);
       card.className = `order-card${ready ? " ready" : ""}`;
       const copy = document.createElement("div");
       copy.className = "order-copy";
       const title = document.createElement("strong");
-      title.textContent = `${RESOURCE_ICONS[order.key]} ${order.customer}: ${order.qty} ${RESOURCE_NAMES[order.key]}`;
+      title.textContent = `📋 ${order.customer}`;
       const sub = document.createElement("span");
-      sub.textContent = `Granero ${have}/${order.qty} · Premio ${euro(order.reward)}`;
-      copy.append(title, sub);
+      const seconds = Math.max(0, Math.ceil((order.expiresAt - now) / 1000));
+      sub.textContent = `Tiempo ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} · Premio ${euro(order.reward)}`;
+      const items = document.createElement("div");
+      items.className = "order-item-list";
+      order.items.forEach(item => {
+        const chip = document.createElement("span");
+        const have = haveForOrderItem(item);
+        chip.className = have >= item.qty ? "ready" : "missing";
+        chip.textContent = `${orderItemIcon(item)} ${item.qty} ${orderItemName(item)} · ${have}/${item.qty}`;
+        items.appendChild(chip);
+      });
+      copy.append(title, sub, items);
       const actions = document.createElement("div");
       actions.className = "order-actions";
       const trashBtn = document.createElement("button");
@@ -1212,7 +1313,7 @@
   function updateEvents(now) {
     if (activeEvent && now >= activeEvent.endsAt) {
       activeEvent = null;
-      nextEventAt = now + 75000 + Math.random() * 30000;
+      nextEventAt = now + 45000 + Math.random() * 15000;
       announce("El evento temporal ha terminado.");
     } else if (!activeEvent && now >= nextEventAt) {
       const kind = Math.random() < 0.5 ? "golden_hour" : "rain";
@@ -4529,7 +4630,10 @@
   loadGame();
   if (pendingSaveData) {
     if (pendingSaveData.villageOrders && pendingSaveData.villageOrders.length === 3) {
-      pendingSaveData.villageOrders.forEach((o, i) => { if (o && o.key) villageOrders[i] = o; });
+      pendingSaveData.villageOrders.forEach((o, i) => {
+        const normalized = normalizeOrder(o);
+        if (normalized) villageOrders[i] = normalized;
+      });
     }
     if (isValidShipment(pendingSaveData.trainCargo, 2)) trainCargo = pendingSaveData.trainCargo;
     else trainCargo = makeShipment(2, 2, 5);

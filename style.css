@@ -729,6 +729,30 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   font-size: 0.78rem;
 }
 
+.order-item-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  margin-top: 0.35rem;
+}
+
+.order-item-list span {
+  padding: 0.2rem 0.42rem;
+  border-radius: 7px;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.order-item-list .ready {
+  background: #dff3d8;
+  color: #397232;
+}
+
+.order-item-list .missing {
+  background: #f6e8dc;
+  color: #9a5b35;
+}
+
 .order-btn {
   border: 0;
   border-radius: 10px;
