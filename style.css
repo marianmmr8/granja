@@ -1647,6 +1647,27 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   color: #166534;
 }
 
+.ts-need-chip.train-tag {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.3rem;
+  margin-left: 0.25rem;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .zone-popover-actions .secondary-action {
   background: #eef6e7;
   color: #2f5e24;

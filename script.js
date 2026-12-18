@@ -3753,6 +3753,44 @@
         });
       }
       addBtn("🧺 Recoger todo", totalReady === 0, () => { handleZoneSignAction(id); renderZonePopover(); });
+    } else if (id === "train") {
+      const ts = state.township;
+      const reward = trainShipmentType.reward;
+      const rewardText = `🎁 Traerá: +${reward.bricks} 🧱 · +${reward.glass} 🪟 · +${reward.tools} 🛠️ · +${reward.picks} ⛏️${trainShipmentType.cash ? ` · +${trainShipmentType.cash} 💵` : ""}`;
+      elements.zonePopoverTitle.textContent = `🚂 Estación de Tren`;
+      if (ts.trainReturnsAt > now) {
+        const secs = Math.max(1, Math.ceil((ts.trainReturnsAt - now) / 1000));
+        addLine(`⏳ ${trainShipmentType.name} en camino · vuelve en ${secs}s`);
+        addLine(rewardText, true);
+        addBtn(ts.cash >= 2 ? "⚡ Acelerar regreso (2 💵)" : `En camino (${secs}s)`, ts.cash < 2, () => {
+          handleTrainAction();
+          renderZonePopover();
+        });
+      } else if (ts.trainReturnsAt > 0) {
+        addLine(`✅ ¡El tren ha llegado con materiales de construcción!`, true);
+        addLine(rewardText, true);
+        addBtn("📦 Recoger materiales", false, () => {
+          handleTrainAction();
+          renderZonePopover();
+        });
+      } else {
+        const ready = hasShipment(trainCargo);
+        addLine(ready
+          ? `✅ ¡Carga lista para enviar "${trainShipmentType.name}"!`
+          : `📋 Carga necesaria para enviar el tren:`, ready);
+        trainCargo.forEach(item => {
+          const have = state.inventory[item.key] || 0;
+          const missing = Math.max(0, item.qty - have);
+          addLine(missing > 0
+            ? `${RESOURCE_ICONS[item.key]} ${RESOURCE_NAMES[item.key]}: tienes ${have}/${item.qty} (faltan ${missing})`
+            : `${RESOURCE_ICONS[item.key]} ${RESOURCE_NAMES[item.key]}: ${have}/${item.qty} ✓`, have >= item.qty);
+        });
+        addLine(rewardText, ready);
+        addBtn("🚂 Enviar tren", !ready, () => {
+          handleTrainAction();
+          renderZonePopover();
+        });
+      }
     } else if (id === "market") {
       const invTotal = inventoryCount();
       elements.zonePopoverTitle.textContent = "💰 Puesto de venta";
@@ -3853,6 +3891,44 @@
         playSfx("harvest");
         bumpMission("harvest", harvested);
         announce(`Cosechaste ${harvested} ${id === "flower" ? "flores" : "cultivos"} en el granero.`);
+      }
+    } else if (id === "train") {
+      const ts = state.township;
+      const reward = trainShipmentType.reward;
+      const rewardText = `🎁 Traerá: +${reward.bricks} 🧱 · +${reward.glass} 🪟 · +${reward.tools} 🛠️ · +${reward.picks} ⛏️${trainShipmentType.cash ? ` · +${trainShipmentType.cash} 💵` : ""}`;
+      elements.zonePopoverTitle.textContent = `🚂 Estación de Tren`;
+      if (ts.trainReturnsAt > now) {
+        const secs = Math.max(1, Math.ceil((ts.trainReturnsAt - now) / 1000));
+        addLine(`⏳ ${trainShipmentType.name} en camino · vuelve en ${secs}s`);
+        addLine(rewardText, true);
+        addBtn(ts.cash >= 2 ? "⚡ Acelerar regreso (2 💵)" : `En camino (${secs}s)`, ts.cash < 2, () => {
+          handleTrainAction();
+          renderZonePopover();
+        });
+      } else if (ts.trainReturnsAt > 0) {
+        addLine(`✅ ¡El tren ha llegado con materiales de construcción!`, true);
+        addLine(rewardText, true);
+        addBtn("📦 Recoger materiales", false, () => {
+          handleTrainAction();
+          renderZonePopover();
+        });
+      } else {
+        const ready = hasShipment(trainCargo);
+        addLine(ready
+          ? `✅ ¡Carga lista para enviar "${trainShipmentType.name}"!`
+          : `📋 Carga necesaria para enviar el tren:`, ready);
+        trainCargo.forEach(item => {
+          const have = state.inventory[item.key] || 0;
+          const missing = Math.max(0, item.qty - have);
+          addLine(missing > 0
+            ? `${RESOURCE_ICONS[item.key]} ${RESOURCE_NAMES[item.key]}: tienes ${have}/${item.qty} (faltan ${missing})`
+            : `${RESOURCE_ICONS[item.key]} ${RESOURCE_NAMES[item.key]}: ${have}/${item.qty} ✓`, have >= item.qty);
+        });
+        addLine(rewardText, ready);
+        addBtn("🚂 Enviar tren", !ready, () => {
+          handleTrainAction();
+          renderZonePopover();
+        });
       }
     } else if (id === "market") {
       sellAtMarket();
@@ -3968,17 +4044,61 @@
     return chips.join("");
   }
 
+  function trainBubbleHtml(now) {
+    const ts = state.township;
+    if (ts.trainReturnsAt > now) {
+      const secs = Math.max(1, Math.ceil((ts.trainReturnsAt - now) / 1000));
+      return `<span class="ts-need-chip train-tag">🚂</span><span class="ts-need-chip queue">⏳${secs}s</span><span class="ts-need-chip train-tag">🧱🪟🛠️</span>`;
+    }
+    if (ts.trainReturnsAt > 0) {
+      return `<span class="ts-need-chip done">🚂 ¡Listo! 🧱🪟🛠️</span>`;
+    }
+    const chips = [
+      `<span class="ts-need-chip train-tag">🚂</span>`,
+      ...trainCargo.map(item => {
+        const have = state.inventory[item.key] || 0;
+        const ok = have >= item.qty;
+        return `<span class="ts-need-chip ${ok ? "ok" : "missing"}">${RESOURCE_ICONS[item.key]}${have}/${item.qty}</span>`;
+      }),
+      `<span class="ts-need-chip train-tag">→🧱</span>`
+    ];
+    return chips.join("");
+  }
+
   function updateZoneSigns(vp, now) {
     if (!elements.zoneSignsLayer) return;
     const invTotal = inventoryCount();
     const coop = getCoopLayout();
     const activeIds = new Set();
+    const ts = state.township;
+    const trainArrived = ts.trainReturnsAt > 0 && ts.trainReturnsAt <= now;
+    const trainTraveling = ts.trainReturnsAt > now;
+    const trainReadyToSend = !trainTraveling && !trainArrived && hasShipment(trainCargo);
 
     const defs = [
       { id: "coop", x: coop.x, y: 2.35, z: coop.z, cls: "ts-bubble round-pin", html: `🥚${state.eggs > 0 ? `<span class="ts-count-pill">${state.eggs}</span>` : ""}`, show: state.hens > 0, ready: state.eggs > 0, sx: 50, sy: 50, onClick: (sx, sy) => { if (state.eggs > 0) { const n = state.eggs; handleZoneSignAction("coop"); spawnHarvestFx(sx, sy, `+${n} 🥚`); } else { openPopoverZoneId = "coop"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
       { id: "cows", x: COW_PEN.x, y: 2.35, z: COW_PEN.z, cls: "ts-bubble round-pin", html: `🥛${state.milk > 0 ? `<span class="ts-count-pill">${state.milk}</span>` : ""}`, show: state.cows > 0, ready: state.milk > 0, onClick: (sx, sy) => { if (state.milk > 0) { const n = state.milk; handleZoneSignAction("cows"); spawnHarvestFx(sx, sy, `+${n} 🥛`); } else { openPopoverZoneId = "cows"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
       { id: "sheep", x: SHEEP_PEN.x, y: 2.15, z: SHEEP_PEN.z, cls: "ts-bubble round-pin", html: `🧶${state.wool > 0 ? `<span class="ts-count-pill">${state.wool}</span>` : ""}`, show: state.sheep > 0, ready: state.wool > 0, onClick: (sx, sy) => { if (state.wool > 0) { const n = state.wool; handleZoneSignAction("sheep"); spawnHarvestFx(sx, sy, `+${n} 🧶`); } else { openPopoverZoneId = "sheep"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
-      { id: "market", x: 18, y: 2.85, z: 0, cls: `ts-bubble round-pin${invTotal > 0 ? " ready-craft" : ""}`, html: `💰${invTotal > 0 ? `<span class="ts-count-pill">${invTotal}</span>` : ""}`, show: true, ready: invTotal > 0, onClick: (sx, sy) => { if (invTotal > 0) { handleZoneSignAction("market"); spawnHarvestFx(sx, sy, "💰 ¡Vendido!"); } else { openPopoverZoneId = "market"; elements.zonePopover.hidden = false; renderZonePopover(); } } }
+      { id: "market", x: 18, y: 2.85, z: 0, cls: `ts-bubble round-pin${invTotal > 0 ? " ready-craft" : ""}`, html: `💰${invTotal > 0 ? `<span class="ts-count-pill">${invTotal}</span>` : ""}`, show: true, ready: invTotal > 0, onClick: (sx, sy) => { if (invTotal > 0) { handleZoneSignAction("market"); spawnHarvestFx(sx, sy, "💰 ¡Vendido!"); } else { openPopoverZoneId = "market"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
+      {
+        id: "train",
+        x: 20,
+        y: 3.15,
+        z: -17.5,
+        cls: `ts-bubble shop-need-pin${trainArrived || trainReadyToSend ? " ready-craft" : ""}`,
+        html: trainBubbleHtml(now),
+        show: true,
+        ready: trainArrived || trainReadyToSend,
+        onClick: (sx, sy) => {
+          if (trainArrived || trainReadyToSend) {
+            handleTrainAction(sx, sy);
+          } else {
+            openPopoverZoneId = "train";
+            elements.zonePopover.hidden = false;
+            renderZonePopover();
+          }
+        }
+      }
     ];
 
     ["bakery", "restaurant", "clothing", "florist"].forEach(kind => {
@@ -4885,6 +5005,12 @@
   function renderMissions() {
     const list = document.getElementById("missions-list");
     if (!list || !state.missions) return;
+    const readyCount = Object.keys(MISSION_DEFS).filter(k => state.missions[k] && state.missions[k].count >= state.missions[k].target).length;
+    const navMissionsBadge = document.getElementById("nav-missions-badge");
+    if (navMissionsBadge) {
+      navMissionsBadge.hidden = readyCount === 0;
+      if (readyCount > 0) navMissionsBadge.textContent = String(readyCount);
+    }
     const sig = Object.keys(MISSION_DEFS).map(k => `${k}:${state.missions[k].count}/${state.missions[k].target}`).join("|");
     if (sig === lastMissionsSig) return;
     lastMissionsSig = sig;
@@ -4923,46 +5049,58 @@
     });
   }
 
-  if (elements.trainButton) {
-    elements.trainButton.addEventListener("click", () => {
-      const ts = state.township;
-      const now = Date.now();
-      if (ts.trainReturnsAt > now) {
-        if (ts.cash >= 2) {
-          ts.cash -= 2;
-          ts.trainReturnsAt = now;
-          updateHud();
-          saveGame();
-        }
-        return;
-      }
-      if (ts.trainReturnsAt > 0) {
-        ts.trainReturnsAt = 0;
-        const reward = trainShipmentType.reward;
-        ts.bricks += reward.bricks;
-        ts.glass += reward.glass;
-        ts.tools += reward.tools;
-        ts.picks += reward.picks;
-        ts.cash += trainShipmentType.cash;
-        addXp(reward.xp);
-        trainCargo = makeShipment(2, 2, 5);
-        trainShipmentType = randomShipmentType("train");
-        announce(`🚂 ¡Tren descargado! +${reward.bricks} ladrillos, +${reward.glass} cristales, +${reward.tools} herramientas y +${reward.picks} picos.`);
+  function handleTrainAction(fxX = null, fxY = null) {
+    const ts = state.township;
+    const now = Date.now();
+    if (ts.trainReturnsAt > now) {
+      if (ts.cash >= 2) {
+        ts.cash -= 2;
+        ts.trainReturnsAt = now;
         updateHud();
+        if (openPopoverZoneId === "train") renderZonePopover();
         saveGame();
-        return;
       }
-      if (!hasShipment(trainCargo)) return;
-      trainCargo.forEach(i => { state.inventory[i.key] -= i.qty; });
-      ts.trainReturnsAt = now + trainShipmentType.durationMs;
-      playSfx("train");
-      bumpMission("transport", 1);
-      announce(`🚂 ¡Tren enviado! Volverá en ${Math.ceil(trainShipmentType.durationMs / 1000)} segundos.`);
+      return;
+    }
+    if (ts.trainReturnsAt > 0) {
+      ts.trainReturnsAt = 0;
+      const reward = trainShipmentType.reward;
+      ts.bricks += reward.bricks;
+      ts.glass += reward.glass;
+      ts.tools += reward.tools;
+      ts.picks += reward.picks;
+      ts.cash += trainShipmentType.cash;
+      addXp(reward.xp);
+      trainCargo = makeShipment(2, 2, 5);
+      trainShipmentType = randomShipmentType("train");
+      const fxText = `+${reward.bricks}🧱 +${reward.glass}🪟 +${reward.tools}🛠️ +${reward.picks}⛏️`;
+      if (fxX !== null && fxY !== null) spawnHarvestFx(fxX, fxY, fxText);
+      else showFloating(fxText, elements.trainButton || elements.barnPill);
+      announce(`🚂 ¡Tren descargado! +${reward.bricks} ladrillos, +${reward.glass} cristales, +${reward.tools} herramientas y +${reward.picks} picos.`);
       updateHud();
       if (openPopoverZoneId) renderZonePopover();
       refreshShopZoneSignBubbles();
       saveGame();
-    });
+      return;
+    }
+    if (!hasShipment(trainCargo)) return;
+    const deductText = trainCargo.map(i => `-${i.qty}${RESOURCE_ICONS[i.key] || ""}`).join(" ");
+    trainCargo.forEach(i => { state.inventory[i.key] -= i.qty; });
+    ts.trainReturnsAt = now + trainShipmentType.durationMs;
+    playSfx("train");
+    bumpMission("transport", 1);
+    if (fxX !== null && fxY !== null) spawnHarvestFx(fxX, fxY, `🚂 ${deductText}`);
+    showFloating(deductText, elements.barnPill || elements.inventoryTotal, "deduct");
+    flashDeductElement(elements.barnPill);
+    announce(`🚂 ¡Tren enviado! Volverá en ${Math.ceil(trainShipmentType.durationMs / 1000)} segundos.`);
+    updateHud();
+    if (openPopoverZoneId) renderZonePopover();
+    refreshShopZoneSignBubbles();
+    saveGame();
+  }
+
+  if (elements.trainButton) {
+    elements.trainButton.addEventListener("click", () => handleTrainAction());
   }
 
   if (elements.planeButton) {

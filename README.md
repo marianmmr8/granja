@@ -128,7 +128,7 @@ Después abre `http://localhost:8080` en tu navegador (o abre directamente `inde
 1. Crea un proyecto en [Supabase](https://supabase.com/).
 2. En **SQL Editor**, ejecuta todo el contenido de [`supabase/schema.sql`](supabase/schema.sql).
 3. En **Authentication → Providers**, activa **Email** (y **Google** con tu Client ID y Client Secret de Google Cloud Console si quieres inicio de sesión con Google).
-4. En **Authentication → URL Configuration**, añade la URL de Vercel (por ejemplo `https://granja-silk.vercel.app`) como **Site URL** y en **Redirect URLs** (necesario para OAuth con Google y confirmación por correo). En Google Cloud Console → *Credentials*, añade como *Authorized redirect URI* la URL de callback que te muestra Supabase (`https://TU-PROYECTO.supabase.co/auth/v1/callback`).
+4. En **Authentication → URL Configuration**, añade la URL de tu despliegue (por ejemplo `https://TU-APP.vercel.app`) como **Site URL** y en **Redirect URLs** (necesario para OAuth con Google y confirmación por correo).
 
 El esquema crea:
 
@@ -155,13 +155,43 @@ SUPABASE_ANON_KEY=sb_publishable_...
 
 La clave `anon`/`publishable` es segura para usar en el navegador. Nunca uses ni subas la clave `service_role`.
 
-### 3. Cómo funciona la conexión
+### 3. Configurar inicio de sesión con Google (OAuth)
+
+Para activar el botón **«Continuar con Google»** (sin guardar secretos en el repositorio):
+
+1. **Crear las credenciales en Google Cloud Console**:
+   - Entra en [Google Cloud Console](https://console.cloud.google.com/) y crea o selecciona tu proyecto.
+   - En el menú lateral abre **APIs y servicios → Pantalla de consentimiento de OAuth** (o *Google Auth Platform*): configura el nombre de la app, tu correo de soporte y el tipo **Externo** (*External*).
+   - Abre **APIs y servicios → Credenciales** → **+ Crear credenciales → ID de cliente de OAuth** → tipo **Aplicación web**.
+   - En **Orígenes de JavaScript autorizados** añade la URL de tu despliegue (por ejemplo `https://TU-APP.vercel.app`).
+   - En **URIs de redireccionamiento autorizados** añade el callback de Supabase:
+     ```text
+     https://TU-PROYECTO.supabase.co/auth/v1/callback
+     ```
+   - Pulsa **Crear** y copia el **ID de cliente** (`...apps.googleusercontent.com`) y el **Secreto del cliente** (`GOCSPX-...`).
+
+2. **Activar el proveedor en Supabase**:
+   - En tu proyecto de Supabase abre **Authentication → Sign In / Providers → Google**.
+   - Activa **Enable Sign in with Google**.
+   - Pega el **Client ID** y el **Client Secret** obtenidos en Google Cloud y pulsa **Save**.
+
+3. **Configurar las URLs de redirección en Supabase**:
+   - Abre **Authentication → URL Configuration**.
+   - En **Site URL** pon `https://TU-APP.vercel.app`.
+   - En **Redirect URLs** añade `https://TU-APP.vercel.app/**` y pulsa **Save**.
+
+4. **Publicar la app de Google (para que entre cualquier usuario)**:
+   - Mientras la pantalla de consentimiento en Google Cloud esté en modo *Prueba / Testing*, solo podrán entrar los correos añadidos manualmente en *Usuarios de prueba*. Cuando quieras abrirlo a todos los jugadores, pulsa **Publicar aplicación** en Google Cloud.
+
+> Nota de seguridad: el **Client Secret** solo se introduce en el panel de Supabase; nunca se guarda en el código fuente ni en GitHub.
+
+### 4. Cómo funciona la conexión
 
 - `index.html` carga `/api/config.js`.
 - [`api/config.js`](api/config.js) lee las variables de Vercel en el servidor.
 - El endpoint devuelve `window.SUPABASE_CONFIG` con la URL y la clave pública.
 - [`js/supabase.js`](js/supabase.js) crea el cliente Supabase.
-- [`script.js`](script.js) inicia sesión, carga la partida remota y sincroniza el progreso.
+- [`script.js`](script.js) inicia sesión (por correo o Google OAuth), carga la partida remota y sincroniza el progreso.
 - El guardado local continúa funcionando como respaldo.
 
 El flujo de datos es:
@@ -171,10 +201,10 @@ Vercel Environment Variables
   -> /api/config.js
   -> window.SUPABASE_CONFIG
   -> cliente Supabase
-  -> Auth + tablas profiles/game_saves
+  -> Auth (Email / Google) + tablas profiles/game_saves
 ```
 
-### 4. Ejecutar localmente
+### 5. Ejecutar localmente
 
 Para desarrollo local:
 
@@ -184,12 +214,12 @@ Para desarrollo local:
 
 `supabase-config.js` está incluido en `.gitignore`, por lo que no se subirá a GitHub.
 
-### 5. Comprobar que los datos se guardan
+### 6. Comprobar que los datos se guardan
 
-1. Abre `https://granja-silk.vercel.app/api/config.js`.
+1. Abre `https://TU-APP.vercel.app/api/config.js`.
 2. Debe devolver JavaScript con `window.SUPABASE_CONFIG`; no debe devolver 404.
-3. En la aplicación, registra o inicia sesión con correo y contraseña.
-4. Espera al menos 3 segundos para que se ejecute el guardado automático.
+3. En la aplicación, inicia sesión con correo/contraseña o con **Continuar con Google**.
+4. Espera unos segundos o pulsa **☁️ Guardar nube**.
 5. En Supabase abre **Authentication → Users** y confirma que aparece el usuario.
 6. Abre **Table Editor → public → game_saves**.
 7. Debe aparecer una fila con el `user_id` del usuario y el progreso dentro de `save_data`.
