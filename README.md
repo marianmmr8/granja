@@ -77,6 +77,7 @@ El mapa 3D está organizado en **4 zonas claras**:
 
 ### 4. Construcción de ciudad, Township y minijuegos (100% gratis)
 - **🏗️ Edificios construibles**: construye en 3D la **📚 Biblioteca** (+30% ventas), **🍔 Hamburguesería**, **🏨 Hotel Rural** y **🚁 Helipuerto de Exportación** (pedidos ×2,5).
+- Las recetas avanzadas se desbloquean por nivel. Las recetas de mayor nivel dan una recompensa ligeramente mayor.
 - **🗺️ Zonas desbloqueables y paisaje animado**: explora un valle 3D con montañas nevadas, río animado con puentes y barquito, molino de viento, nubes y clima dinámico (atardecer dorado y lluvia 3D). Desbloquea la **🌉 Ribera del Río**, **🏔️ Mirador de Montaña** y **🏙️ Distrito Urbano Sur**.
 - **🚂 Estación de Tren y ✈️ Avión de Exportación**: envía cargamentos para conseguir materiales de construcción (`🧱 ladrillos`, `🪟 cristales`, `🛠️ herramientas`), picos, XP y **💵 Billetes gratis**.
 - Los Billetes no son euros: sirven para acelerar el regreso del tren, usando 2 Billetes por aceleración.

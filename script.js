@@ -228,7 +228,12 @@
   function renderTutorialStep() {
     const step = TUTORIAL_STEPS[tutorialStep];
     if (!step || !elements.tutorialModal) return;
-    elements.tutorialTitle.textContent = step.title;
+    const playerName = currentProfileName
+      || (currentUser && users[currentUser] ? users[currentUser].username : null)
+      || "granjero";
+    elements.tutorialTitle.textContent = tutorialStep === 0
+      ? `🌱 Hola, ${playerName}. Bienvenido a La Granjita Feliz`
+      : step.title;
     elements.tutorialStepText.textContent = step.text;
     elements.tutorialProgress.replaceChildren();
     TUTORIAL_STEPS.forEach((_, index) => {
@@ -946,6 +951,7 @@
   }
 
   function updateHud() {
+    ensureActiveShopRecipes();
     elements.money.textContent = euro(state.money);
     const milestoneBase = state.nextMilestone - MILESTONE_STEP;
     const milestoneProgress = Math.max(0, state.totalEarned - milestoneBase);
@@ -3005,12 +3011,29 @@
     updateZoneSigns(viewProjection, Date.now());
   }
 
+  function availableShopRecipes(kind) {
+    const pool = SHOP_RECIPES[kind] || [];
+    return pool.filter(recipe => state.township.level >= (recipe.unlockLevel || 1));
+  }
+
+  function ensureActiveShopRecipes() {
+    Object.keys(SHOP_RECIPES).forEach(kind => {
+      const pool = availableShopRecipes(kind);
+      const active = activeShopComandas[kind];
+      const activeAvailable = pool.some(recipe =>
+        recipe.name === active?.name &&
+        JSON.stringify(recipe.items) === JSON.stringify(active?.items)
+      );
+      if (!activeAvailable) activeShopComandas[kind] = pool[0] || SHOP_RECIPES[kind][0];
+    });
+  }
+
   const activeShopComandas = Object.fromEntries(
-    Object.keys(SHOP_RECIPES).map(kind => [kind, SHOP_RECIPES[kind][0]])
+    Object.keys(SHOP_RECIPES).map(kind => [kind, availableShopRecipes(kind)[0] || SHOP_RECIPES[kind][0]])
   );
 
   function selectShopRecipe(kind, recipe) {
-    if (!SHOP_RECIPES[kind] || !SHOP_RECIPES[kind].includes(recipe)) return;
+    if (!SHOP_RECIPES[kind] || !availableShopRecipes(kind).includes(recipe)) return;
     activeShopComandas[kind] = recipe;
     updateHud();
     saveGame();
@@ -3045,8 +3068,10 @@
         const button = document.createElement("button");
         button.type = "button";
         button.className = `recipe-choice${recipe === activeRecipe ? " active" : ""}`;
-        button.textContent = recipe.name;
-        button.disabled = recipe === activeRecipe;
+        const available = availableShopRecipes(kind).includes(recipe);
+        const unlockLevel = recipe.unlockLevel || 1;
+        button.textContent = available ? recipe.name : `🔒 ${recipe.name} (Nv.${unlockLevel})`;
+        button.disabled = !available || recipe === activeRecipe;
         button.addEventListener("click", () => selectShopRecipe(kind, recipe));
         recipeChoices.appendChild(button);
       });
@@ -3120,7 +3145,8 @@
       return sum + unit * qty;
     }, 0);
     const mult = kind === "helipad" ? 2.5 : 1.8;
-    return Math.floor(base * mult * (state.tractor ? 2 : 1));
+    const unlockBonus = 1 + Math.max(0, (recipe.unlockLevel || 1) - 1) * 0.08;
+    return Math.floor(base * mult * unlockBonus * (state.tractor ? 2 : 1));
   }
 
   function haveForRecipeKey(key) {
@@ -3184,7 +3210,7 @@
     earnMoney(reward);
     if (kind === "bakery") state.businesses.bakery.sold[productKey] += 1;
     else if (state.businesses[kind]) state.businesses[kind].sold += 1;
-    const pool = SHOP_RECIPES[kind];
+    const pool = availableShopRecipes(kind);
     const next = pool[Math.floor(Math.random() * pool.length)];
     activeShopComandas[kind] = next;
     const shopLabel = CITY_SHOPS[kind] ? CITY_SHOPS[kind].name : (TOWN_BUILDINGS[kind] ? TOWN_BUILDINGS[kind].name : kind);
