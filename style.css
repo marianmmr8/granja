@@ -997,6 +997,55 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   border-radius: 12px;
 }
 
+.google-auth-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 0.68rem 0.9rem;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #1e293b;
+  font-size: 0.95rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.google-auth-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.google-auth-btn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.google-auth-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: #64748b;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #dbe4d2;
+}
+
 .auth-tab {
   border: 0;
   background: transparent;
@@ -1566,6 +1615,42 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   border-color: #ef4444;
   color: #991b1b;
   font-weight: 800;
+}
+
+.floating-gain.deduct {
+  color: #c2410c;
+  font-size: 16px;
+}
+
+.deduct-flash {
+  animation: deduct-pulse 0.55s ease-out;
+}
+
+@keyframes deduct-pulse {
+  0% { background-color: #fed7aa; transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+.recipe-item.queue {
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 700;
+}
+
+.ts-need-chip.queue {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.ts-need-chip.done {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.zone-popover-actions .secondary-action {
+  background: #eef6e7;
+  color: #2f5e24;
+  border: 1px solid #b9d4a6;
 }
 
 .seed-choice.locked {

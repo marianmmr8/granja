@@ -2,11 +2,16 @@
   const SAVE_KEY = "granjita-feliz-save-v1";
   const USERS_KEY = "granjita-feliz-users-v1";
   const SESSION_KEY = "granjita-feliz-session-v1";
+  const OAUTH_GUEST_ADOPT_KEY = "granjita-oauth-guest-adopt-v1";
   let currentUser = null;
   let currentProfileName = null;
   let supabaseUser = null;
   let authMode = "login";
   let authOperationPending = false;
+  let authSyncInProgress = false;
+  let cloudLoadFailedLock = false;
+  let skipNextUnloadSave = false;
+  let pendingCloudUploadAfterBoot = false;
   const supabaseClient = window.GranjaSupabase && window.GranjaSupabase.configured
     ? window.GranjaSupabase.client
     : null;
@@ -34,12 +39,94 @@
     window.localStorage.setItem(USERS_KEY, JSON.stringify(users));
   }
 
-  function getActiveSaveKey() {
-    return currentUser ? `granjita-feliz-save-user-${currentUser}` : SAVE_KEY;
+  function getSaveKeyForUser(userId) {
+    return userId ? `granjita-feliz-save-user-${userId}` : SAVE_KEY;
   }
 
-  async function loadProfileName(userId) {
-    if (!supabaseClient) return null;
+  function getActiveSaveKey() {
+    return getSaveKeyForUser(currentUser);
+  }
+
+  function isValidSavePayload(obj) {
+    return Boolean(
+      obj &&
+      typeof obj === "object" &&
+      !Array.isArray(obj) &&
+      (Number.isFinite(obj.money) || Array.isArray(obj.plots) || (obj.township && typeof obj.township === "object"))
+    );
+  }
+
+  function saveProgressScore(obj) {
+    if (!isValidSavePayload(obj)) return 0;
+    const earned = Number.isFinite(obj.totalEarned) ? obj.totalEarned : 0;
+    const seeds = Number.isInteger(obj.goldenSeeds) ? obj.goldenSeeds : 0;
+    const level = obj.township && Number.isInteger(obj.township.level) ? obj.township.level : 1;
+    const xp = obj.township && Number.isFinite(obj.township.xp) ? obj.township.xp : 0;
+    const plotsExtra = Array.isArray(obj.plots) ? Math.max(0, obj.plots.length - 2) : 0;
+    const hasCrops = Array.isArray(obj.plots) && obj.plots.some(p => p && p.crop);
+    const animals = (Number(obj.hens) || 0) + (Number(obj.cows) || 0) + (Number(obj.sheep) || 0);
+    const invSum = obj.inventory && typeof obj.inventory === "object"
+      ? Object.values(obj.inventory).reduce((s, n) => s + (Number(n) > 0 ? Number(n) : 0), 0)
+      : 0;
+    const moneyDiff = Number.isFinite(obj.money) && obj.money !== 500 ? 1 : 0;
+    return seeds * 1000000 + (level - 1) * 10000 + xp * 10 + earned + plotsExtra * 500 + animals * 200 + invSum * 10 + (hasCrops ? 50 : 0) + moneyDiff;
+  }
+
+  function saveTimestamp(obj) {
+    if (!isValidSavePayload(obj)) return 0;
+    if (Number.isFinite(obj.savedAt) && obj.savedAt > 0) return obj.savedAt;
+    if (Number.isFinite(obj.lastTick) && obj.lastTick > 0) return obj.lastTick;
+    return 0;
+  }
+
+  function pickBestSave(remoteSave, localSave) {
+    const remoteValid = isValidSavePayload(remoteSave);
+    const localValid = isValidSavePayload(localSave);
+    if (remoteValid && !localValid) return { chosen: remoteSave, source: "remote" };
+    if (!remoteValid && localValid) return { chosen: localSave, source: "local" };
+    if (!remoteValid && !localValid) return { chosen: null, source: "none" };
+
+    const remoteScore = saveProgressScore(remoteSave);
+    const localScore = saveProgressScore(localSave);
+    if (remoteScore > 0 && localScore === 0) return { chosen: remoteSave, source: "remote" };
+    if (localScore > 0 && remoteScore === 0) return { chosen: localSave, source: "local" };
+
+    const remoteTs = saveTimestamp(remoteSave);
+    const localTs = saveTimestamp(localSave);
+    if (remoteTs !== localTs) {
+      return remoteTs >= localTs
+        ? { chosen: remoteSave, source: "remote" }
+        : { chosen: localSave, source: "local" };
+    }
+    return remoteScore >= localScore
+      ? { chosen: remoteSave, source: "remote" }
+      : { chosen: localSave, source: "local" };
+  }
+
+  function readLocalSaveForUser(userId) {
+    try {
+      const raw = window.localStorage.getItem(getSaveKeyForUser(userId));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return isValidSavePayload(parsed) ? parsed : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function deriveDisplayNameFromUser(user) {
+    if (!user) return null;
+    const meta = user.user_metadata || {};
+    const raw = (meta.username || meta.full_name || meta.name || (user.email ? user.email.split("@")[0] : "") || "")
+      .trim();
+    if (!raw) return null;
+    const clamped = raw.slice(0, 24).trim();
+    if (clamped.length >= 2) return clamped;
+    return `${clamped}1`;
+  }
+
+  async function loadProfileName(userId, fallbackMetaName = null) {
+    if (!supabaseClient) return fallbackMetaName;
     const { data, error } = await supabaseClient
       .from("profiles")
       .select("username")
@@ -47,46 +134,123 @@
       .maybeSingle();
     if (error) {
       console.error("No se pudo cargar el perfil.", error);
-      return null;
+      return fallbackMetaName;
     }
-    return data ? data.username : null;
+    if (data && data.username) return data.username;
+    if (fallbackMetaName) {
+      supabaseClient
+        .from("profiles")
+        .upsert({ id: userId, username: fallbackMetaName }, { onConflict: "id" })
+        .then(({ error: upsertErr }) => {
+          if (upsertErr) console.warn("No se pudo guardar el nombre de perfil inicial.", upsertErr);
+        });
+    }
+    return fallbackMetaName;
   }
 
-  async function loadRemoteSave(userId) {
-    if (!supabaseClient) return;
+  async function syncRemoteAndLocalSave(userId) {
+    const localSave = readLocalSaveForUser(userId);
+    if (!supabaseClient) {
+      return { status: localSave ? "local_only" : "empty", hasSave: Boolean(localSave), needsCloudUpload: false };
+    }
     const { data, error } = await supabaseClient
       .from("game_saves")
-      .select("save_data")
+      .select("save_data, updated_at")
       .eq("user_id", userId)
       .maybeSingle();
     if (error) {
       console.error("No se pudo cargar la partida desde Supabase.", error);
-      saveErrorMessage = "No se pudo cargar la partida desde la nube.";
-      return;
+      return { status: "error", error, hasSave: Boolean(localSave), needsCloudUpload: false };
     }
-    if (data && data.save_data) {
-      window.localStorage.setItem(getActiveSaveKey(), JSON.stringify(data.save_data));
+    const remoteRaw = data && isValidSavePayload(data.save_data) ? data.save_data : null;
+    if (remoteRaw && !Number.isFinite(remoteRaw.savedAt) && data.updated_at) {
+      const parsedTs = Date.parse(data.updated_at);
+      if (Number.isFinite(parsedTs)) remoteRaw.savedAt = parsedTs;
     }
+    const { chosen, source } = pickBestSave(remoteRaw, localSave);
+    if (chosen) {
+      try {
+        window.localStorage.setItem(getSaveKeyForUser(userId), JSON.stringify(chosen));
+      } catch (e) { }
+      return {
+        status: "ok",
+        hasSave: true,
+        needsCloudUpload: source === "local"
+      };
+    }
+    return { status: "empty", hasSave: false, needsCloudUpload: true };
   }
 
   async function restoreSession() {
-    if (supabaseClient) {
-      const { data, error } = await supabaseClient.auth.getSession();
-      if (error) {
-        console.error("No se pudo recuperar la sesión de Supabase.", error);
-      } else if (data.session) {
-        supabaseUser = data.session.user;
-        currentUser = supabaseUser.id;
-        currentProfileName = await loadProfileName(currentUser);
-        await loadRemoteSave(currentUser);
-        return;
-      }
-    }
+    authSyncInProgress = true;
     try {
-      const savedUser = window.localStorage.getItem(SESSION_KEY);
-      const users = loadUsers();
-      if (savedUser && users[savedUser]) currentUser = savedUser;
-    } catch (e) { }
+      const urlObj = new URL(window.location.href);
+      const hashParams = new URLSearchParams(urlObj.hash.replace(/^#/, ""));
+      const oauthError = urlObj.searchParams.get("error_description") || hashParams.get("error_description");
+      const hadOauthParams = urlObj.searchParams.has("code")
+        || urlObj.searchParams.has("error")
+        || hashParams.has("access_token")
+        || hashParams.has("error");
+
+      if (oauthError) {
+        saveErrorMessage = `No se pudo iniciar sesión con Google: ${oauthError}`;
+      }
+
+      if (supabaseClient) {
+        const { data, error } = await supabaseClient.auth.getSession();
+        if (hadOauthParams && window.history && typeof window.history.replaceState === "function") {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
+        if (error) {
+          console.error("No se pudo recuperar la sesión de Supabase.", error);
+        } else if (data.session && data.session.user) {
+          const authedUser = data.session.user;
+          const metaName = deriveDisplayNameFromUser(authedUser);
+          const [profileName, syncResult] = await Promise.all([
+            loadProfileName(authedUser.id, metaName),
+            syncRemoteAndLocalSave(authedUser.id)
+          ]);
+          let adoptGuest = false;
+          try {
+            adoptGuest = window.sessionStorage.getItem(OAUTH_GUEST_ADOPT_KEY) === "1";
+            window.sessionStorage.removeItem(OAUTH_GUEST_ADOPT_KEY);
+          } catch (e) { }
+
+          supabaseUser = authedUser;
+          currentUser = authedUser.id;
+          currentProfileName = profileName;
+          if (syncResult.status === "error") {
+            cloudLoadFailedLock = !syncResult.hasSave;
+            saveErrorMessage = syncResult.hasSave
+              ? "Cargada copia local; reconectando con la nube..."
+              : "No se pudo descargar tu partida de la nube. Recarga para reintentar.";
+          } else {
+            cloudLoadFailedLock = false;
+            if (!syncResult.hasSave && adoptGuest) {
+              const guestSave = readLocalSaveForUser(null);
+              if (guestSave && saveProgressScore(guestSave) > 0) {
+                try {
+                  guestSave.savedAt = Date.now();
+                  window.localStorage.setItem(getSaveKeyForUser(authedUser.id), JSON.stringify(guestSave));
+                } catch (e) { }
+              }
+              pendingCloudUploadAfterBoot = true;
+            } else {
+              pendingCloudUploadAfterBoot = Boolean(syncResult.needsCloudUpload);
+            }
+          }
+          return;
+        }
+      }
+      try { window.sessionStorage.removeItem(OAUTH_GUEST_ADOPT_KEY); } catch (e) { }
+      try {
+        const savedUser = window.localStorage.getItem(SESSION_KEY);
+        const users = loadUsers();
+        if (savedUser && users[savedUser]) currentUser = savedUser;
+      } catch (e) { }
+    } finally {
+      authSyncInProgress = false;
+    }
   }
   const {
     CROPS,
@@ -365,7 +529,7 @@
     township: createTownshipState(),
     missions: createMissionsState(),
     plots: PLOT_SPOTS.slice(0, 2).map(spot => ({ ...spot, crop: null })),
-    player: { x: -1, z: -1.2 },
+    player: { x: -1, z: -1.2, angle: 0 },
     inventory: Object.fromEntries(Object.keys(RESOURCE_VALUES).map(key => [key, 0])),
     hens: 0,
     henTimers: [],
@@ -704,7 +868,11 @@
         }));
       }
       if (saved.player && Number.isFinite(saved.player.x) && Number.isFinite(saved.player.z)) {
-        state.player = { x: saved.player.x, z: saved.player.z };
+        state.player = {
+          x: saved.player.x,
+          z: saved.player.z,
+          angle: Number.isFinite(saved.player.angle) ? saved.player.angle : 0
+        };
       }
       if (saved.inventory && typeof saved.inventory === "object") {
         state.inventory = Object.fromEntries(Object.keys(RESOURCE_VALUES).map(key => [
@@ -842,94 +1010,180 @@
   }
 
   let saveTimerId = null;
-  function flushSave() {
-    if (preserveUnreadableSave) return;
+  let cloudSyncTimerId = null;
+  let cloudSyncInFlight = null;
+  let queuedCloudJob = null;
+  let lastCloudSyncAt = 0;
+  const CLOUD_SYNC_MIN_INTERVAL_MS = 4000;
+
+  function buildSavePayload() {
+    const now = Date.now();
+    return {
+      version: 8,
+      savedAt: now,
+      money: state.money,
+      plots: state.plots,
+      player: state.player,
+      inventory: state.inventory,
+      hens: state.hens,
+      henTimers: state.henTimers,
+      eggs: state.eggs,
+      cows: state.cows,
+      cowTimers: state.cowTimers,
+      milk: state.milk,
+      sheep: state.sheep,
+      sheepTimers: state.sheepTimers,
+      wool: state.wool,
+      businesses: state.businesses,
+      businessTick: state.businessTick,
+      businessElapsed: state.businessElapsed,
+      watering: state.watering,
+      tractor: state.tractor,
+      tractorVehicle: state.tractorVehicle,
+      buildings: state.buildings,
+      unlockedZones: state.unlockedZones,
+      township: state.township,
+      missions: state.missions,
+      villageOrders,
+      trainCargo,
+      planeCargo,
+      trainShipmentType: trainShipmentType.name,
+      planeShipmentType: planeShipmentType.name,
+      activeShopComandas,
+      totalEarned: state.totalEarned,
+      nextMilestone: state.nextMilestone,
+      goldenSeeds: state.goldenSeeds,
+      lastTick: state.lastTick
+    };
+  }
+
+  async function pushSaveToSupabase(targetUserId, cleanPayload) {
+    if (!supabaseClient || !targetUserId || cloudLoadFailedLock) return false;
+    queuedCloudJob = { targetUserId, cleanPayload };
+    if (cloudSyncInFlight) {
+      return cloudSyncInFlight;
+    }
+    cloudSyncInFlight = (async () => {
+      let allOk = true;
+      while (queuedCloudJob) {
+        const job = queuedCloudJob;
+        queuedCloudJob = null;
+        lastCloudSyncAt = Date.now();
+        const { error } = await supabaseClient
+          .from("game_saves")
+          .upsert(
+            { user_id: job.targetUserId, save_data: job.cleanPayload },
+            { onConflict: "user_id" }
+          );
+        if (error) {
+          allOk = false;
+          console.error("No se pudo sincronizar la partida en Supabase.", error);
+          if (elements.saveStatus) {
+            const missingTable = error.code === "42P01" || error.code === "PGRST205";
+            elements.saveStatus.textContent = missingTable
+              ? "⚠️ Falta la tabla game_saves en Supabase (ejecuta supabase/schema.sql)."
+              : `⚠️ Guardado local; error al subir a la nube (${error.message || "conexión"}).`;
+          }
+        } else {
+          saveErrorMessage = "";
+          if (elements.saveStatus && supabaseUser && supabaseUser.id === job.targetUserId) {
+            const hhmm = new Date().toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+            elements.saveStatus.textContent = `☁️ Guardado en la nube (${hhmm}).`;
+          }
+        }
+      }
+      return allOk;
+    })();
+    try {
+      return await cloudSyncInFlight;
+    } finally {
+      cloudSyncInFlight = null;
+    }
+  }
+
+  async function flushSave(options = {}) {
+    const forceCloud = Boolean(options && options.forceCloud);
+    const allowDuringAuth = Boolean(options && options.allowDuringAuth);
+    if (preserveUnreadableSave || skipNextUnloadSave) return false;
+    if (authSyncInProgress && !allowDuringAuth) return false;
     if (saveTimerId) {
       window.clearTimeout(saveTimerId);
       saveTimerId = null;
     }
     try {
-      const payload = {
-        version: 8,
-        money: state.money,
-        plots: state.plots,
-        player: state.player,
-        inventory: state.inventory,
-        hens: state.hens,
-        henTimers: state.henTimers,
-        eggs: state.eggs,
-        cows: state.cows,
-        cowTimers: state.cowTimers,
-        milk: state.milk,
-        sheep: state.sheep,
-        sheepTimers: state.sheepTimers,
-        wool: state.wool,
-        businesses: state.businesses,
-        businessTick: state.businessTick,
-        businessElapsed: state.businessElapsed,
-        watering: state.watering,
-        tractor: state.tractor,
-        tractorVehicle: state.tractorVehicle,
-        buildings: state.buildings,
-        unlockedZones: state.unlockedZones,
-        township: state.township,
-        missions: state.missions,
-        villageOrders,
-        trainCargo,
-        planeCargo,
-        trainShipmentType: trainShipmentType.name,
-        planeShipmentType: planeShipmentType.name,
-        activeShopComandas,
-        totalEarned: state.totalEarned,
-        nextMilestone: state.nextMilestone,
-        goldenSeeds: state.goldenSeeds,
-        lastTick: state.lastTick,
-      };
-      window.localStorage.setItem(getActiveSaveKey(), JSON.stringify(payload));
-      if (supabaseUser && supabaseClient) {
-        supabaseClient
-          .from("game_saves")
-          .upsert(
-            { user_id: supabaseUser.id, save_data: payload },
-            { onConflict: "user_id" }
-          )
-          .then(({ error }) => {
-            if (error) {
-              console.error("No se pudo sincronizar la partida.", error);
-              elements.saveStatus.textContent = "Guardado local; no se pudo sincronizar.";
-              return;
-            }
-            elements.saveStatus.textContent = "Progreso guardado en la nube.";
-          });
-      }
+      const payload = buildSavePayload();
+      const rawJson = JSON.stringify(payload);
+      window.localStorage.setItem(getActiveSaveKey(), rawJson);
       saveErrorMessage = "";
-      if (!supabaseUser) {
-        elements.saveStatus.textContent = "Progreso guardado en este dispositivo.";
+      if (supabaseUser && supabaseClient) {
+        if (cloudLoadFailedLock) {
+          if (elements.saveStatus) {
+            elements.saveStatus.textContent = "⚠️ Nube protegida: recarga para sincronizar sin sobrescribir.";
+          }
+          return false;
+        }
+        const targetUserId = supabaseUser.id;
+        const cleanPayload = JSON.parse(rawJson);
+        const elapsedSinceCloud = Date.now() - lastCloudSyncAt;
+        if (forceCloud || elapsedSinceCloud >= CLOUD_SYNC_MIN_INTERVAL_MS) {
+          if (cloudSyncTimerId) {
+            window.clearTimeout(cloudSyncTimerId);
+            cloudSyncTimerId = null;
+          }
+          return await pushSaveToSupabase(targetUserId, cleanPayload);
+        }
+        if (!cloudSyncTimerId) {
+          const waitMs = Math.max(250, CLOUD_SYNC_MIN_INTERVAL_MS - elapsedSinceCloud);
+          cloudSyncTimerId = window.setTimeout(() => {
+            cloudSyncTimerId = null;
+            if (!authSyncInProgress && supabaseUser && supabaseUser.id === targetUserId && !cloudLoadFailedLock) {
+              const latestJson = JSON.stringify(buildSavePayload());
+              window.localStorage.setItem(getSaveKeyForUser(targetUserId), latestJson);
+              pushSaveToSupabase(targetUserId, JSON.parse(latestJson));
+            }
+          }, waitMs);
+        }
+        return true;
       }
+      if (elements.saveStatus) {
+        elements.saveStatus.textContent = "Progreso guardado en este dispositivo (inicia sesión para guardar en la nube).";
+      }
+      return true;
     } catch (error) {
       console.error("No se pudo guardar la partida.", error);
       saveErrorMessage = "No se pudo guardar. Revisa el almacenamiento del navegador.";
-      elements.saveStatus.textContent = saveErrorMessage;
+      if (elements.saveStatus) elements.saveStatus.textContent = saveErrorMessage;
+      return false;
     }
   }
 
   function saveGame() {
-    if (preserveUnreadableSave || saveTimerId) return;
+    if (preserveUnreadableSave || skipNextUnloadSave || authSyncInProgress || saveTimerId) return;
     saveTimerId = window.setTimeout(() => {
       saveTimerId = null;
       flushSave();
-    }, 600);
+    }, 900);
   }
 
-  function showFloating(text, anchor) {
+  function showFloating(text, anchor, extraClass = "") {
+    if (!anchor) return;
     const rect = anchor.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
     const gain = document.createElement("span");
-    gain.className = "floating-gain";
+    gain.className = extraClass ? `floating-gain ${extraClass}` : "floating-gain";
     gain.textContent = text;
     gain.style.left = `${rect.left + rect.width / 2}px`;
     gain.style.top = `${Math.max(12, rect.top + rect.height / 2)}px`;
     document.body.appendChild(gain);
     gain.addEventListener("animationend", () => gain.remove(), { once: true });
+  }
+
+  function flashDeductElement(el) {
+    if (!el) return;
+    el.classList.remove("deduct-flash");
+    void el.offsetWidth;
+    el.classList.add("deduct-flash");
+    window.setTimeout(() => el.classList.remove("deduct-flash"), 550);
   }
 
   function announce(message) {
@@ -1296,6 +1550,8 @@
     lastOrdersSig = "";
     updateHud();
     updateInteractionUI();
+    if (openPopoverZoneId) renderZonePopover();
+    refreshShopZoneSignBubbles();
     saveGame();
   }
 
@@ -1592,22 +1848,38 @@
         : state.sheep > 0 ? "Las ovejas están produciendo lana." : "Compra una oveja y acércate a la pradera.";
       action = state.wool > 0 ? "Recoger lana" : "Esperar";
       enabled = state.wool > 0;
-    } else if (nearbyTarget && BUSINESS_SUPPLIES[nearbyTarget.kind]) {
-      const shop = CITY_SHOPS[nearbyTarget.kind];
-      const available = BUSINESS_SUPPLIES[nearbyTarget.kind]
-        .filter(key => state.inventory[key] > 0)
-        .map(key => formatResourceCount(key, state.inventory[key]));
+    } else if (nearbyTarget && SHOP_RECIPES[nearbyTarget.kind]) {
+      const kind = nearbyTarget.kind;
+      const shop = CITY_SHOPS[kind] || TOWN_BUILDINGS[kind];
+      const recipe = activeShopComandas[kind];
+      const queue = state.businesses[kind]?.queue || [];
+      const productReady = canFulfillComanda(kind);
+      const canStart = canStartProduction(kind);
       title = `${shop.name.charAt(0).toUpperCase()}${shop.name.slice(1)} del pueblo`;
-      description = available.length
-        ? `Entrega ${available.join(", ")}. El obrador los transformará y te pagará ${euro(
-          BUSINESS_SUPPLIES[nearbyTarget.kind].reduce(
-            (total, key) => total + state.inventory[key] * RESOURCE_VALUES[key],
-            0
-          ) * 1.25 * (state.tractor ? 2 : 1)
-        )}.`
-        : `Trae ${BUSINESS_SUPPLIES[nearbyTarget.kind].map(key => RESOURCE_NAMES[key]).join(", ")} para abastecer la tienda.`;
-      action = available.length ? "Entregar" : "Tienda";
-      enabled = available.length > 0;
+      if (productReady) {
+        description = `Producto listo para entregar "${recipe.name}" por ${euro(comandaReward(recipe, kind))}. Pulsa E para cobrar.`;
+        action = "Entregar";
+        enabled = true;
+      } else if (canStart) {
+        const costList = Object.entries(recipe.items)
+          .map(([key, qty]) => `${qty} ${key === "cow" ? (qty === 1 ? "vaca" : "vacas") : RESOURCE_NAMES[key]}`)
+          .join(", ");
+        description = `Pulsa E para fabricar "${recipe.name}" (usa ${costList}). Cola: ${queue.length}/3.`;
+        action = "Fabricar";
+        enabled = true;
+      } else if (queue.length >= 3) {
+        description = `Cola de fabricación llena (3/3) en ${shop.name}. Espera a que termine un producto.`;
+        action = "Cola llena";
+        enabled = false;
+      } else {
+        const missingList = Object.entries(recipe.items)
+          .filter(([key, qty]) => haveForRecipeKey(key) < qty)
+          .map(([key, qty]) => `${qty - haveForRecipeKey(key)} ${key === "cow" ? "vaca(s)" : RESOURCE_NAMES[key]}`)
+          .join(", ");
+        description = `Para fabricar "${recipe.name}" faltan: ${missingList}.`;
+        action = "Tienda";
+        enabled = false;
+      }
     }
 
     elements.sellCowButton.hidden = !nearbyTarget || nearbyTarget.kind !== "restaurant";
@@ -1662,6 +1934,15 @@
         bestDistance = distance;
       }
     });
+    ["burger", "hotel", "helipad"].forEach(kind => {
+      if (!state.buildings[kind]) return;
+      const b = TOWN_BUILDINGS[kind];
+      const distance = distanceTo(b.x - 2.6, b.z);
+      if (distance < bestDistance && distance < 2.8) {
+        closest = { kind };
+        bestDistance = distance;
+      }
+    });
     return closest;
   }
 
@@ -1680,6 +1961,8 @@
     announce(`Vendiste ${sold} ${sold === 1 ? "producto" : "productos"}${buyer ? " a un cliente" : ""} y ganaste ${euro(value)}.`);
     updateHud();
     updateInteractionUI();
+    if (openPopoverZoneId) renderZonePopover();
+    refreshShopZoneSignBubbles();
     saveGame();
     return true;
   }
@@ -1744,7 +2027,11 @@
       showFloating(`+${stored} 🧶`, elements.interactButton);
       announce(`Guardaste ${stored} vellones; quedan ${state.wool} en la pradera.`);
     } else if (SHOP_RECIPES[target.kind]) {
-      if (canFulfillComanda(target.kind)) fulfillShopComanda(target.kind);
+      if (canFulfillComanda(target.kind)) {
+        fulfillShopComanda(target.kind);
+      } else if (canStartProduction(target.kind)) {
+        startShopProduction(target.kind, elements.interactButton);
+      }
       return;
     } else {
       sellAtMarket();
@@ -2401,21 +2688,58 @@
   }
 
   function drawPlayer(now, moving) {
-    const x = state.player.x;
-    const z = state.player.z;
-    const step = moving ? Math.sin(now / 90) * 0.18 : 0;
-    drawSphere(x, -0.12, z, 0.9, 0.07, 0.65, [0.25, 0.47, 0.24]);
-    drawBox(x - 0.18, 0.22 + Math.max(0, step), z, 0.18, 0.48, 0.2, [0.48, 0.29, 0.18]);
-    drawBox(x + 0.18, 0.22 + Math.max(0, -step), z, 0.18, 0.48, 0.2, [0.48, 0.29, 0.18]);
-    drawBox(x, 0.86, z, 0.63, 0.88, 0.42, [0.24, 0.57, 0.34]);
-    drawBox(x - 0.39, 0.85 + step, z, 0.2, 0.67, 0.23, [0.24, 0.57, 0.34]);
-    drawBox(x + 0.39, 0.85 - step, z, 0.2, 0.67, 0.23, [0.24, 0.57, 0.34]);
-    drawSphere(x, 1.52, z, 0.53, 0.56, 0.5, [0.94, 0.7, 0.51]);
-    drawSphere(x - 0.13, 1.56, z + 0.23, 0.065, 0.07, 0.05, [0.18, 0.16, 0.13]);
-    drawSphere(x + 0.13, 1.56, z + 0.23, 0.065, 0.07, 0.05, [0.18, 0.16, 0.13]);
-    drawSphere(x, 1.43, z + 0.26, 0.08, 0.07, 0.07, [0.88, 0.48, 0.34]);
-    drawBox(x, 1.82, z, 0.76, 0.13, 0.7, [0.93, 0.7, 0.25]);
-    drawCone(x, 1.99, z, 0.48, 0.35, 0.46, [0.88, 0.58, 0.19], 8);
+    const px = state.player.x;
+    const pz = state.player.z;
+    const angle = Number.isFinite(state.player.angle) ? state.player.angle : 0;
+    const cosine = Math.cos(angle);
+    const sine = Math.sin(angle);
+    const stride = moving ? Math.sin(now / 85) : 0;
+    const swing = stride * 0.22;
+    const liftL = Math.max(0, stride) * 0.14;
+    const liftR = Math.max(0, -stride) * 0.14;
+    const bob = moving ? Math.abs(stride) * 0.05 : 0;
+
+    const drawPart = (mesh, lx, ly, lz, sx, sy, sz, color) => {
+      const wx = px + lx * cosine + lz * sine;
+      const wz = pz - lx * sine + lz * cosine;
+      drawMesh(mesh, wx, ly, wz, sx, sy, sz, color, angle);
+    };
+
+    // Ground shadow
+    drawPart(meshes.sphere, 0, -0.12, 0, 0.92, 0.07, 0.72, [0.25, 0.47, 0.24]);
+
+    // Legs & boots with forward/backward walking stride
+    drawPart(meshes.box, -0.18, 0.24 + liftL, swing, 0.18, 0.46, 0.2, [0.25, 0.42, 0.68]);
+    drawPart(meshes.box, -0.18, 0.07 + liftL, swing + 0.05, 0.19, 0.14, 0.28, [0.45, 0.27, 0.16]);
+    drawPart(meshes.box, 0.18, 0.24 + liftR, -swing, 0.18, 0.46, 0.2, [0.25, 0.42, 0.68]);
+    drawPart(meshes.box, 0.18, 0.07 + liftR, -swing + 0.05, 0.19, 0.14, 0.28, [0.45, 0.27, 0.16]);
+
+    // Shirt torso + front denim overalls bib & buttons (clearly distinguishes front vs back!)
+    drawPart(meshes.box, 0, 0.86 + bob, 0, 0.62, 0.84, 0.4, [0.24, 0.59, 0.34]);
+    drawPart(meshes.box, 0, 0.76 + bob, 0.19, 0.44, 0.56, 0.06, [0.26, 0.46, 0.74]);
+    drawPart(meshes.box, -0.14, 1.1 + bob, 0.18, 0.08, 0.22, 0.06, [0.26, 0.46, 0.74]);
+    drawPart(meshes.box, 0.14, 1.1 + bob, 0.18, 0.08, 0.22, 0.06, [0.26, 0.46, 0.74]);
+    drawPart(meshes.sphere, -0.14, 1.02 + bob, 0.22, 0.06, 0.06, 0.04, [0.96, 0.78, 0.22]);
+    drawPart(meshes.sphere, 0.14, 1.02 + bob, 0.22, 0.06, 0.06, 0.04, [0.96, 0.78, 0.22]);
+
+    // Arms & hands swinging opposite to legs
+    drawPart(meshes.box, -0.4, 0.88 + bob, -swing * 0.85, 0.19, 0.56, 0.21, [0.24, 0.59, 0.34]);
+    drawPart(meshes.sphere, -0.4, 0.57 + bob, -swing * 0.95, 0.16, 0.16, 0.16, [0.94, 0.7, 0.51]);
+    drawPart(meshes.box, 0.4, 0.88 + bob, swing * 0.85, 0.19, 0.56, 0.21, [0.24, 0.59, 0.34]);
+    drawPart(meshes.sphere, 0.4, 0.57 + bob, swing * 0.95, 0.16, 0.16, 0.16, [0.94, 0.7, 0.51]);
+
+    // Head, back hair, eyes, rosy nose & straw farmer hat (slightly tilted back so face shows clearly)
+    drawPart(meshes.sphere, 0, 1.52 + bob, 0, 0.53, 0.56, 0.5, [0.94, 0.7, 0.51]);
+    drawPart(meshes.sphere, 0, 1.54 + bob, -0.12, 0.5, 0.42, 0.34, [0.42, 0.25, 0.13]);
+    drawPart(meshes.sphere, -0.13, 1.55 + bob, 0.23, 0.075, 0.08, 0.06, [0.16, 0.14, 0.12]);
+    drawPart(meshes.sphere, 0.13, 1.55 + bob, 0.23, 0.075, 0.08, 0.06, [0.16, 0.14, 0.12]);
+    drawPart(meshes.sphere, 0, 1.44 + bob, 0.27, 0.09, 0.08, 0.09, [0.88, 0.48, 0.34]);
+    drawPart(meshes.box, 0, 1.81 + bob, -0.02, 0.78, 0.11, 0.74, [0.93, 0.71, 0.25]);
+    drawPart(meshes.box, 0, 1.87 + bob, -0.02, 0.52, 0.07, 0.5, [0.78, 0.24, 0.2]);
+    drawPart(meshes.cone, 0, 2.02 + bob, -0.02, 0.5, 0.34, 0.48, [0.89, 0.61, 0.2]);
+
+    // Wooden harvest basket on back + stacked inventory items
+    drawPart(meshes.box, 0, 0.8 + bob, -0.26, 0.44, 0.44, 0.18, [0.62, 0.41, 0.22]);
     const stackItems = [];
     Object.entries(state.inventory).forEach(([key, amount]) => {
       const color = CROPS[key] ? CROPS[key].color
@@ -2428,7 +2752,7 @@
       }
     });
     stackItems.forEach((color, idx) => {
-      drawBox(x, 0.74 + idx * 0.2, z - 0.36, 0.44, 0.17, 0.28, color);
+      drawPart(meshes.box, 0, 0.78 + bob + idx * 0.19, -0.35, 0.42, 0.16, 0.26, color);
     });
   }
 
@@ -2899,12 +3223,12 @@
     }
     let sky = [0.66, 0.85, 0.94];
     let tint = [1.0, 1.0, 1.0];
-    const autoPhase = (now / 90000) % 1;
+    const autoPhase = (now / 240000) % 1;
     const effectiveMode = timeOfDayMode !== "auto"
       ? timeOfDayMode
       : (activeEvent && activeEvent.kind === "golden_hour" ? "sunset"
         : (activeEvent && activeEvent.kind === "rain" ? "rain"
-          : (autoPhase > 0.78 ? "night" : (autoPhase > 0.62 ? "sunset" : "day"))));
+          : (autoPhase > 0.88 ? "night" : (autoPhase > 0.78 ? "sunset" : "day"))));
     if (effectiveMode === "sunset") {
       sky = [0.95, 0.68, 0.42];
       tint = [1.06, 0.9, 0.76];
@@ -3020,11 +3344,11 @@
     Object.keys(SHOP_RECIPES).forEach(kind => {
       const pool = availableShopRecipes(kind);
       const active = activeShopComandas[kind];
-      const activeAvailable = pool.some(recipe =>
+      const matched = pool.find(recipe =>
         recipe.name === active?.name &&
         JSON.stringify(recipe.items) === JSON.stringify(active?.items)
       );
-      if (!activeAvailable) activeShopComandas[kind] = pool[0] || SHOP_RECIPES[kind][0];
+      activeShopComandas[kind] = matched || pool[0] || SHOP_RECIPES[kind][0];
     });
   }
 
@@ -3036,7 +3360,16 @@
     if (!SHOP_RECIPES[kind] || !availableShopRecipes(kind).includes(recipe)) return;
     activeShopComandas[kind] = recipe;
     updateHud();
+    if (openPopoverZoneId === kind) renderZonePopover();
+    refreshShopZoneSignBubbles();
     saveGame();
+  }
+
+  function productionShopKinds() {
+    return [
+      ...Object.keys(CITY_SHOPS),
+      ...["burger", "hotel", "helipad"].filter(kind => state.buildings[kind])
+    ];
   }
 
   function renderBusinessProduction() {
@@ -3044,18 +3377,21 @@
     if (!container) return;
     container.replaceChildren();
 
-    Object.keys(CITY_SHOPS).forEach(kind => {
+    productionShopKinds().forEach(kind => {
+      const shopMeta = CITY_SHOPS[kind] || TOWN_BUILDINGS[kind];
       const business = state.businesses[kind];
+      if (!shopMeta || !business) return;
       const activeRecipe = activeShopComandas[kind];
       const productKey = productionProductKey(kind, activeRecipe);
       const productCount = business.products[productKey] || 0;
       const card = document.createElement("article");
       card.className = "business-production-card";
+      card.dataset.shopKind = kind;
 
       const heading = document.createElement("div");
       heading.className = "business-production-heading";
       const title = document.createElement("strong");
-      title.textContent = `${CITY_SHOPS[kind].icon} ${CITY_SHOPS[kind].name}`;
+      title.textContent = `${shopMeta.icon} ${shopMeta.name}`;
       const status = document.createElement("span");
       status.textContent = productCount > 0
         ? `Producto terminado guardado aquí: ${productCount}`
@@ -3097,6 +3433,8 @@
         business.queue.forEach((item, index) => {
           const row = document.createElement("div");
           row.className = "production-queue-row";
+          row.dataset.queueShop = kind;
+          row.dataset.queueIndex = String(index);
           const label = document.createElement("span");
           label.textContent = `${index + 1}. ${item.name}`;
           const progress = document.createElement("div");
@@ -3123,7 +3461,7 @@
           ? "🏭 Fabricar otro producto"
           : "🏭 Fabricar producto";
       startButton.disabled = !canStartProduction(kind);
-      startButton.addEventListener("click", () => startShopProduction(kind));
+      startButton.addEventListener("click", () => startShopProduction(kind, startButton));
       const deliverButton = document.createElement("button");
       deliverButton.type = "button";
       deliverButton.className = "production-button deliver";
@@ -3137,6 +3475,50 @@
       card.append(heading, recipeChoices, ingredients, queue, actions);
       container.appendChild(card);
     });
+  }
+
+  function updateBusinessProductionTimers() {
+    const container = elements.businessProductionList;
+    if (container) {
+      container.querySelectorAll(".production-queue-row[data-queue-shop]").forEach(row => {
+        const kind = row.dataset.queueShop;
+        const index = Number(row.dataset.queueIndex);
+        const item = state.businesses[kind] && state.businesses[kind].queue[index];
+        if (!item) return;
+        const fill = row.querySelector(".production-progress span");
+        const time = row.querySelector("small");
+        const progressPercent = Math.max(0, Math.min(100, 100 - item.remainingMs / item.durationMs * 100));
+        if (fill) fill.style.width = `${progressPercent}%`;
+        if (time) time.textContent = item.remainingMs > 0 ? `${Math.ceil(item.remainingMs / 1000)}s` : "Listo";
+      });
+    }
+    if (openPopoverZoneId && SHOP_RECIPES[openPopoverZoneId] && elements.zonePopoverBody) {
+      const queue = state.businesses[openPopoverZoneId]?.queue || [];
+      elements.zonePopoverBody.querySelectorAll("[data-popover-queue-index]").forEach(el => {
+        const index = Number(el.dataset.popoverQueueIndex);
+        const item = queue[index];
+        if (!item) return;
+        const secs = item.remainingMs > 0 ? `${Math.ceil(item.remainingMs / 1000)}s` : "Listo";
+        el.textContent = `⏳ ${index + 1}. ${item.name} · ${secs}`;
+      });
+    }
+  }
+
+  function refreshShopZoneSignBubbles() {
+    Object.keys(SHOP_RECIPES).forEach(kind => {
+      const btn = zoneSignButtons[kind];
+      if (!btn) return;
+      const html = shopNeedBubbleHtml(kind);
+      if (btn.innerHTML !== html) btn.innerHTML = html;
+      btn.classList.toggle("ready-craft", canFulfillComanda(kind));
+    });
+    const marketBtn = zoneSignButtons.market;
+    if (marketBtn) {
+      const invTotal = inventoryCount();
+      const marketHtml = `💰${invTotal > 0 ? `<span class="ts-count-pill">${invTotal}</span>` : ""}`;
+      if (marketBtn.innerHTML !== marketHtml) marketBtn.innerHTML = marketHtml;
+      marketBtn.classList.toggle("ready-craft", invTotal > 0);
+    }
   }
 
   function comandaReward(recipe, kind = "") {
@@ -3175,15 +3557,18 @@
     return Object.entries(recipe.items).every(([key, qty]) => haveForRecipeKey(key) >= qty);
   }
 
-  function startShopProduction(kind) {
+  function startShopProduction(kind, triggerElement = null) {
     const recipe = activeShopComandas[kind];
     if (!recipe || !canStartProduction(kind)) return false;
+    const deductedParts = [];
     Object.entries(recipe.items).forEach(([key, qty]) => {
       if (key === "cow") {
-        state.cows -= qty;
+        state.cows = Math.max(0, state.cows - qty);
         for (let i = 0; i < qty; i += 1) state.cowTimers.pop();
+        deductedParts.push(`-${qty} 🐄`);
       } else {
-        state.inventory[key] -= qty;
+        state.inventory[key] = Math.max(0, (state.inventory[key] || 0) - qty);
+        deductedParts.push(`-${qty} ${RESOURCE_ICONS[key] || ""}`);
       }
     });
     const durationMs = BUSINESS_PRODUCTION_MS[kind];
@@ -3194,9 +3579,38 @@
       durationMs
     });
     const shopName = CITY_SHOPS[kind] ? CITY_SHOPS[kind].name : TOWN_BUILDINGS[kind].name;
-    announce(`➕ "${recipe.name}" añadido a la cola de ${shopName}.`);
+    const deductText = deductedParts.join(" ");
+    announce(`➕ "${recipe.name}" añadido a la cola de ${shopName} (${deductText}).`);
     updateHud();
     updateInteractionUI();
+    if (openPopoverZoneId) renderZonePopover();
+    refreshShopZoneSignBubbles();
+    flashDeductElement(elements.barnPill);
+    flashDeductElement(elements.inventoryBreakdown);
+    const updatedCard = elements.businessProductionList
+      ? elements.businessProductionList.querySelector(`[data-shop-kind="${kind}"]`)
+      : null;
+    if (updatedCard) {
+      flashDeductElement(updatedCard.querySelector(".production-ingredients"));
+    }
+    if (openPopoverZoneId && elements.zonePopoverBody && !elements.zonePopover.hidden) {
+      elements.zonePopoverBody.querySelectorAll(".recipe-item:not(.queue)").forEach(row => {
+        flashDeductElement(row);
+      });
+    }
+    if (deductText) {
+      showFloating(deductText, elements.barnPill || elements.inventoryTotal, "deduct");
+      const visualAnchor = (triggerElement && triggerElement.isConnected)
+        ? triggerElement
+        : (updatedCard || (openPopoverZoneId === kind && elements.zonePopover && !elements.zonePopover.hidden ? elements.zonePopover : null));
+      if (visualAnchor) {
+        showFloating(deductText, visualAnchor, "deduct");
+      }
+      const shopPin = zoneSignButtons[kind];
+      if (shopPin && !shopPin.hidden && shopPin.style.left && shopPin.style.top) {
+        spawnHarvestFx(parseFloat(shopPin.style.left), parseFloat(shopPin.style.top), deductText);
+      }
+    }
     saveGame();
     return true;
   }
@@ -3218,8 +3632,9 @@
     announce(`¡Comanda "${recipe.name}" completada en ${shopLabel}! Ganaste ${euro(reward)}.`);
     updateHud();
     updateInteractionUI();
+    if (openPopoverZoneId) renderZonePopover();
+    refreshShopZoneSignBubbles();
     saveGame();
-    if (openPopoverZoneId === kind) renderZonePopover();
   }
 
   let openPopoverZoneId = null;
@@ -3345,18 +3760,35 @@
       addBtn("💰 Vender todo", invTotal === 0, () => { handleZoneSignAction("market"); renderZonePopover(); });
     } else if (SHOP_RECIPES[id]) {
       const shop = CITY_SHOPS[id] || TOWN_BUILDINGS[id];
+      const business = state.businesses[id];
       const recipe = activeShopComandas[id];
+      const productKey = productionProductKey(id, recipe);
+      const productCount = business?.products[productKey] || 0;
+      const queue = business?.queue || [];
       const reward = comandaReward(recipe, id);
       const productReady = canFulfillComanda(id);
       const canStart = canStartProduction(id);
-      const looseCount = BUSINESS_SUPPLIES[id]
-        ? BUSINESS_SUPPLIES[id].reduce((sum, k) => sum + (state.inventory[k] || 0), 0)
-        : 0;
       const iconMap = { florist: "💐", restaurant: "🍲", bakery: "🥖", clothing: "🧵", burger: "🍔", hotel: "🏨", helipad: "🚁" };
       elements.zonePopoverTitle.textContent = `${iconMap[id] || "🏪"} ${shop.name[0].toUpperCase() + shop.name.slice(1)}`;
+      if (SHOP_RECIPES[id].length > 1) {
+        const choices = document.createElement("div");
+        choices.className = "recipe-choice-list";
+        const availablePool = availableShopRecipes(id);
+        SHOP_RECIPES[id].forEach(candidate => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `recipe-choice${candidate === recipe ? " active" : ""}`;
+          const unlocked = availablePool.includes(candidate);
+          btn.textContent = unlocked ? candidate.name : `🔒 ${candidate.name} (Nv.${candidate.unlockLevel || 1})`;
+          btn.disabled = !unlocked || candidate === recipe;
+          btn.addEventListener("click", () => selectShopRecipe(id, candidate));
+          choices.appendChild(btn);
+        });
+        elements.zonePopoverBody.appendChild(choices);
+      }
       addLine(productReady
-        ? `✅ Producto listo para entregar "${recipe.name}" (${euro(reward)}).`
-        : `📋 Falta para elaborar "${recipe.name}" (${euro(reward)}):`, productReady);
+        ? `✅ Producto listo (${productCount}) para entregar "${recipe.name}" (${euro(reward)}).`
+        : `📋 Ingredientes para "${recipe.name}" (${euro(reward)}):`, productReady);
       Object.entries(recipe.items).forEach(([key, qty]) => {
         const have = haveForRecipeKey(key);
         const missing = Math.max(0, qty - have);
@@ -3366,8 +3798,27 @@
           ? `${icon} ${label}: tienes ${have}/${qty} (faltan ${missing})`
           : `${icon} ${label}: ${have}/${qty} ✓`, have >= qty);
       });
-      addBtn(productReady ? `✅ Usar producto de esta tienda (${euro(reward)})` : `🏭 Fabricar producto`, productReady ? !productReady : !canStart,
-        () => productReady ? fulfillShopComanda(id) : startShopProduction(id));
+      if (queue.length > 0) {
+        queue.forEach((item, idx) => {
+          const row = document.createElement("div");
+          row.className = "recipe-item queue";
+          row.dataset.popoverQueueIndex = String(idx);
+          const secs = item.remainingMs > 0 ? `${Math.ceil(item.remainingMs / 1000)}s` : "Listo";
+          row.textContent = `⏳ ${idx + 1}. ${item.name} · ${secs}`;
+          elements.zonePopoverBody.appendChild(row);
+        });
+      }
+      const makeLabel = queue.length >= 3
+        ? "Cola llena (3/3)"
+        : queue.length > 0
+          ? "🏭 Fabricar otro producto"
+          : "🏭 Fabricar producto";
+      if (productReady) {
+        addBtn(`✅ Usar producto de esta tienda (${euro(reward)})`, false, () => fulfillShopComanda(id));
+        addBtn(makeLabel, !canStart, () => startShopProduction(id, elements.zonePopover), "action-button secondary-action");
+      } else {
+        addBtn(makeLabel, !canStart, () => startShopProduction(id, elements.zonePopover));
+      }
     }
   }
 
@@ -3502,13 +3953,19 @@
   function shopNeedBubbleHtml(kind) {
     const recipe = activeShopComandas[kind];
     if (!recipe) return "";
+    const business = state.businesses[kind];
+    const productKey = productionProductKey(kind, recipe);
+    const readyCount = business?.products[productKey] || 0;
+    const queueCount = business?.queue?.length || 0;
     const chips = Object.entries(recipe.items).map(([key, qty]) => {
       const have = haveForRecipeKey(key);
       const ok = have >= qty;
       const icon = key === "cow" ? "🐄" : RESOURCE_ICONS[key];
       return `<span class="ts-need-chip ${ok ? "ok" : "missing"}">${icon}${have}/${qty}</span>`;
-    }).join("");
-    return chips;
+    });
+    if (queueCount > 0) chips.push(`<span class="ts-need-chip queue">⏳${queueCount}</span>`);
+    if (readyCount > 0) chips.push(`<span class="ts-need-chip done">✅${readyCount}</span>`);
+    return chips.join("");
   }
 
   function updateZoneSigns(vp, now) {
@@ -3688,10 +4145,25 @@
     }
     if (!horizontal && !vertical) return false;
     const length = Math.hypot(horizontal, vertical) || 1;
-    const speed = 6.6 * deltaSeconds / length;
+    const dirX = horizontal / length;
+    const dirZ = vertical / length;
+    // Rotate movement relative to cameraYaw when camera has been rotated with 2 fingers
+    const cosYaw = Math.cos(cameraYaw);
+    const sinYaw = Math.sin(cameraYaw);
+    const worldDirX = dirX * cosYaw - dirZ * sinYaw;
+    const worldDirZ = dirX * sinYaw + dirZ * cosYaw;
+
+    const stepDist = 6.6 * deltaSeconds;
     const maxZ = 28 + Math.max(0, Math.ceil(state.plots.length / 12) - 2) * 4;
-    state.player.x = Math.max(-45, Math.min(45, state.player.x + horizontal * speed));
-    state.player.z = Math.max(-maxZ, Math.min(maxZ, state.player.z + vertical * speed));
+    state.player.x = Math.max(-45, Math.min(45, state.player.x + worldDirX * stepDist));
+    state.player.z = Math.max(-maxZ, Math.min(maxZ, state.player.z + worldDirZ * stepDist));
+
+    const targetAngle = Math.atan2(worldDirX, worldDirZ);
+    const currentAngle = Number.isFinite(state.player.angle) ? state.player.angle : 0;
+    let angleDiff = targetAngle - currentAngle;
+    while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+    while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+    state.player.angle = currentAngle + angleDiff * Math.min(1, deltaSeconds * 18);
     return true;
   }
 
@@ -3742,13 +4214,15 @@
 
     const businessChanged = processBusinessQueues(elapsed);
     if (businessChanged) changed = true;
-    if (Object.values(state.businesses).some(business => business.queue.length > 0)) {
-      renderBusinessProduction();
-    }
+    const hasActiveQueue = Object.values(state.businesses).some(business => business.queue.length > 0);
 
     if (changed) {
       updateHud();
+      if (openPopoverZoneId) renderZonePopover();
+      refreshShopZoneSignBubbles();
       saveGame();
+    } else if (hasActiveQueue) {
+      updateBusinessProductionTimers();
     }
   }
 
@@ -3796,18 +4270,40 @@
   if (unlockDistrictBtn) unlockDistrictBtn.addEventListener("click", () => unlockZone("district"));
   const resetSaveBtn = document.getElementById("reset-save-btn");
   if (resetSaveBtn) {
-    resetSaveBtn.addEventListener("click", () => {
+    resetSaveBtn.addEventListener("click", async () => {
       if (!window.confirm("¿Reiniciar la granja desde cero con 500 €?")) return;
+      cloudLoadFailedLock = false;
+      resetStateToFresh();
+      await flushSave({ forceCloud: true });
+      updateHud();
+      updateInteractionUI();
+      if (openPopoverZoneId) renderZonePopover();
+      refreshShopZoneSignBubbles();
+      announce("Granja reiniciada desde cero con 500 €.");
+    });
+  }
+
+  const cloudSaveBtn = document.getElementById("cloud-save-btn");
+  if (cloudSaveBtn) {
+    cloudSaveBtn.addEventListener("click", async () => {
+      if (!supabaseUser || !supabaseClient) return;
+      cloudSaveBtn.disabled = true;
+      const prevText = cloudSaveBtn.textContent;
+      cloudSaveBtn.textContent = "☁️ Guardando...";
       try {
-        window.localStorage.removeItem(getActiveSaveKey());
-      } catch (e) { }
-      window.location.reload();
+        const ok = await flushSave({ forceCloud: true });
+        announce(ok ? "Partida sincronizada en la nube." : "No se pudo sincronizar con la nube.");
+      } finally {
+        cloudSaveBtn.disabled = false;
+        cloudSaveBtn.textContent = prevText;
+      }
     });
   }
 
   const authModal = document.getElementById("auth-modal");
   const accountButton = document.getElementById("account-button");
   const accountLabel = document.getElementById("account-label");
+  const authSubtitle = document.getElementById("auth-subtitle");
   const authClose = document.getElementById("auth-close");
   const tabLogin = document.getElementById("tab-login");
   const tabRegister = document.getElementById("tab-register");
@@ -3819,6 +4315,35 @@
   const authError = document.getElementById("auth-error");
   const authSubmit = document.getElementById("auth-submit");
   const authLogout = document.getElementById("auth-logout");
+  const authGoogleBtn = document.getElementById("auth-google-btn");
+
+  function applyPendingSaveData() {
+    if (!pendingSaveData) return;
+    if (pendingSaveData.villageOrders && pendingSaveData.villageOrders.length === 3) {
+      pendingSaveData.villageOrders.forEach((o, i) => {
+        const normalized = normalizeOrder(o);
+        if (normalized) villageOrders[i] = normalized;
+      });
+    }
+    if (isValidShipment(pendingSaveData.trainCargo, 2)) trainCargo = pendingSaveData.trainCargo;
+    else trainCargo = makeShipment(2, 2, 5);
+    trainShipmentType = restoreShipmentType("train", pendingSaveData.trainShipmentType);
+    if (isValidShipment(pendingSaveData.planeCargo, 3)) planeCargo = pendingSaveData.planeCargo;
+    else planeCargo = makeShipment(3, 3, 6);
+    planeShipmentType = restoreShipmentType("plane", pendingSaveData.planeShipmentType);
+    if (pendingSaveData.activeShopComandas) {
+      Object.entries(pendingSaveData.activeShopComandas).forEach(([k, rec]) => {
+        const matched = SHOP_RECIPES[k] && SHOP_RECIPES[k].find(recipe =>
+          rec && rec.name === recipe.name &&
+          JSON.stringify(rec.items) === JSON.stringify(recipe.items)
+        );
+        if (matched) activeShopComandas[k] = matched;
+      });
+    }
+    lastOrdersSig = "";
+    lastMissionsSig = "";
+    pendingSaveData = null;
+  }
 
   function resetStateToFresh() {
     state.money = 500;
@@ -3826,7 +4351,7 @@
     state.nextMilestone = MILESTONE_STEP;
     state.goldenSeeds = 0;
     state.plots = PLOT_SPOTS.slice(0, 2).map(spot => ({ ...spot, crop: null }));
-    state.player = { x: -1, z: -1.2 };
+    state.player = { x: -1, z: -1.2, angle: 0 };
     state.inventory = Object.fromEntries(Object.keys(RESOURCE_VALUES).map(key => [key, 0]));
     state.hens = 0; state.henTimers = []; state.eggs = 0;
     state.cows = 0; state.cowTimers = []; state.milk = 0;
@@ -3838,14 +4363,36 @@
     state.buildings = { library: false, burger: false, hotel: false, helipad: false };
     state.unlockedZones = { river: false, mountain: false, district: false };
     state.township = createTownshipState();
+    state.missions = createMissionsState();
     state.lastTick = Date.now();
+    Object.keys(SHOP_RECIPES).forEach(kind => {
+      activeShopComandas[kind] = availableShopRecipes(kind)[0] || SHOP_RECIPES[kind][0];
+    });
+    villageOrders[0] = createOrder();
+    villageOrders[1] = createOrder();
+    villageOrders[2] = createOrder();
+    trainCargo = makeShipment(2, 2, 5);
+    planeCargo = makeShipment(3, 3, 6);
+    trainShipmentType = randomShipmentType("train");
+    planeShipmentType = randomShipmentType("plane");
+    lastOrdersSig = "";
+    lastMissionsSig = "";
+    pendingSaveData = null;
   }
 
   function updateAccountUI() {
     const users = loadUsers();
-    const displayName = currentProfileName || (currentUser && users[currentUser] ? users[currentUser].username : null);
+    const displayName = currentProfileName
+      || (supabaseUser && supabaseUser.email ? supabaseUser.email.split("@")[0] : null)
+      || (currentUser && users[currentUser] ? users[currentUser].username : null);
     if (accountLabel) accountLabel.textContent = displayName ? `Perfil: ${displayName}` : "Perfiles";
     if (authLogout) authLogout.hidden = !currentUser;
+    if (cloudSaveBtn) cloudSaveBtn.hidden = !(supabaseUser && supabaseClient);
+    if (authSubtitle) {
+      authSubtitle.textContent = currentUser
+        ? `Sesión activa como ${displayName || "granjero"} · Tu progreso se guarda automáticamente en la nube.`
+        : "Inicia sesión para guardar tu granja en la nube y jugar en cualquier navegador o dispositivo.";
+    }
   }
 
   function setAuthMode(mode) {
@@ -3867,19 +4414,90 @@
   if (accountButton && authModal) {
     accountButton.addEventListener("click", () => {
       setAuthMode("login");
+      updateAccountUI();
       authModal.hidden = false;
-      if (authEmail) authEmail.focus();
+      if (authEmail && !currentUser) authEmail.focus();
     });
   }
   if (authClose && authModal) authClose.addEventListener("click", () => { authModal.hidden = true; });
   if (tabLogin) tabLogin.addEventListener("click", () => setAuthMode("login"));
   if (tabRegister) tabRegister.addEventListener("click", () => setAuthMode("register"));
+  if (authGoogleBtn) {
+    authGoogleBtn.addEventListener("click", async () => {
+      if (authOperationPending) return;
+      if (!supabaseClient) {
+        if (authError) {
+          authError.textContent = "Supabase no está configurado en este entorno.";
+          authError.hidden = false;
+        }
+        return;
+      }
+      authOperationPending = true;
+      authSyncInProgress = true;
+      authGoogleBtn.disabled = true;
+      if (authError) authError.hidden = true;
+      if (saveTimerId) {
+        window.clearTimeout(saveTimerId);
+        saveTimerId = null;
+      }
+      if (cloudSyncTimerId) {
+        window.clearTimeout(cloudSyncTimerId);
+        cloudSyncTimerId = null;
+      }
+      try {
+        if (currentUser && supabaseUser) {
+          await flushSave({ forceCloud: true, allowDuringAuth: true });
+        } else {
+          const guestSnapshot = buildSavePayload();
+          try {
+            window.localStorage.setItem(SAVE_KEY, JSON.stringify(guestSnapshot));
+            if (saveProgressScore(guestSnapshot) > 0) {
+              window.sessionStorage.setItem(OAUTH_GUEST_ADOPT_KEY, "1");
+            } else {
+              window.sessionStorage.removeItem(OAUTH_GUEST_ADOPT_KEY);
+            }
+          } catch (e) { }
+        }
+        skipNextUnloadSave = true;
+        const redirectTo = `${window.location.origin}${window.location.pathname}`;
+        const { error } = await supabaseClient.auth.signInWithOAuth({
+          provider: "google",
+          options: { redirectTo }
+        });
+        if (error) throw error;
+      } catch (error) {
+        skipNextUnloadSave = false;
+        authSyncInProgress = false;
+        authOperationPending = false;
+        authGoogleBtn.disabled = false;
+        console.error("No se pudo iniciar sesión con Google.", error);
+        if (authError) {
+          authError.textContent = error.message || "No se pudo conectar con Google. Comprueba que el proveedor Google esté activo en Supabase.";
+          authError.hidden = false;
+        }
+      }
+    });
+  }
   if (authLogout) {
     authLogout.addEventListener("click", async () => {
       if (authOperationPending) return;
       authOperationPending = true;
-      saveGame();
+      authSyncInProgress = true;
+      authLogout.disabled = true;
+      if (saveTimerId) {
+        window.clearTimeout(saveTimerId);
+        saveTimerId = null;
+      }
+      if (cloudSyncTimerId) {
+        window.clearTimeout(cloudSyncTimerId);
+        cloudSyncTimerId = null;
+      }
       try {
+        // 1. Flush and AWAIT cloud save while the Supabase session token is still active!
+        if (currentUser) {
+          await flushSave({ forceCloud: true, allowDuringAuth: true });
+        }
+        // 2. Sign out of Supabase after cloud save is safely persisted
         if (supabaseClient) {
           const { error } = await supabaseClient.auth.signOut();
           if (error) {
@@ -3889,19 +4507,29 @@
             return;
           }
         }
+        // 3. Switch active user to guest BEFORE resetting in-memory state
         supabaseUser = null;
         currentUser = null;
         currentProfileName = null;
+        cloudLoadFailedLock = false;
         try { window.localStorage.removeItem(SESSION_KEY); } catch (e) { }
         resetStateToFresh();
         loadGame();
+        applyPendingSaveData();
         updateAccountUI();
         updateHud();
         updateInteractionUI();
+        if (openPopoverZoneId) renderZonePopover();
+        refreshShopZoneSignBubbles();
+        if (elements.saveStatus) {
+          elements.saveStatus.textContent = "Sesión cerrada. Tu granja quedó guardada en la nube.";
+        }
         if (authModal) authModal.hidden = true;
-        announce("Sesión cerrada.");
+        announce("Sesión cerrada. Tu partida está guardada en la nube.");
       } finally {
+        authSyncInProgress = false;
         authOperationPending = false;
+        authLogout.disabled = false;
       }
     });
   }
@@ -3918,56 +4546,122 @@
         return;
       }
       if (!supabaseClient) {
-        authError.textContent = "Supabase no está configurado. Completa supabase-config.js.";
+        authError.textContent = "Supabase no está configurado en este entorno.";
         authError.hidden = false;
         return;
       }
       authOperationPending = true;
+      authSyncInProgress = true;
       authSubmit.disabled = true;
+      authError.hidden = true;
+      if (saveTimerId) {
+        window.clearTimeout(saveTimerId);
+        saveTimerId = null;
+      }
+      if (cloudSyncTimerId) {
+        window.clearTimeout(cloudSyncTimerId);
+        cloudSyncTimerId = null;
+      }
       try {
+        // If switching directly from an active logged-in account, save its progress first
+        if (currentUser && supabaseUser) {
+          await flushSave({ forceCloud: true, allowDuringAuth: true });
+        }
+        const preAuthIsGuest = !currentUser;
+        const guestSnapshot = preAuthIsGuest ? JSON.parse(JSON.stringify(buildSavePayload())) : null;
+        const guestHasProgress = preAuthIsGuest && saveProgressScore(guestSnapshot) > 0;
+
         if (authMode === "register") {
           const { data, error } = await supabaseClient.auth.signUp({
             email,
-            password: pass,
+            password,
             options: { data: { username: rawName } }
           });
           if (error) throw error;
+          if (data.user && guestHasProgress) {
+            try {
+              window.localStorage.setItem(getSaveKeyForUser(data.user.id), JSON.stringify(guestSnapshot));
+            } catch (e) { }
+          }
           if (!data.session) {
             authModal.hidden = true;
             authPassword.value = "";
-            announce("Cuenta creada. Revisa tu correo para confirmar la cuenta.");
+            announce("Cuenta creada. Revisa tu correo para confirmar la cuenta y entrar.");
             return;
           }
           supabaseUser = data.session.user;
           currentUser = supabaseUser.id;
           currentProfileName = rawName;
-          saveGame();
-          updateAccountUI();
-          updateHud();
-          authModal.hidden = true;
-          authPassword.value = "";
-          announce(`¡Cuenta creada para ${rawName}! Tu progreso se sincronizará.`);
-        } else {
-          const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password: pass });
-          if (error) throw error;
-          supabaseUser = data.user;
-          currentUser = supabaseUser.id;
-          currentProfileName = await loadProfileName(currentUser);
-          await loadRemoteSave(currentUser);
-          resetStateToFresh();
-          loadGame();
+          cloudLoadFailedLock = false;
+          await supabaseClient
+            .from("profiles")
+            .upsert({ id: currentUser, username: rawName }, { onConflict: "id" });
+          if (!preAuthIsGuest) {
+            resetStateToFresh();
+          }
+          await flushSave({ forceCloud: true, allowDuringAuth: true });
           updateAccountUI();
           updateHud();
           updateInteractionUI();
+          if (openPopoverZoneId) renderZonePopover();
+          refreshShopZoneSignBubbles();
           authModal.hidden = true;
           authPassword.value = "";
-          announce(`¡Bienvenido de nuevo, ${currentProfileName || email}!`);
+          announce(`¡Cuenta creada para ${rawName}! Tu granja ya está guardada en la nube.`);
+        } else {
+          const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password: pass });
+          if (error) throw error;
+          const authedUser = data.user;
+          const metaName = deriveDisplayNameFromUser(authedUser);
+          const [profileName, syncResult] = await Promise.all([
+            loadProfileName(authedUser.id, metaName),
+            syncRemoteAndLocalSave(authedUser.id)
+          ]);
+          if (syncResult.status === "error" && !syncResult.hasSave) {
+            await supabaseClient.auth.signOut();
+            throw new Error("No se pudo descargar tu granja de la nube. Revisa tu conexión e inténtalo de nuevo (tu progreso en la nube está protegido).");
+          }
+          supabaseUser = authedUser;
+          currentUser = authedUser.id;
+          currentProfileName = profileName;
+          cloudLoadFailedLock = syncResult.status === "error";
+
+          if (syncResult.hasSave) {
+            resetStateToFresh();
+            loadGame();
+            applyPendingSaveData();
+            if (syncResult.needsCloudUpload && !cloudLoadFailedLock) {
+              await flushSave({ forceCloud: true, allowDuringAuth: true });
+            } else if (!cloudLoadFailedLock && elements.saveStatus) {
+              elements.saveStatus.textContent = "☁️ Partida recuperada de la nube.";
+            }
+          } else if (guestHasProgress && guestSnapshot) {
+            try {
+              window.localStorage.setItem(getSaveKeyForUser(currentUser), JSON.stringify(guestSnapshot));
+            } catch (e) { }
+            resetStateToFresh();
+            loadGame();
+            applyPendingSaveData();
+            await flushSave({ forceCloud: true, allowDuringAuth: true });
+          } else {
+            resetStateToFresh();
+            await flushSave({ forceCloud: true, allowDuringAuth: true });
+          }
+          updateAccountUI();
+          updateHud();
+          updateInteractionUI();
+          if (openPopoverZoneId) renderZonePopover();
+          refreshShopZoneSignBubbles();
+          authModal.hidden = true;
+          authPassword.value = "";
+          announce(`¡Bienvenido de nuevo, ${currentProfileName || email}! Tu granja se ha cargado.`);
         }
       } catch (error) {
         console.error("No se pudo completar la autenticación.", error);
         authError.textContent = error.message || "No se pudo completar la autenticación.";
         authError.hidden = false;
       } finally {
+        authSyncInProgress = false;
         authOperationPending = false;
         authSubmit.disabled = false;
       }
@@ -4265,6 +4959,8 @@
       bumpMission("transport", 1);
       announce(`🚂 ¡Tren enviado! Volverá en ${Math.ceil(trainShipmentType.durationMs / 1000)} segundos.`);
       updateHud();
+      if (openPopoverZoneId) renderZonePopover();
+      refreshShopZoneSignBubbles();
       saveGame();
     });
   }
@@ -4287,6 +4983,8 @@
       planeShipmentType = randomShipmentType("plane");
       announce(`✈️ ¡Avión enviado! Ganaste ${euro(reward)}, +${planeReward.cash} Billetes gratis y materiales.`);
       updateHud();
+      if (openPopoverZoneId) renderZonePopover();
+      refreshShopZoneSignBubbles();
       saveGame();
     });
   }
@@ -4822,15 +5520,15 @@
   const importSaveBtn = document.getElementById("import-save-btn");
   const importSaveFile = document.getElementById("import-save-file");
   if (exportSaveBtn) {
-    exportSaveBtn.addEventListener("click", () => {
-      saveGame();
+    exportSaveBtn.addEventListener("click", async () => {
+      await flushSave();
       try {
         const raw = window.localStorage.getItem(getActiveSaveKey()) || "{}";
         const blob = new Blob([raw], { type: "application/json" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `granjita-feliz-${currentUser || "invitado"}.json`;
+        a.download = `granjita-feliz-${currentProfileName || currentUser || "invitado"}.json`;
         a.click();
         URL.revokeObjectURL(url);
         announce("Copia de seguridad descargada.");
@@ -4843,13 +5541,26 @@
       const file = importSaveFile.files && importSaveFile.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         try {
-          JSON.parse(String(reader.result));
-          window.localStorage.setItem(getActiveSaveKey(), String(reader.result));
-          window.location.reload();
+          const parsed = JSON.parse(String(reader.result));
+          if (!isValidSavePayload(parsed)) throw new Error("Formato inválido");
+          parsed.savedAt = Date.now();
+          window.localStorage.setItem(getActiveSaveKey(), JSON.stringify(parsed));
+          cloudLoadFailedLock = false;
+          resetStateToFresh();
+          loadGame();
+          applyPendingSaveData();
+          await flushSave({ forceCloud: true });
+          updateHud();
+          updateInteractionUI();
+          if (openPopoverZoneId) renderZonePopover();
+          refreshShopZoneSignBubbles();
+          announce("Partida importada y guardada correctamente.");
         } catch (e) {
           announce("El archivo seleccionado no es una partida válida.");
+        } finally {
+          importSaveFile.value = "";
         }
       };
       reader.readAsText(file);
@@ -4859,31 +5570,20 @@
   buildSeedPickerDOM();
   await restoreSession();
   loadGame();
-  if (pendingSaveData) {
-    if (pendingSaveData.villageOrders && pendingSaveData.villageOrders.length === 3) {
-      pendingSaveData.villageOrders.forEach((o, i) => {
-        const normalized = normalizeOrder(o);
-        if (normalized) villageOrders[i] = normalized;
-      });
-    }
-    if (isValidShipment(pendingSaveData.trainCargo, 2)) trainCargo = pendingSaveData.trainCargo;
-    else trainCargo = makeShipment(2, 2, 5);
-    trainShipmentType = restoreShipmentType("train", pendingSaveData.trainShipmentType);
-    if (isValidShipment(pendingSaveData.planeCargo, 3)) planeCargo = pendingSaveData.planeCargo;
-    else planeCargo = makeShipment(3, 3, 6);
-    planeShipmentType = restoreShipmentType("plane", pendingSaveData.planeShipmentType);
-    if (pendingSaveData.activeShopComandas) {
-      Object.entries(pendingSaveData.activeShopComandas).forEach(([k, rec]) => {
-        if (SHOP_RECIPES[k] && SHOP_RECIPES[k].some(recipe =>
-          rec && rec.name === recipe.name &&
-          JSON.stringify(rec.items) === JSON.stringify(recipe.items)
-        )) activeShopComandas[k] = rec;
-      });
-    }
-  }
+  applyPendingSaveData();
   updateAccountUI();
   initializeTutorial();
-  if (!saveErrorMessage) elements.saveStatus.textContent = "Guardado automático activo en este dispositivo.";
+  if (!saveErrorMessage) {
+    elements.saveStatus.textContent = supabaseUser
+      ? "☁️ Partida sincronizada con la nube."
+      : "Progreso guardado en este dispositivo (inicia sesión para guardar en la nube).";
+  } else {
+    elements.saveStatus.textContent = saveErrorMessage;
+  }
+  if (pendingCloudUploadAfterBoot && supabaseUser && !cloudLoadFailedLock) {
+    pendingCloudUploadAfterBoot = false;
+    flushSave({ forceCloud: true });
+  }
   updateHud();
   updateInteractionUI();
   try {
@@ -4894,15 +5594,30 @@
     elements.interactionTitle.textContent = "Escena 3D no disponible";
     elements.interactionDescription.textContent = "Prueba a abrir el juego en un navegador con WebGL activado.";
   }
-  window.setInterval(saveGame, 2500);
-  window.addEventListener("pagehide", flushSave);
+  window.setInterval(saveGame, 3500);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      flushSave({ forceCloud: true });
+    }
+  });
+  window.addEventListener("pagehide", () => {
+    flushSave({ forceCloud: true });
+  });
   requestAnimationFrame(gameLoop);
 })();
 
 if ("serviceWorker" in navigator) {
+  let refreshingSw = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (refreshingSw) return;
+    refreshingSw = true;
+    window.location.reload();
+  });
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(error => {
-      console.error("No se pudo instalar el modo aplicación.", error);
-    });
+    navigator.serviceWorker.register("/sw.js")
+      .then(reg => reg.update())
+      .catch(error => {
+        console.error("No se pudo instalar el modo aplicación.", error);
+      });
   });
 }

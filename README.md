@@ -127,8 +127,8 @@ Después abre `http://localhost:8080` en tu navegador (o abre directamente `inde
 
 1. Crea un proyecto en [Supabase](https://supabase.com/).
 2. En **SQL Editor**, ejecuta todo el contenido de [`supabase/schema.sql`](supabase/schema.sql).
-3. En **Authentication → Providers**, activa **Email**.
-4. En **Authentication → URL Configuration**, añade la URL de Vercel como **Site URL** y en **Redirect URLs** si se usa confirmación por correo.
+3. En **Authentication → Providers**, activa **Email** (y **Google** con tu Client ID y Client Secret de Google Cloud Console si quieres inicio de sesión con Google).
+4. En **Authentication → URL Configuration**, añade la URL de Vercel (por ejemplo `https://granja-silk.vercel.app`) como **Site URL** y en **Redirect URLs** (necesario para OAuth con Google y confirmación por correo). En Google Cloud Console → *Credentials*, añade como *Authorized redirect URI* la URL de callback que te muestra Supabase (`https://TU-PROYECTO.supabase.co/auth/v1/callback`).
 
 El esquema crea:
 

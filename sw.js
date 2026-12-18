@@ -1,9 +1,9 @@
-const CACHE_NAME = "granjita-feliz-v20";
+const CACHE_NAME = "granjita-feliz-v26";
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=28",
-  "./script.js?v=39",
+  "./style.css?v=31",
+  "./script.js?v=45",
   "./js/data.js?v=23",
   "./js/math3d.js?v=22",
   "./js/supabase.js",
@@ -39,7 +39,7 @@ self.addEventListener("fetch", event => {
 
   if (event.request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: "no-cache" })
         .then(response => {
           if (response.ok) {
             const copy = response.clone();
@@ -51,6 +51,22 @@ self.addEventListener("fetch", event => {
           const cached = await caches.match(event.request);
           return cached || caches.match("./index.html");
         })
+    );
+    return;
+  }
+
+  const isCodeOrStyle = /\.(js|css|html)$/i.test(requestUrl.pathname);
+  if (isCodeOrStyle) {
+    event.respondWith(
+      fetch(event.request, { cache: "no-cache" })
+        .then(response => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request))
     );
     return;
   }

@@ -97,6 +97,8 @@ begin
 end;
 $$;
 
+revoke all on function public.set_updated_at() from public, anon, authenticated;
+
 drop trigger if exists set_profiles_updated_at on public.profiles;
 create trigger set_profiles_updated_at
 before update on public.profiles
@@ -113,17 +115,31 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  raw_name text;
+  safe_name text;
 begin
+  raw_name := trim(coalesce(
+    nullif(new.raw_user_meta_data->>'username', ''),
+    nullif(new.raw_user_meta_data->>'full_name', ''),
+    nullif(new.raw_user_meta_data->>'name', ''),
+    nullif(split_part(coalesce(new.email, ''), '@', 1), ''),
+    'granjero'
+  ));
+  safe_name := left(raw_name, 24);
+  if char_length(safe_name) < 2 then
+    safe_name := rpad(coalesce(nullif(safe_name, ''), 'g'), 2, '1');
+  end if;
+
   insert into public.profiles (id, username)
-  values (
-    new.id,
-    coalesce(nullif(new.raw_user_meta_data->>'username', ''), split_part(new.email, '@', 1))
-  )
+  values (new.id, safe_name)
   on conflict (id) do update
   set username = excluded.username;
   return new;
 end;
 $$;
+
+revoke all on function public.handle_new_user() from public, anon, authenticated;
 
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
