@@ -34,7 +34,7 @@ El juego se adapta al ancho del móvil y puede abrirse desde el icono como una a
 
 ## 🎮 ¿En qué consiste el juego?
 
-Empiezas tu aventura con **500 €** y 2 parcelas iniciales. Tu objetivo es expandir libremente tu granja (sin metas cerradas ni límite de parcelas), cultivar alimentos y flores, criar animales, contratar operarios y abastecer los negocios del pueblo para multiplicar tus ingresos.
+Empiezas tu aventura con **500 €** y 2 parcelas iniciales. Tu objetivo es expandir libremente tu granja (sin metas cerradas ni límite de parcelas), cultivar alimentos y flores, criar animales y abastecer los negocios del pueblo para multiplicar tus ingresos.
 
 El mapa 3D está organizado en **4 zonas claras**:
 - **🐔 Oeste — Zona de animales**: Gallinero (huevos), Establo de vacas (leche y carne) y Pradera de ovejas (lana).
@@ -59,7 +59,7 @@ El mapa 3D está organizado en **4 zonas claras**:
 - **Cámara libre y zoom**: arrastra con el ratón (o el dedo) sobre el mapa 3D para explorar todo el valle, haz **zoom** con la rueda del ratón o **`➕ / ➖`**, cambia a **vista aérea (`🗺️`)** o vuelve a tu granjero con **`🎯`**.
 - **Plantar, recolectar y atender tiendas**:
   - Al acercarte a una **parcela vacía**, se abre una ventanita para que elijas exactamente qué semilla plantar.
-  - Al pasar por encima de **cultivos maduros** o corrales, se recogen automáticamente.
+  - Al acercarte a un **cultivo maduro**, lo recoges; en los corrales pulsa `E` o usa el cartel para guardar una tanda (hasta 12 huevos, 3 L de leche o 3 vellones). El excedente permanece en el corral y el granero limita lo que cabe.
   - Al acercarte a cualquier **tienda o edificio**, aparece automáticamente qué ingredientes faltan para elaborar su comanda y el botón para entregar y cobrar.
 - **Señales interactivas en el mapa**: pincha en cualquier icono (`🐔`, `🐄`, `🐑`, `🥕`, `💐`, `🥖`, `🍲`, `🧵`, `🍔`, `🏨`, `🚁`, `💰`) para ver detalles o recoger/entregar.
 - **Sonido (`🔊 / 🔇`)**: efectos de sonido ligeros integrados en el navegador con botón para silenciar en la barra superior.
@@ -73,17 +73,18 @@ El mapa 3D está organizado en **4 zonas claras**:
 - **🏗️ Edificios construibles**: construye en 3D la **📚 Biblioteca** (+30% ventas), **🍔 Hamburguesería**, **🏨 Hotel Rural** y **🚁 Helipuerto de Exportación** (pedidos ×2,5).
 - **🗺️ Zonas desbloqueables y paisaje animado**: explora un valle 3D con montañas nevadas, río animado con puentes y barquito, molino de viento, nubes y clima dinámico (atardecer dorado y lluvia 3D). Desbloquea la **🌉 Ribera del Río**, **🏔️ Mirador de Montaña** y **🏙️ Distrito Urbano Sur**.
 - **🚂 Estación de Tren y ✈️ Avión de Exportación**: envía cargamentos para conseguir materiales de construcción (`🧱 ladrillos`, `🪟 cristales`, `🛠️ herramientas`), picos, XP y **💵 Billetes gratis**.
+- La estación muestra qué productos necesita el tren y cuántos tienes; envía la carga y, cuando vuelva, pulsa **Recoger tren** para recibir los materiales.
 - **🏡 Viviendas, ⭐ Nivel y 👥 Población**: sube de nivel ganando XP y construye casas 3D para aumentar tu población e ingresos.
 - **⛏️ La Mina y Fundición**: excava cobre, plata y oro para fundir **🪙 Lingotes** que aceleran permanentemente el crecimiento de los cultivos (+15% por lingote).
 - **💎 Minijuego Match-3**: tablero jugable 6×6 integrado para ganar monedas, materiales y Billetes gratis.
 - **🎯 Misiones y logros**: retos progresivos con recompensas extra.
 
 ### 5. Automatización, progresión infinita y copias de seguridad
-- **🧑‍🌾 Operarios (hasta 10)**: siembran, cosechan, recogen huevos/leche/lana y abastecen las tiendas automáticamente.
+- **🧺 Gestión manual del granero**: el jugador siembra, recoge y decide qué guardar, vender o enviar en el tren. La capacidad del granero limita todas las recogidas.
 - **💧 Regador automático**: duplica la velocidad de crecimiento de los cultivos.
 - **🚜 Tractor Dorado**: ara, siembra y cosecha parcelas automáticamente y **duplica el valor de venta**.
 - **➕ Parcelas ilimitadas**: el terreno crece automáticamente conforme compras nuevas parcelas.
-- **🎁 Recompensas cada 50.000 € ganados**: recibes premios aleatorios (nuevas parcelas, gallinas, vacas, ovejas, operarios o lotes de cultivos).
+- **🎁 Recompensas cada 50.000 € ganados**: recibes premios aleatorios (nuevas parcelas, gallinas, vacas, ovejas, monedas o lotes de cultivos).
 - **⚡ Eventos temporales**: *Hora Dorada* (ventas ×2 y atardecer dorado) y *Lluvia Fértil* (crecimiento ×2 y lluvia 3D) durante 45 segundos.
 - **🌙 Ganancias offline**: tu granja sigue generando ingresos mientras no estás (hasta 8 horas).
 - **🌟 Renacimiento (Prestigio)**: a partir de 50.000 € ganados puedes reiniciar la granja a cambio de **Semillas Doradas** permanentes (**+25%** de ingresos extra cada una).
@@ -108,7 +109,7 @@ Después abre `http://localhost:8080` en tu navegador (o abre directamente `inde
 
 - `index.html`: interfaz principal, paneles de semillas, animales, negocios, pedidos y modal de usuario.
 - `style.css`: estilos responsivos, carteles interactivos, ventanitas emergentes y tarjetas.
-- `script.js`: motor 3D en WebGL, lógica de cultivos, animales, operarios, tractor, comandas, eventos, prestigio y guardado por usuario.
+- `script.js`: motor 3D en WebGL, lógica de cultivos, animales, tractor, comandas, eventos, prestigio y guardado por usuario.
 
 ## ☁️ Configurar Supabase
 

@@ -111,7 +111,6 @@
     clothing: ["lana"],
     florist: ["rosas", "claveles", "tulipanes", "girasoles", "lavanda", "margaritas", "orquideas", "lirios", "amapolas"]
   };
-  const BUSINESS_ARTICLES = { bakery: "La", restaurant: "El", clothing: "La", florist: "La" };
   function createBusinessState() {
     return {
       bakery: { stock: { cereales: 0, eggs: 0, leche: 0, harina: 0 }, products: { pan: 0, tartas: 0 }, sold: { pan: 0, tartas: 0 } },
@@ -135,7 +134,8 @@
     { x: 12.5, z: -11, zone: "food" }, { x: 12.5, z: 11, zone: "flower" }
   ];
   const MAX_PLOTS = PLOT_SPOTS.length;
-  const MAX_WORKERS = 10;
+  const ANIMAL_PRODUCTION_MS = { eggs: 8000, milk: 10000, wool: 10000 };
+  const ANIMAL_PICKUP_LIMITS = { eggs: 12, milk: 3, wool: 3 };
   const TRACTOR_ROUTE = [
     { x: -7, z: 13 }, { x: 14.5, z: 13 }, { x: 14.5, z: -13 }, { x: -7, z: -13 }
   ];
@@ -240,8 +240,6 @@
     businesses: createBusinessState(),
     businessTick: 0,
     businessElapsed: 0,
-    workers: 0,
-    workerAgents: [],
     watering: false,
     tractor: false,
     tractorVehicle: null,
@@ -261,6 +259,7 @@
     eggStatus: document.getElementById("egg-status"),
     eggCount: document.getElementById("egg-count"),
     inventoryTotal: document.getElementById("inventory-total"),
+    inventoryBreakdown: document.getElementById("inventory-breakdown"),
     buyHen: document.getElementById("buy-hen"),
     cowCount: document.getElementById("cow-count"),
     cowStatus: document.getElementById("cow-status"),
@@ -274,9 +273,6 @@
     floristStatus: document.getElementById("florist-status"),
     ordersList: document.getElementById("orders-list"),
     sellCowButton: document.getElementById("sell-cow-button"),
-    buyWorkers: document.getElementById("buy-workers"),
-    workerDescription: document.getElementById("worker-description"),
-    workerLabel: document.getElementById("worker-label"),
     visitorLabel: document.getElementById("visitor-label"),
     buyWatering: document.getElementById("buy-watering"),
     buyTractor: document.getElementById("buy-tractor"),
@@ -330,9 +326,8 @@
   const formatResourceCount = (key, amount) =>
     `${amount} ${amount === 1 ? RESOURCE_SINGULAR[key] : RESOURCE_NAMES[key]}`;
   const nextPlotPrice = () => 50 + Math.max(0, state.plots.length - 2) * 50;
-  const nextWorkerPrice = () => 80 + state.workers * 80;
   const inventoryCount = () => Object.values(state.inventory).reduce((total, amount) => total + amount, 0);
-  const barnFreeSpace = () => Math.max(0, (state.township.barnCapacity || 60) - inventoryCount());
+  const barnFreeSpace = () => Math.max(0, (state.township.barnCapacity || 150) - inventoryCount());
   const isCropUnlocked = key => (CROPS[key] ? state.township.level >= (CROPS[key].unlockLevel || 1) : false);
 
   function storeInBarn(key, amount) {
@@ -344,8 +339,16 @@
     const stored = Math.min(free, amount);
     state.inventory[key] = (state.inventory[key] || 0) + stored;
     if (stored < amount) {
-      announce("🏠 Granero al límite: parte de la recogida quedó esperando.");
+      announce("🏠 Granero al límite: el resto de la recogida sigue en el corral.");
     }
+    return stored;
+  }
+
+  function collectAnimalProduct(stockKey, resourceKey) {
+    const quantity = Math.min(state[stockKey], ANIMAL_PICKUP_LIMITS[stockKey]);
+    if (quantity <= 0) return 0;
+    const stored = storeInBarn(resourceKey, quantity);
+    if (stored > 0) state[stockKey] -= stored;
     return stored;
   }
 
@@ -439,18 +442,6 @@
     };
   }
 
-  function createWorker(index) {
-    return {
-      x: -2.5 + (index % 3) * 1.1,
-      z: 1.8 + Math.floor(index / 3) * 1.1,
-      patrolIndex: index % state.plots.length,
-      nextWorkAt: 0,
-      workingUntil: 0,
-      patrolWaitUntil: 0,
-      moving: false
-    };
-  }
-
   function createTractorVehicle() {
     return { x: -6, z: 1, targetIndex: 1, angle: 0 };
   }
@@ -487,18 +478,19 @@
   function migrateSave(saved) {
     if (!saved || typeof saved !== "object") return null;
     const v = Number(saved.version) || 1;
-    const out = { ...saved, version: 6 };
+    const out = { ...saved, version: 7 };
     if (v < 4 && !out.businesses) out.businesses = createBusinessState();
     if (!out.township || typeof out.township !== "object") {
       out.township = createTownshipState();
     }
-    // Ensure migrated saves never start with a barn smaller than current items
-    if (!Number.isInteger(out.township.barnCapacity) || out.township.barnCapacity < 60) {
-      const existingItems = out.inventory && typeof out.inventory === "object"
-        ? Object.values(out.inventory).reduce((s, n) => s + (Number.isInteger(n) && n > 0 ? n : 0), 0)
-        : 0;
-      out.township.barnCapacity = Math.max(60, Math.ceil((existingItems + 20) / 30) * 30);
-    }
+    const existingItems = out.inventory && typeof out.inventory === "object"
+      ? Object.values(out.inventory).reduce((sum, amount) =>
+        sum + (Number.isInteger(amount) && amount > 0 ? amount : 0), 0)
+      : 0;
+    const savedCapacity = Number.isInteger(out.township.barnCapacity) && out.township.barnCapacity >= 60
+      ? out.township.barnCapacity
+      : 60;
+    out.township.barnCapacity = Math.max(savedCapacity, Math.ceil(existingItems / 30) * 30);
     return out;
   }
 
@@ -511,21 +503,16 @@
         if (Date.now() - p.crop.plantedAt >= p.crop.growMs) ripeCrops += 1;
       }
     });
-    const newEggs = state.hens * Math.floor(offlineSeconds / 5);
-    const newMilk = state.cows * Math.floor(offlineSeconds / 8);
-    const newWool = state.sheep * Math.floor(offlineSeconds / 10);
-    // Cap raw pen accumulation at 60 per pen while away so it feels natural
-    const addedEggs = Math.min(60, newEggs);
-    const addedMilk = Math.min(60, newMilk);
-    const addedWool = Math.min(60, newWool);
+    const newEggs = state.hens * Math.floor(offlineSeconds / (ANIMAL_PRODUCTION_MS.eggs / 1000));
+    const newMilk = state.cows * Math.floor(offlineSeconds / (ANIMAL_PRODUCTION_MS.milk / 1000));
+    const newWool = state.sheep * Math.floor(offlineSeconds / (ANIMAL_PRODUCTION_MS.wool / 1000));
+    // Keep each animal pen to one manageable pickup batch while away.
+    const addedEggs = Math.min(Math.max(0, ANIMAL_PICKUP_LIMITS.eggs - state.eggs), newEggs);
+    const addedMilk = Math.min(Math.max(0, ANIMAL_PICKUP_LIMITS.milk - state.milk), newMilk);
+    const addedWool = Math.min(Math.max(0, ANIMAL_PICKUP_LIMITS.wool - state.wool), newWool);
     state.eggs += addedEggs;
     state.milk += addedMilk;
     state.wool += addedWool;
-    let workerCoins = 0;
-    if (state.workers > 0) {
-      workerCoins = Math.floor(state.workers * 12 * (offlineSeconds / 10));
-      if (workerCoins > 0) earnMoney(workerCoins);
-    }
     const trainArrived = state.township.trainReturnsAt > 0 && state.township.trainReturnsAt <= Date.now();
     const parts = [];
     if (ripeCrops > 0) parts.push(`${ripeCrops} cosechas listas`);
@@ -533,7 +520,6 @@
     if (addedMilk > 0) parts.push(`+${addedMilk} 🥛`);
     if (addedWool > 0) parts.push(`+${addedWool} 🧶`);
     if (trainArrived) parts.push("🚂 tu tren llegó");
-    if (workerCoins > 0) parts.push(`+${euro(workerCoins)} de operarios`);
     if (parts.length > 0) {
       elements.interactionTitle.textContent = "🌙 ¡Tu ciudad siguió trabajando!";
       elements.interactionDescription.textContent = `Tras ${Math.max(1, Math.floor(offlineSeconds / 60))} min fuera: ${parts.join(" · ")}.`;
@@ -576,19 +562,19 @@
       if (Number.isInteger(saved.hens) && saved.hens >= 0) state.hens = saved.hens;
       state.henTimers = Array.from({ length: state.hens }, (_, index) => {
         const timer = Array.isArray(saved.henTimers) ? saved.henTimers[index] : 0;
-        return Number.isFinite(timer) && timer >= 0 ? timer % 5000 : 0;
+        return Number.isFinite(timer) && timer >= 0 ? timer % ANIMAL_PRODUCTION_MS.eggs : 0;
       });
       if (Number.isInteger(saved.eggs) && saved.eggs >= 0) state.eggs = saved.eggs;
       if (Number.isInteger(saved.cows) && saved.cows >= 0) state.cows = saved.cows;
       state.cowTimers = Array.from({ length: state.cows }, (_, index) => {
         const timer = Array.isArray(saved.cowTimers) ? saved.cowTimers[index] : 0;
-        return Number.isFinite(timer) && timer >= 0 ? timer % 8000 : 0;
+        return Number.isFinite(timer) && timer >= 0 ? timer % ANIMAL_PRODUCTION_MS.milk : 0;
       });
       if (Number.isInteger(saved.milk) && saved.milk >= 0) state.milk = saved.milk;
       if (Number.isInteger(saved.sheep) && saved.sheep >= 0) state.sheep = saved.sheep;
       state.sheepTimers = Array.from({ length: state.sheep }, (_, index) => {
         const timer = Array.isArray(saved.sheepTimers) ? saved.sheepTimers[index] : 0;
-        return Number.isFinite(timer) && timer >= 0 ? timer % 10000 : 0;
+        return Number.isFinite(timer) && timer >= 0 ? timer % ANIMAL_PRODUCTION_MS.wool : 0;
       });
       if (Number.isInteger(saved.wool) && saved.wool >= 0) state.wool = saved.wool;
 
@@ -618,17 +604,6 @@
       };
       state.businessTick = Number.isInteger(saved.businessTick) && saved.businessTick >= 0 ? saved.businessTick : 0;
       state.businessElapsed = Number.isFinite(saved.businessElapsed) && saved.businessElapsed >= 0 ? saved.businessElapsed % 2500 : 0;
-
-      const savedWorkerCount = typeof saved.workers === "boolean"
-        ? Number(saved.workers)
-        : (Number.isInteger(saved.workers) && saved.workers >= 0 ? Math.min(MAX_WORKERS, saved.workers) : 0);
-      state.workers = savedWorkerCount;
-      state.workerAgents = Array.from({ length: state.workers }, (_, index) => {
-        const savedAgent = Array.isArray(saved.workerAgents) ? saved.workerAgents[index] : null;
-        return savedAgent && Number.isFinite(savedAgent.x) && Number.isFinite(savedAgent.z)
-          ? { ...createWorker(index), ...savedAgent }
-          : createWorker(index);
-      });
 
       state.watering = Boolean(saved.watering);
       state.tractor = Boolean(saved.tractor);
@@ -701,7 +676,7 @@
     }
     try {
       const payload = {
-        version: 6,
+        version: 7,
         money: state.money,
         plots: state.plots,
         player: state.player,
@@ -718,8 +693,6 @@
         businesses: state.businesses,
         businessTick: state.businessTick,
         businessElapsed: state.businessElapsed,
-        workers: state.workers,
-        workerAgents: state.workerAgents,
         watering: state.watering,
         tractor: state.tractor,
         tractorVehicle: state.tractorVehicle,
@@ -796,14 +769,9 @@
   }
 
   function productionPerSecond() {
-    let income = state.hens * 4 + state.cows * (RESOURCE_VALUES.leche / 8) + state.sheep * (RESOURCE_VALUES.lana / 10);
-    if (state.workers > 0) {
-      state.plots.forEach(plot => {
-        if (plot.crop) {
-          income += CROPS[plot.crop.type].value * (state.tractor ? 2 : 1) * 1000 / plot.crop.growMs;
-        }
-      });
-    }
+    const income = state.hens * RESOURCE_VALUES.eggs * 1000 / ANIMAL_PRODUCTION_MS.eggs +
+      state.cows * RESOURCE_VALUES.leche * 1000 / ANIMAL_PRODUCTION_MS.milk +
+      state.sheep * RESOURCE_VALUES.lana * 1000 / ANIMAL_PRODUCTION_MS.wool;
     return income.toFixed(1).replace(".", ",");
   }
 
@@ -884,28 +852,24 @@
     elements.floristStatus.textContent = `Receta activa: ${activeShopComandas.florist.name} · Completados: ${florist.sold}`;
     renderOrders();
     const invNow = inventoryCount();
-    const barnCap = state.township.barnCapacity || 60;
+    const barnCap = state.township.barnCapacity || 150;
     elements.inventoryTotal.textContent = `Granero: ${invNow} / ${barnCap}`;
+    if (elements.inventoryBreakdown) {
+      const contents = Object.entries(state.inventory)
+        .filter(([, amount]) => amount > 0)
+        .map(([key, amount]) => `${RESOURCE_ICONS[key]} ${amount}`)
+        .join(" · ");
+      elements.inventoryBreakdown.textContent = contents ? `En el granero: ${contents}` : "Granero vacío";
+    }
     if (elements.barnPill) elements.barnPill.classList.toggle("full", invNow >= barnCap);
     if (elements.barnCapLabel) elements.barnCapLabel.textContent = String(barnCap);
     if (elements.upgradeBarnBtn) {
-      const steps = Math.max(1, Math.floor((barnCap - 30) / 30));
+      const steps = Math.max(1, Math.floor((barnCap - 150) / 30) + 1);
       const barnMats = { bricks: 1 + steps, glass: 1 + steps, tools: 2 + steps };
       elements.upgradeBarnBtn.textContent = formatMatCost(barnMats);
       elements.upgradeBarnBtn.disabled = !hasMaterials(barnMats);
     }
-    elements.workerDescription.textContent = state.workers
-      ? `${state.workers} ${state.workers === 1 ? "operario siembra" : "operarios siembran"} el cultivo elegido, recogen productos y abastecen las tiendas.`
-      : "Siembran el cultivo elegido, recogen productos y abastecen las tiendas.";
-    elements.workerLabel.hidden = !state.workers;
-    elements.workerLabel.textContent = `OPERARIOS ${state.workers} 🧑‍🌾`;
-    elements.buyWorkers.setAttribute("aria-label", state.workers >= MAX_WORKERS
-      ? `Ya tienes el máximo de ${MAX_WORKERS} operarios`
-      : `Contratar un operario por ${euro(nextWorkerPrice())}`);
     document.getElementById("tractor-label").hidden = !state.tractor;
-    elements.buyWorkers.disabled = state.workers >= MAX_WORKERS || state.money < nextWorkerPrice();
-    elements.buyWorkers.classList.toggle("purchased", state.workers >= MAX_WORKERS);
-    elements.buyWorkers.textContent = state.workers >= MAX_WORKERS ? "Máximo" : euro(nextWorkerPrice());
     setUpgradeButton(elements.buyWatering, state.watering, state.money < 150, "150 €", "Instalado");
     setUpgradeButton(elements.buyTractor, state.tractor, state.money < 1000, "1.000 €", "Comprado");
     const setBuildingBtn = (btn, built, def, doneText) => {
@@ -1030,7 +994,6 @@
     state.cows = 0; state.cowTimers = []; state.milk = 0;
     state.sheep = 0; state.sheepTimers = []; state.wool = 0;
     state.businesses = createBusinessState();
-    state.workers = 0; state.workerAgents = [];
     state.watering = false;
     state.tractor = false; state.tractorVehicle = null;
     state.buildings = { library: false, burger: false, hotel: false, helipad: false };
@@ -1200,16 +1163,7 @@
     }
 
     if (!target) return;
-    let shouldAct = false;
-    if (target.kind === "coop" && state.eggs > 0) {
-      shouldAct = true;
-    } else if (target.kind === "cowPen" && state.milk > 0) {
-      shouldAct = true;
-    } else if (target.kind === "sheepPen" && state.wool > 0) {
-      shouldAct = true;
-    } else if (target.kind === "market" && inventoryCount() > 0) {
-      shouldAct = true;
-    }
+    const shouldAct = target.kind === "market" && inventoryCount() > 0;
     if (shouldAct) {
       lastAutoInteractAt = now;
       interact();
@@ -1238,27 +1192,22 @@
       },
       () => {
         state.hens += 10;
-        for (let i = 0; i < 10; i += 1) state.henTimers.push(5);
+        for (let i = 0; i < 10; i += 1) state.henTimers.push(0);
         return "¡10 gallinas nuevas!";
       },
       () => {
         state.cows += 2;
-        for (let i = 0; i < 2; i += 1) state.cowTimers.push(8);
+        for (let i = 0; i < 2; i += 1) state.cowTimers.push(0);
         return "¡2 vacas nuevas!";
       },
       () => {
         state.sheep += 3;
-        for (let i = 0; i < 3; i += 1) state.sheepTimers.push(10);
+        for (let i = 0; i < 3; i += 1) state.sheepTimers.push(0);
         return "¡3 ovejas nuevas!";
       },
       () => {
-        if (state.workers < MAX_WORKERS) {
-          state.workerAgents.push(createWorker(state.workers));
-          state.workers += 1;
-          return "¡1 operario nuevo!";
-        }
         state.money += 5000;
-        return "¡Bono de 5.000 € (operarios al máximo)!";
+        return "¡Bono de 5.000 €!";
       },
       () => {
         state.inventory.rosas += 25;
@@ -1339,7 +1288,7 @@
         description = "Aún no tienes gallinas. Puedes comprar una en el panel.";
         action = "Gallinero";
       } else if (state.eggs > 0) {
-        description = `Pulsa E para guardar ${state.eggs} ${state.eggs === 1 ? "huevo" : "huevos"} en tu mochila.`;
+        description = `Pulsa E para recoger hasta ${Math.min(ANIMAL_PICKUP_LIMITS.eggs, state.eggs, barnFreeSpace())} huevos. Hay ${state.eggs} listos.`;
         action = "Recoger huevos";
         enabled = true;
       } else {
@@ -1349,14 +1298,14 @@
     } else if (nearbyTarget && nearbyTarget.kind === "cowPen") {
       title = "Establo · Vacas";
       description = state.milk > 0
-        ? `Pulsa E para guardar ${state.milk} ${state.milk === 1 ? "litro de leche" : "litros de leche"} en tu mochila.`
+        ? `Pulsa E para recoger hasta ${Math.min(ANIMAL_PICKUP_LIMITS.milk, state.milk, barnFreeSpace())} L. Hay ${state.milk} L listos.`
         : state.cows > 0 ? "Las vacas están preparando leche." : "Compra una vaca y acércate al establo.";
       action = state.milk > 0 ? "Recoger leche" : "Esperar";
       enabled = state.milk > 0;
     } else if (nearbyTarget && nearbyTarget.kind === "sheepPen") {
       title = "Pradera · Ovejas";
       description = state.wool > 0
-        ? `Pulsa E para guardar ${state.wool} ${state.wool === 1 ? "vellón de lana" : "vellones de lana"} en tu mochila.`
+        ? `Pulsa E para recoger hasta ${Math.min(ANIMAL_PICKUP_LIMITS.wool, state.wool, barnFreeSpace())} vellones. Hay ${state.wool} listos.`
         : state.sheep > 0 ? "Las ovejas están produciendo lana." : "Compra una oveja y acércate a la pradera.";
       action = state.wool > 0 ? "Recoger lana" : "Esperar";
       enabled = state.wool > 0;
@@ -1433,21 +1382,19 @@
     return closest;
   }
 
-  function sellAtMarket(worker) {
+  function sellAtMarket() {
     const value = saleValue();
     if (value <= 0) {
-      if (!worker) announce("No tienes nada que vender. ¡Recoge una cosecha primero!");
+      announce("No tienes nada que vender. ¡Recoge una cosecha primero!");
       return false;
     }
     const sold = inventoryCount();
     earnMoney(value);
     state.inventory = Object.fromEntries(Object.keys(RESOURCE_VALUES).map(key => [key, 0]));
-    const buyer = worker ? null : visitors.find(visitor => visitor.phase === "comprando");
+    const buyer = visitors.find(visitor => visitor.phase === "comprando");
     if (buyer) buyer.phase = "saliendo";
-    showFloating(`+${euro(value)}`, worker ? elements.inventoryTotal : elements.interactButton);
-    announce(worker
-      ? `El operario vendió ${sold} ${sold === 1 ? "producto" : "productos"} en el mercado y ganó ${euro(value)}.`
-      : `Vendiste ${sold} ${sold === 1 ? "producto" : "productos"}${buyer ? " a un cliente" : ""} y ganaste ${euro(value)}.`);
+    showFloating(`+${euro(value)}`, elements.interactButton);
+    announce(`Vendiste ${sold} ${sold === 1 ? "producto" : "productos"}${buyer ? " a un cliente" : ""} y ganaste ${euro(value)}.`);
     updateHud();
     updateInteractionUI();
     saveGame();
@@ -1491,31 +1438,28 @@
         announce(state.hens === 0 ? "Compra una gallina para tener huevos." : "Aún no hay huevos para recoger.");
         return;
       }
-      const stored = storeInBarn("eggs", state.eggs);
+      const stored = collectAnimalProduct("eggs", "eggs");
       if (!stored) return;
-      state.eggs -= stored;
       showFloating(`+${stored} 🥚`, elements.interactButton);
-      announce(`Guardaste ${stored} ${stored === 1 ? "huevo" : "huevos"} en el granero.`);
+      announce(`Guardaste ${stored} ${stored === 1 ? "huevo" : "huevos"}; quedan ${state.eggs} en el gallinero.`);
     } else if (target.kind === "cowPen") {
       if (state.milk === 0) {
         announce(state.cows === 0 ? "Compra una vaca para producir leche." : "Las vacas todavía están preparando leche.");
         return;
       }
-      const stored = storeInBarn("leche", state.milk);
+      const stored = collectAnimalProduct("milk", "leche");
       if (!stored) return;
-      state.milk -= stored;
       showFloating(`+${stored} 🥛`, elements.interactButton);
-      announce(`Guardaste ${stored} L de leche en el granero.`);
+      announce(`Guardaste ${stored} L de leche; quedan ${state.milk} L en el establo.`);
     } else if (target.kind === "sheepPen") {
       if (state.wool === 0) {
         announce(state.sheep === 0 ? "Compra una oveja para producir lana." : "Las ovejas todavía están preparando lana.");
         return;
       }
-      const stored = storeInBarn("lana", state.wool);
+      const stored = collectAnimalProduct("wool", "lana");
       if (!stored) return;
-      state.wool -= stored;
       showFloating(`+${stored} 🧶`, elements.interactButton);
-      announce(`Guardaste ${stored} de lana en el granero.`);
+      announce(`Guardaste ${stored} vellones; quedan ${state.wool} en la pradera.`);
     } else if (SHOP_RECIPES[target.kind]) {
       if (canFulfillComanda(target.kind)) fulfillShopComanda(target.kind);
       return;
@@ -1536,32 +1480,6 @@
       button.setAttribute("aria-pressed", String(selected));
     });
     updateInteractionUI();
-  }
-
-  function deliverToBusiness(kind, worker) {
-    const business = state.businesses[kind];
-    const suppliedItems = BUSINESS_SUPPLIES[kind].filter(key => state.inventory[key] > 0);
-    if (!suppliedItems.length) {
-      if (!worker) announce("No llevas ingredientes que necesite esta tienda.");
-      return false;
-    }
-
-    const supplied = suppliedItems.reduce((total, key) => {
-      const amount = state.inventory[key];
-      business.stock[key] += amount;
-      state.inventory[key] = 0;
-      return total + amount * RESOURCE_VALUES[key];
-    }, 0);
-    const payment = Math.floor(supplied * 1.25 * (state.tractor ? 2 : 1));
-    earnMoney(payment);
-    showFloating(`+${euro(payment)}`, worker ? elements.inventoryTotal : elements.interactButton);
-    announce(worker
-      ? `Un operario abasteció ${BUSINESS_ARTICLES[kind].toLowerCase()} ${CITY_SHOPS[kind].name} y ganó ${euro(payment)}.`
-      : `${BUSINESS_ARTICLES[kind]} ${CITY_SHOPS[kind].name} recibió los ingredientes y te pagó ${euro(payment)}. ¡Su obrador ya está trabajando!`);
-    updateHud();
-    updateInteractionUI();
-    saveGame();
-    return true;
   }
 
   function sellCowForMeat() {
@@ -1619,15 +1537,9 @@
   }
 
   function buyUpgrade(type, cost) {
-    if (state.money < cost || (type !== "workers" && state[type])) return;
-    if (type === "workers" && state.workers >= MAX_WORKERS) return;
+    if (state.money < cost || state[type]) return;
     state.money -= cost;
-    if (type === "workers") {
-      state.workers += 1;
-      state.workerAgents.push(createWorker(state.workerAgents.length));
-    } else {
-      state[type] = true;
-    }
+    state[type] = true;
     if (type === "watering") {
       state.plots.forEach(plot => {
         if (!plot.crop) return;
@@ -1637,9 +1549,7 @@
         plot.crop.growMs /= 2;
       });
     }
-    announce(type === "workers"
-      ? `¡Operario contratado! Ya tienes ${state.workers} ${state.workers === 1 ? "operario" : "operarios"} trabajando.`
-      : "¡Regador automático instalado! Tus cultivos crecerán el doble de rápido.");
+    announce("¡Regador automático instalado! Tus cultivos crecerán el doble de rápido.");
     updateHud();
     saveGame();
   }
@@ -2239,27 +2149,6 @@
     });
   }
 
-  function drawWorker(worker, now) {
-    const working = now < worker.workingUntil;
-    const step = worker.moving ? Math.sin(now / 95) * 0.15 : 0;
-    const torsoY = working ? 0.72 : 0.86;
-    const headY = working ? 1.25 : 1.52;
-    drawSphere(worker.x, -0.12, worker.z, 0.82, 0.06, 0.62, [0.25, 0.45, 0.24]);
-    drawBox(worker.x - 0.16, 0.22 + Math.max(0, step), worker.z, 0.17, 0.45, 0.18, [0.22, 0.31, 0.47]);
-    drawBox(worker.x + 0.16, 0.22 + Math.max(0, -step), worker.z, 0.17, 0.45, 0.18, [0.22, 0.31, 0.47]);
-    drawBox(worker.x, torsoY, worker.z, 0.58, 0.72, 0.4, [0.28, 0.47, 0.74]);
-    drawBox(worker.x - 0.36, torsoY, worker.z, 0.18, 0.53, 0.2, [0.28, 0.47, 0.74]);
-    drawBox(worker.x + 0.37, working ? 0.43 : torsoY, worker.z + (working ? 0.2 : 0), 0.18, 0.55, 0.2, [0.28, 0.47, 0.74]);
-    drawSphere(worker.x, headY, worker.z, 0.47, 0.48, 0.45, [0.91, 0.66, 0.48]);
-    drawBox(worker.x, headY + 0.27, worker.z, 0.62, 0.11, 0.58, [0.32, 0.66, 0.3]);
-    drawBox(worker.x, headY + 0.39, worker.z, 0.4, 0.18, 0.38, [0.26, 0.57, 0.26]);
-    drawBox(worker.x - 0.38, 0.53, worker.z - 0.24, 0.27, 0.43, 0.3, [0.57, 0.34, 0.17]);
-    if (working) {
-      drawBox(worker.x + 0.56, 0.34, worker.z + 0.27, 0.06, 0.85, 0.06, [0.55, 0.35, 0.19]);
-      drawSphere(worker.x + 0.56, 0.79, worker.z + 0.27, 0.19, 0.16, 0.19, [0.75, 0.55, 0.27]);
-    }
-  }
-
   function drawCustomer(visitor, now) {
     const colors = CUSTOMER_COLORS[visitor.appearance];
     const step = visitor.moving ? Math.sin(now / 100 + visitor.appearance) * 0.12 : 0;
@@ -2318,129 +2207,6 @@
     agent.z += dz / distance * step;
     agent.moving = true;
     return Math.atan2(-dz, dx);
-  }
-
-  function updateWorker(worker, deltaSeconds) {
-    const now = Date.now();
-    if (now < worker.workingUntil) {
-      worker.moving = false;
-      return false;
-    }
-
-    const targets = [];
-    state.plots.forEach((plot, index) => {
-      const point = { x: plot.x + 1.25, z: plot.z + 0.75 };
-      if (!plot.crop) {
-        if (state.money >= CROPS[selectedSeed].cost) {
-          targets.push({ kind: "plant", plot, index, point });
-        }
-      } else if (now - plot.crop.plantedAt >= plot.crop.growMs) {
-        targets.push({ kind: "plot", plot, index, point });
-      }
-    });
-    if (state.eggs > 0) {
-      const coop = getCoopLayout();
-      const point = { x: coop.right - 0.35, z: coop.front + 0.45 };
-      targets.push({ kind: "coop", point });
-    }
-    if (state.milk > 0) {
-      targets.push({ kind: "cowPen", point: { x: COW_PEN.x, z: COW_PEN.z + 2.4 } });
-    }
-    if (state.wool > 0) {
-      targets.push({ kind: "sheepPen", point: { x: SHEEP_PEN.x, z: SHEEP_PEN.z + 2.4 } });
-    }
-    Object.entries(BUSINESS_SUPPLIES).forEach(([kind, supplies]) => {
-      if (!supplies.some(key => state.inventory[key] > 0)) return;
-      const shop = CITY_SHOPS[kind];
-      targets.push({ kind, point: { x: shop.x - 2.3, z: shop.z } });
-    });
-    const hasShopSupplies = Object.values(BUSINESS_SUPPLIES).some(supplies =>
-      supplies.some(key => state.inventory[key] > 0)
-    );
-    if (!hasShopSupplies && inventoryCount() > 0) {
-      targets.push({ kind: "market", point: { x: 18, z: 0 } });
-    }
-
-    let target = targets.reduce((nearest, candidate) => {
-      const distance = Math.hypot(worker.x - candidate.point.x, worker.z - candidate.point.z);
-      return !nearest || distance < nearest.distance ? { ...candidate, distance } : nearest;
-    }, null);
-    if (!target) {
-      const index = worker.patrolIndex % state.plots.length;
-      const plot = state.plots[index];
-      target = { kind: "patrol", index, point: { x: plot.x + 1.25, z: plot.z + 0.75 } };
-    }
-
-    const angle = moveAgent(worker, target.point, deltaSeconds, 3.2);
-    if (worker.moving) worker.angle = angle;
-    const distance = Math.hypot(worker.x - target.point.x, worker.z - target.point.z);
-    if (distance > 0.65 || now < worker.nextWorkAt) return worker.moving;
-
-    if (target.kind === "plant" && !target.plot.crop) {
-      const crop = CROPS[selectedSeed];
-      if (state.money < crop.cost) return worker.moving;
-      state.money -= crop.cost;
-      target.plot.crop = {
-        type: selectedSeed,
-        plantedAt: now,
-        growMs: crop.growMs / (state.watering ? 2 : 1)
-      };
-      worker.workingUntil = now + 500;
-      worker.nextWorkAt = now + 1000;
-      worker.patrolIndex = (target.index + 1) % state.plots.length;
-      announce(`El operario sembró ${crop.name.toLowerCase()} en una parcela libre.`);
-      updateHud();
-      saveGame();
-      return true;
-    }
-    if (target.kind === "plot" && target.plot.crop) {
-      const crop = CROPS[target.plot.crop.type];
-      state.inventory[target.plot.crop.type] += 1;
-      target.plot.crop = null;
-      worker.workingUntil = now + 500;
-      worker.nextWorkAt = now + 1000;
-      worker.patrolIndex = (target.index + 1) % state.plots.length;
-      showFloating(`+1 ${crop.icon}`, elements.inventoryTotal);
-      announce(`El operario recogió ${crop.name.toLowerCase()} y llevó el producto a la granja.`);
-      updateHud();
-      saveGame();
-      return true;
-    }
-    const resourceTargets = {
-      coop: { stock: "eggs", inventory: "eggs", icon: "🥚", name: "huevos" },
-      cowPen: { stock: "milk", inventory: "leche", icon: "🥛", name: "leche" },
-      sheepPen: { stock: "wool", inventory: "lana", icon: "🧶", name: "lana" }
-    };
-    const resource = resourceTargets[target.kind];
-    if (resource && state[resource.stock] > 0) {
-      const collected = state[resource.stock];
-      state.inventory[resource.inventory] += collected;
-      state[resource.stock] = 0;
-      worker.workingUntil = now + 800;
-      worker.nextWorkAt = now + 3000;
-      showFloating(`+${collected} ${resource.icon}`, elements.inventoryTotal);
-      announce(`El operario recogió ${collected} ${resource.name}.`);
-      updateHud();
-      saveGame();
-      return true;
-    }
-    if (BUSINESS_SUPPLIES[target.kind] && deliverToBusiness(target.kind, worker)) {
-      worker.workingUntil = now + 800;
-      worker.nextWorkAt = now + 3000;
-      worker.patrolIndex = (worker.patrolIndex + 1) % state.plots.length;
-      return true;
-    }
-    if (target.kind === "market" && sellAtMarket(worker)) {
-      worker.workingUntil = now + 800;
-      worker.nextWorkAt = now + 3000;
-      worker.patrolIndex = (worker.patrolIndex + 1) % state.plots.length;
-      return true;
-    }
-    if (target.kind === "patrol" && now >= worker.patrolWaitUntil) {
-      worker.patrolIndex = (target.index + 1) % state.plots.length;
-      worker.patrolWaitUntil = now + 650;
-    }
-    return worker.moving;
   }
 
   function createVisitor() {
@@ -2537,8 +2303,10 @@
     const vehicle = state.tractorVehicle;
     if (!state.tractor || !vehicle) return false;
     const now = Date.now();
-    const readyPlot = state.plots.find(p => p.crop && now - p.crop.plantedAt >= p.crop.growMs);
-    const emptyPlot = !readyPlot && state.money >= CROPS[selectedSeed].cost
+    const readyPlot = barnFreeSpace() > 0
+      ? state.plots.find(p => p.crop && now - p.crop.plantedAt >= p.crop.growMs)
+      : null;
+    const emptyPlot = !readyPlot && barnFreeSpace() > 0 && state.money >= CROPS[selectedSeed].cost
       ? state.plots.find(p => !p.crop)
       : null;
     const targetPlot = readyPlot || emptyPlot;
@@ -2548,10 +2316,12 @@
       const distance = Math.hypot(target.x - vehicle.x, target.z - vehicle.z);
       if (distance < 0.75) {
         if (readyPlot && readyPlot.crop) {
-          state.inventory[readyPlot.crop.type] += 1;
-          readyPlot.crop = null;
-          updateHud();
-          saveGame();
+          if (storeInBarn(readyPlot.crop.type, 1)) {
+            readyPlot.crop = null;
+            bumpMission("harvest", 1);
+            updateHud();
+            saveGame();
+          }
         } else if (emptyPlot && !emptyPlot.crop && state.money >= CROPS[selectedSeed].cost) {
           const crop = CROPS[selectedSeed];
           state.money -= crop.cost;
@@ -2663,30 +2433,34 @@
 
   function drawLandscape(now) {
     // Mountains with snow caps along the northern & western horizon
+    const extraRows = Math.max(0, Math.ceil(state.plots.length / 12) - 2);
+    const terrainExpansion = extraRows * 3.5;
     const peaks = [
       [-42, -30, 14, 15], [-26, -33, 16, 18], [-8, -35, 18, 20],
       [12, -34, 15, 17], [32, -32, 16, 19], [48, -28, 14, 16],
       [-48, -10, 13, 14], [-50, 10, 14, 15]
     ];
     peaks.forEach(([mx, mz, w, h]) => {
-      drawCone(mx, h * 0.42, mz, w, h, w * 0.9, [0.43, 0.47, 0.49], 7);
-      drawCone(mx, h * 0.76, mz, w * 0.42, h * 0.36, w * 0.38, [0.95, 0.97, 0.99], 7);
+      const horizonZ = mz - terrainExpansion;
+      drawCone(mx, h * 0.42, horizonZ, w, h, w * 0.9, [0.43, 0.47, 0.49], 7);
+      drawCone(mx, h * 0.76, horizonZ, w * 0.42, h * 0.36, w * 0.38, [0.95, 0.97, 0.99], 7);
     });
 
     // Animated blue river running North-South at x = -11 with bridges & bobbing boat
     const shimmer = Math.sin(now / 420) * 0.05;
-    drawBox(-11, -0.1, 0, 3.2, 0.08, 92, [0.18, 0.56 + shimmer, 0.86]);
-    for (let rz = -36; rz <= 36; rz += 6) {
+    drawBox(-11, -0.1, 0, 3.2, 0.08, 92 + terrainExpansion * 2, [0.18, 0.56 + shimmer, 0.86]);
+    for (let rz = -36 - terrainExpansion; rz <= 36 + terrainExpansion; rz += 6) {
       const waveOffset = ((now / 350 + rz) % 6) - 3;
       drawBox(-11 + Math.sin(rz) * 0.5, -0.04, rz + waveOffset * 0.4, 0.7, 0.04, 1.8, [0.55, 0.85, 0.98]);
     }
     // Animated waterfall from northwest mountain into the river
-    drawBox(-11, 5.5, -31.5, 2.8, 11.2, 1.2, [0.38, 0.78, 0.98]);
+    const waterfallZ = -31.5 - terrainExpansion;
+    drawBox(-11, 5.5, waterfallZ, 2.8, 11.2, 1.2, [0.38, 0.78, 0.98]);
     for (let wf = 0; wf < 5; wf += 1) {
       const wy = 10.5 - (((now / 95 + wf * 2.2) % 10.5));
-      drawBox(-11 + (wf % 2 - 0.5) * 0.9, wy, -30.8, 0.85, 1.4, 0.4, [0.85, 0.96, 1]);
+      drawBox(-11 + (wf % 2 - 0.5) * 0.9, wy, waterfallZ + 0.7, 0.85, 1.4, 0.4, [0.85, 0.96, 1]);
     }
-    drawSphere(-11, 0.18, -30.2, 4.4, 0.55, 3.2, [0.88, 0.97, 1]);
+    drawSphere(-11, 0.18, waterfallZ + 1.3, 4.4, 0.55, 3.2, [0.88, 0.97, 1]);
 
     // Red Suspension Bridge (Township iconic red bridge!) at z = 0 over river x = -11
     drawBox(-11, 0.08, 0, 5.2, 0.18, 3.2, [0.68, 0.52, 0.34]);
@@ -2714,7 +2488,7 @@
     drawPickupTruck(blueX, 0.75, [0.18, 0.48, 0.88], [0.96, 0.52, 0.14], blueT >= 0 ? -1 : 1);
 
     // Southern Sea Harbor with wooden pier & 3 colorful sailboats (Green, Orange, Purple!)
-    const seaZ = 29;
+    const seaZ = 29 + terrainExpansion;
     drawBox(12, -0.14, seaZ + 6, 96, 0.12, 16, [0.12, 0.49 + shimmer * 0.6, 0.84]);
     drawBox(18, 0.06, seaZ - 1.2, 16, 0.22, 3.2, [0.64, 0.45, 0.26]);
     drawBox(18, 0.06, seaZ + 1.8, 6.5, 0.22, 3.6, [0.64, 0.45, 0.26]);
@@ -2886,7 +2660,7 @@
   function renderWorld(now, moving) {
     if (!gl || !meshes) return;
     const rect = elements.canvas.getBoundingClientRect();
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
     const width = Math.max(1, Math.floor(rect.width * pixelRatio));
     const height = Math.max(1, Math.floor(rect.height * pixelRatio));
     if (elements.canvas.width !== width || elements.canvas.height !== height) {
@@ -2984,11 +2758,26 @@
       const hasSupply = BUSINESS_SUPPLIES[kind].some(k => (state.inventory[k] || 0) > 0);
       drawPad(shop.x - 2.6, shop.z, hasSupply);
     });
-    state.plots.forEach((plot, index) => drawPlot(plot, index, Date.now()));
+    state.plots.forEach((plot, index) => {
+      const x = plot.x;
+      const y = 0;
+      const z = plot.z;
+      const clipX = viewProjection[0] * x + viewProjection[4] * y + viewProjection[8] * z + viewProjection[12];
+      const clipY = viewProjection[1] * x + viewProjection[5] * y + viewProjection[9] * z + viewProjection[13];
+      const clipZ = viewProjection[2] * x + viewProjection[6] * y + viewProjection[10] * z + viewProjection[14];
+      const clipW = viewProjection[3] * x + viewProjection[7] * y + viewProjection[11] * z + viewProjection[15];
+      const radiusX = Math.abs(viewProjection[0]) * 1.5 + Math.abs(viewProjection[8]) * 1.4;
+      const radiusY = Math.abs(viewProjection[1]) * 1.5 + Math.abs(viewProjection[9]) * 1.4 + Math.abs(viewProjection[5]) * 2.5;
+      const radiusZ = Math.abs(viewProjection[2]) * 1.5 + Math.abs(viewProjection[10]) * 1.4 + Math.abs(viewProjection[6]) * 2.5;
+      if (clipW <= 0 ||
+        clipX < -clipW - radiusX || clipX > clipW + radiusX ||
+        clipY < -clipW - radiusY || clipY > clipW + radiusY ||
+        clipZ < -clipW - radiusZ || clipZ > clipW + radiusZ) return;
+      drawPlot(plot, index, Date.now());
+    });
     visitors.forEach(visitor => drawCustomer(visitor, now));
     townVisitors.forEach(visitor => drawCustomer(visitor, now));
     drawTractor();
-    state.workerAgents.forEach(worker => drawWorker(worker, now));
     drawPlayer(now, moving);
     updateZoneSigns(viewProjection, Date.now());
   }
@@ -3131,15 +2920,15 @@
 
     if (id === "coop") {
       elements.zonePopoverTitle.textContent = "🐔 Gallinero";
-      addLine(`🥚 Huevos listos para recoger: ${state.eggs}`, state.eggs > 0);
+      addLine(`🥚 ${state.eggs} huevos listos · hasta ${ANIMAL_PICKUP_LIMITS.eggs} por recogida`, state.eggs > 0);
       addBtn("🧺 Recoger huevos", state.eggs === 0, () => { handleZoneSignAction("coop"); renderZonePopover(); });
     } else if (id === "cows") {
       elements.zonePopoverTitle.textContent = "🐄 Establo de vacas";
-      addLine(`🥛 Leche lista para recoger: ${state.milk} L`, state.milk > 0);
+      addLine(`🥛 ${state.milk} L listos · hasta ${ANIMAL_PICKUP_LIMITS.milk} L por recogida`, state.milk > 0);
       addBtn("🧺 Recoger leche", state.milk === 0, () => { handleZoneSignAction("cows"); renderZonePopover(); });
     } else if (id === "sheep") {
       elements.zonePopoverTitle.textContent = "🐑 Pradera de ovejas";
-      addLine(`🧶 Lana lista para recoger: ${state.wool}`, state.wool > 0);
+      addLine(`🧶 ${state.wool} vellones listos · hasta ${ANIMAL_PICKUP_LIMITS.wool} por recogida`, state.wool > 0);
       addBtn("🧺 Recoger lana", state.wool === 0, () => { handleZoneSignAction("sheep"); renderZonePopover(); });
     } else if (id === "food" || id === "flower") {
       elements.zonePopoverTitle.textContent = id === "flower" ? "💐 Jardín de flores" : "🥕 Huerto de alimentos";
@@ -3194,22 +2983,19 @@
   function handleZoneSignAction(id) {
     const now = Date.now();
     if (id === "coop" && state.eggs > 0) {
-      const stored = storeInBarn("eggs", state.eggs);
+      const stored = collectAnimalProduct("eggs", "eggs");
       if (stored > 0) {
-        state.eggs -= stored;
-        announce(`Guardaste ${stored} huevos en el granero.`);
+        announce(`Guardaste ${stored} huevos; quedan ${state.eggs} en el gallinero.`);
       }
     } else if (id === "cows" && state.milk > 0) {
-      const stored = storeInBarn("leche", state.milk);
+      const stored = collectAnimalProduct("milk", "leche");
       if (stored > 0) {
-        state.milk -= stored;
-        announce(`Guardaste ${stored} L de leche en el granero.`);
+        announce(`Guardaste ${stored} L de leche; quedan ${state.milk} L en el establo.`);
       }
     } else if (id === "sheep" && state.wool > 0) {
-      const stored = storeInBarn("lana", state.wool);
+      const stored = collectAnimalProduct("wool", "lana");
       if (stored > 0) {
-        state.wool -= stored;
-        announce(`Guardaste ${stored} de lana en el granero.`);
+        announce(`Guardaste ${stored} vellones; quedan ${state.wool} en la pradera.`);
       }
     } else if (id === "food" || id === "flower") {
       let harvested = 0;
@@ -3226,7 +3012,7 @@
         announce(`Cosechaste ${harvested} ${id === "flower" ? "flores" : "cultivos"} en el granero.`);
       }
     } else if (id === "market") {
-      sellAtMarket(false);
+      sellAtMarket();
       return;
     } else if (SHOP_RECIPES[id]) {
       if (canFulfillComanda(id)) fulfillShopComanda(id);
@@ -3525,31 +3311,40 @@
 
     state.henTimers.forEach((timer, index) => {
       state.henTimers[index] += elapsed;
-      const newEggs = Math.floor(state.henTimers[index] / 5000);
-      if (newEggs > 0) {
-        state.eggs += newEggs;
-        state.henTimers[index] %= 5000;
-        changed = true;
+      const produced = Math.floor(state.henTimers[index] / ANIMAL_PRODUCTION_MS.eggs);
+      if (produced > 0) {
+        state.henTimers[index] %= ANIMAL_PRODUCTION_MS.eggs;
+        const newEggs = Math.min(produced, Math.max(0, ANIMAL_PICKUP_LIMITS.eggs - state.eggs));
+        if (newEggs > 0) {
+          state.eggs += newEggs;
+          changed = true;
+        }
       }
     });
 
     state.cowTimers.forEach((timer, index) => {
       state.cowTimers[index] += elapsed;
-      const newMilk = Math.floor(state.cowTimers[index] / 8000);
-      if (newMilk > 0) {
-        state.milk += newMilk;
-        state.cowTimers[index] %= 8000;
-        changed = true;
+      const produced = Math.floor(state.cowTimers[index] / ANIMAL_PRODUCTION_MS.milk);
+      if (produced > 0) {
+        state.cowTimers[index] %= ANIMAL_PRODUCTION_MS.milk;
+        const newMilk = Math.min(produced, Math.max(0, ANIMAL_PICKUP_LIMITS.milk - state.milk));
+        if (newMilk > 0) {
+          state.milk += newMilk;
+          changed = true;
+        }
       }
     });
 
     state.sheepTimers.forEach((timer, index) => {
       state.sheepTimers[index] += elapsed;
-      const newWool = Math.floor(state.sheepTimers[index] / 10000);
-      if (newWool > 0) {
-        state.wool += newWool;
-        state.sheepTimers[index] %= 10000;
-        changed = true;
+      const produced = Math.floor(state.sheepTimers[index] / ANIMAL_PRODUCTION_MS.wool);
+      if (produced > 0) {
+        state.sheepTimers[index] %= ANIMAL_PRODUCTION_MS.wool;
+        const newWool = Math.min(produced, Math.max(0, ANIMAL_PICKUP_LIMITS.wool - state.wool));
+        if (newWool > 0) {
+          state.wool += newWool;
+          changed = true;
+        }
       }
     });
 
@@ -3575,14 +3370,10 @@
     updateEvents(nowMs);
     autoInteractNearby(nowMs);
     const moving = updateMovement(deltaSeconds);
-    const workerMoving = state.workerAgents.reduce(
-      (moving, worker) => updateWorker(worker, deltaSeconds) || moving,
-      false
-    );
     const tractorMoving = updateTractor(deltaSeconds);
     updateTownVisitors(deltaSeconds);
     updateVisitors(deltaSeconds);
-    if (moving || workerMoving || tractorMoving) {
+    if (moving || tractorMoving) {
       updateInteractionUI();
       if (Math.floor(timestamp / 250) !== Math.floor((timestamp - deltaSeconds * 1000) / 250)) {
         saveGame();
@@ -3602,7 +3393,6 @@
   elements.buyCow.addEventListener("click", buyCow);
   elements.buySheep.addEventListener("click", buySheep);
   elements.sellCowButton.addEventListener("click", sellCowForMeat);
-  elements.buyWorkers.addEventListener("click", () => buyUpgrade("workers", nextWorkerPrice()));
   elements.buyWatering.addEventListener("click", () => buyUpgrade("watering", 150));
   elements.buyTractor.addEventListener("click", buyTractor);
   if (elements.buyLibrary) elements.buyLibrary.addEventListener("click", () => buyBuilding("library"));
@@ -3654,7 +3444,6 @@
     state.sheep = 0; state.sheepTimers = []; state.wool = 0;
     state.businesses = createBusinessState();
     state.businessTick = 0; state.businessElapsed = 0;
-    state.workers = 0; state.workerAgents = [];
     state.watering = false;
     state.tractor = false; state.tractorVehicle = null;
     state.buildings = { library: false, burger: false, hotel: false, helipad: false };
@@ -3887,16 +3676,38 @@
   });
 
   // --- TOWNSHIP SYSTEMS: TRAIN, PLANE, HOUSES, MINE & MATCH-3 ---
-  const TOWNSHIP_KEYS = Object.keys(RESOURCE_VALUES).filter(k => k !== "carne");
+  function availableShipmentKeys() {
+    return Object.keys(RESOURCE_VALUES).filter(key => {
+      if (key === "carne") return false;
+      if (CROPS[key]) return isCropUnlocked(key);
+      if (key === "eggs") return true;
+      if (key === "lana") return state.township.level >= ANIMAL_UNLOCK_LEVEL.sheep;
+      if (key === "leche") return state.township.level >= ANIMAL_UNLOCK_LEVEL.cow;
+      return false;
+    });
+  }
+
   function makeShipment(count, minQty, maxQty) {
-    const picked = [];
-    while (picked.length < count) {
-      const k = TOWNSHIP_KEYS[Math.floor(Math.random() * TOWNSHIP_KEYS.length)];
-      if (!picked.some(p => p.key === k)) {
-        picked.push({ key: k, qty: minQty + Math.floor(Math.random() * (maxQty - minQty + 1)) });
-      }
+    const available = availableShipmentKeys();
+    for (let index = available.length - 1; index > 0; index -= 1) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [available[index], available[swapIndex]] = [available[swapIndex], available[index]];
     }
-    return picked;
+    return available.slice(0, count).map(key => ({
+      key,
+      qty: minQty + Math.floor(Math.random() * (maxQty - minQty + 1))
+    }));
+  }
+
+  function isValidShipment(cargo, expectedCount) {
+    const available = availableShipmentKeys();
+    return Array.isArray(cargo) &&
+      cargo.length === expectedCount &&
+      cargo.every(item =>
+        item && available.includes(item.key) &&
+        Number.isInteger(item.qty) && item.qty >= 1
+      ) &&
+      new Set(cargo.map(item => item.key)).size === expectedCount;
   }
   let trainCargo = makeShipment(2, 2, 5);
   let planeCargo = makeShipment(3, 3, 6);
@@ -4463,8 +4274,8 @@
   }
   if (elements.upgradeBarnBtn) {
     elements.upgradeBarnBtn.addEventListener("click", () => {
-      const barnCap = state.township.barnCapacity || 60;
-      const steps = Math.max(1, Math.floor((barnCap - 30) / 30));
+      const barnCap = state.township.barnCapacity || 150;
+      const steps = Math.max(1, Math.floor((barnCap - 150) / 30) + 1);
       const barnMats = { bricks: 1 + steps, glass: 1 + steps, tools: 2 + steps };
       if (!hasMaterials(barnMats)) return;
       spendMaterials(barnMats);
@@ -4605,11 +4416,16 @@
     if (pendingSaveData.villageOrders && pendingSaveData.villageOrders.length === 3) {
       pendingSaveData.villageOrders.forEach((o, i) => { if (o && o.key) villageOrders[i] = o; });
     }
-    if (pendingSaveData.trainCargo && pendingSaveData.trainCargo.length) trainCargo = pendingSaveData.trainCargo;
-    if (pendingSaveData.planeCargo && pendingSaveData.planeCargo.length) planeCargo = pendingSaveData.planeCargo;
+    if (isValidShipment(pendingSaveData.trainCargo, 2)) trainCargo = pendingSaveData.trainCargo;
+    else trainCargo = makeShipment(2, 2, 5);
+    if (isValidShipment(pendingSaveData.planeCargo, 3)) planeCargo = pendingSaveData.planeCargo;
+    else planeCargo = makeShipment(3, 3, 6);
     if (pendingSaveData.activeShopComandas) {
       Object.entries(pendingSaveData.activeShopComandas).forEach(([k, rec]) => {
-        if (rec && rec.name && rec.items && SHOP_RECIPES[k]) activeShopComandas[k] = rec;
+        if (SHOP_RECIPES[k] && SHOP_RECIPES[k].some(recipe =>
+          rec && rec.name === recipe.name &&
+          JSON.stringify(rec.items) === JSON.stringify(recipe.items)
+        )) activeShopComandas[k] = rec;
       });
     }
   }

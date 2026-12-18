@@ -83,8 +83,8 @@
       { name: "Estofado de la granja",      items: { cow: 1, verduras: 2, papas: 3 } }
     ],
     clothing: [
-      { name: "Bufanda y gorro", items: { lana: 2 } },
-      { name: "Abrigo de lana",  items: { lana: 4 } }
+      { name: "Abrigo de lana", items: { lana: 3 } },
+      { name: "Manta de lana",  items: { lana: 6 } }
     ],
     florist: [
       { name: "Ramo Silvestre",  items: { rosas: 2, margaritas: 3 } },

@@ -55,7 +55,7 @@
       </div>
       <div class="stat-pill inventory-pill" id="barn-pill">
         <span aria-hidden="true">🏠</span>
-        <span id="inventory-total">Granero: 0 / 60</span>
+        <span id="inventory-total">Granero: 0 / 150</span>
       </div>
       <div class="stat-pill event-pill" id="event-pill" hidden>
         <span aria-hidden="true">⚡</span>
@@ -88,7 +88,6 @@
           <canvas id="farm-canvas" role="img" aria-label="Granja tridimensional. Muévete con WASD o las flechas y pulsa E para interactuar."></canvas>
           <div class="world-label world-label-player">TÚ 🧑‍🌾</div>
           <div class="world-label world-label-market">VENTA 💰</div>
-          <div class="world-label world-label-worker" id="worker-label" hidden>OPERARIOS 1 🧑‍🌾</div>
           <div class="world-label world-label-tractor" id="tractor-label" hidden>TRACTOR DORADO 🚜</div>
           <div class="world-label world-label-customers" id="visitor-label" hidden>CLIENTES 🛍️</div>
           <div class="world-label world-label-town">PUEBLO → 🏘️</div>
@@ -143,7 +142,7 @@
           </div>
           <div class="seed-picker" id="seed-picker" aria-label="Elegir semilla"></div>
         </div>
-        <p class="tiny-note game-instructions">Estilo Farm Valley: camina cerca de parcelas, animales o tiendas para sembrar, recoger y vender automáticamente (o haz clic en los carteles / pulsa E).</p>
+        <p class="tiny-note game-instructions">Acércate a las parcelas para sembrar o cosechar; los animales se recogen por tandas con E o desde su cartel. Vende tus productos en el puesto.</p>
         <button class="buy-plot-button" id="buy-plot">
           <span class="button-icon" aria-hidden="true">➕</span>
           <span><strong>Comprar parcela</strong><small id="plot-price">50 €</small></span>
@@ -179,7 +178,7 @@
           <button class="action-button chicken-button" id="buy-hen" aria-label="Comprar gallinas">
             <span aria-hidden="true">🐣</span> Comprar 1 gallina <strong>30 €</strong>
           </button>
-          <p class="tiny-note">Elige arriba x1, x5, x10 o MAX (30 € cada gallina). Cada gallina pone un huevo cada 5 segundos y cada huevo vale 20 €.</p>
+          <p class="tiny-note">Elige arriba x1, x5, x10 o MAX (30 € cada gallina). Cada gallina pone un huevo cada 8 segundos y cada huevo vale 20 €.</p>
         </section>
 
         <section class="panel livestock-panel" id="livestock-panel">
@@ -205,7 +204,7 @@
             </div>
             <button class="upgrade-button" id="buy-sheep" aria-label="Comprar una oveja por 130 euros">130 €</button>
           </article>
-          <p class="tiny-note">Cada vaca da leche cada 8 segundos y cada oveja produce lana cada 10 segundos. En el restaurante puedes cambiar una vaca por carne.</p>
+          <p class="tiny-note">Cada vaca produce leche cada 10 segundos y cada oveja lana cada 10 segundos. En el restaurante puedes cambiar una vaca por carne.</p>
         </section>
 
         <section class="panel orders-panel" id="orders-panel">
@@ -225,7 +224,7 @@
               <h2>Tiendas del pueblo <span aria-hidden="true">🏘️</span></h2>
             </div>
           </div>
-          <p class="town-instructions">Los operarios abastecen automáticamente las tiendas con sus productos. También puedes ir por el camino de la derecha y pulsar E para entregar productos a mano.</p>
+          <p class="town-instructions">Recoge tus productos y usa los pedidos de cada tienda para transformarlos en artículos y cobrar la recompensa.</p>
           <article class="business-row business-bakery">
             <span class="business-icon" aria-hidden="true">🥖</span>
             <div><strong>Panadería</strong><span id="bakery-status">Harina, pan y tartas: 0</span></div>
@@ -268,11 +267,12 @@
             <span>🛠️ <strong id="mat-tools">0</strong></span>
             <span>🪙 <strong id="mat-ingots">0</strong> lingotes</span>
           </div>
+          <p class="inventory-breakdown" id="inventory-breakdown" aria-live="polite">Granero vacío</p>
           <div class="township-grid">
             <article class="upgrade-card">
               <div class="upgrade-icon" aria-hidden="true">🏠</div>
               <div class="upgrade-info">
-                <strong>Granero (<span id="barn-cap-label">60</span> cap.)</strong>
+                <strong>Granero (<span id="barn-cap-label">150</span> cap.)</strong>
                 <span id="barn-upgrade-desc">Amplía +30 espacios con materiales del tren.</span>
               </div>
               <button class="upgrade-button" id="upgrade-barn-btn">2🧱 2🪟 3🛠️</button>
@@ -281,7 +281,7 @@
               <div class="upgrade-icon" aria-hidden="true">🚂</div>
               <div class="upgrade-info">
                 <strong>Estación de Tren</strong>
-                <span id="train-status">Carga mercancía para traer materiales de construcción.</span>
+                <span id="train-status">Completa la carga indicada y envía el tren. Al volver, pulsa «Recoger tren» para recibir materiales.</span>
               </div>
               <button class="upgrade-button" id="train-button">Enviar tren</button>
             </article>
@@ -407,14 +407,6 @@
           </div>
           <div class="upgrade-list">
             <article class="upgrade-card">
-              <div class="upgrade-icon worker-icon" aria-hidden="true">🧑‍🌾</div>
-              <div class="upgrade-info">
-                <strong>Operarios</strong>
-                <span id="worker-description">Recogen cosechas, huevos, leche y lana, y abastecen las tiendas.</span>
-              </div>
-              <button class="upgrade-button" id="buy-workers" aria-label="Contratar un operario por 80 euros">80 €</button>
-            </article>
-            <article class="upgrade-card">
               <div class="upgrade-icon water-icon" aria-hidden="true">💧</div>
               <div class="upgrade-info">
                 <strong>Regador automático</strong>
@@ -439,7 +431,7 @@
               <button class="upgrade-button gold-button" id="prestige-button" disabled>Renacer</button>
             </article>
           </div>
-          <p class="tiny-note">Contrata hasta 10 operarios. Siembran el cultivo seleccionado en parcelas libres cuando hay dinero para semillas; el precio de cada contrato aumenta. No hay pagos reales.</p>
+          <p class="tiny-note">Tú decides qué sembrar, cuándo recoger y qué productos reservar para pedidos o para el tren. No hay pagos reales.</p>
         </section>
       </aside>
     </div>

@@ -176,7 +176,6 @@ h2 { margin: 0; color: #36513b; font-size: 21px; line-height: 1.2; }
 }
 .world-label-player { left: 11px; }
 .world-label-market { right: 11px; color: #8d6a25; }
-.world-label-worker { left: 50%; transform: translateX(-50%); background: rgba(235, 248, 220, .92); }
 .world-label-tractor { top: 42px; left: 50%; transform: translateX(-50%); background: rgba(255, 241, 194, .94); color: #8d681c; }
 .world-label-customers { top: auto; bottom: 11px; left: 11px; color: #8a5d7c; }
 .world-label-town { top: 11px; right: 104px; color: #5d7087; background: rgba(235, 244, 255, .9); }
@@ -1004,6 +1003,14 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   border: 1px solid rgba(61, 125, 52, 0.18);
   font-size: 0.85rem;
   margin-bottom: 0.65rem;
+}
+
+.inventory-breakdown {
+  margin: 0 0 1rem;
+  color: #66745f;
+  font-size: 0.82rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .township-grid {
