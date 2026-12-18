@@ -6,6 +6,7 @@
     lechugas:   { name: "Lechugas",   icon: "🥬", cost: 8,  growMs: 5000, value: 22, color: [0.35, 0.68, 0.28], category: "food",   unlockLevel: 2 },
     tomates:    { name: "Tomates",    icon: "🍅", cost: 12, growMs: 6500, value: 30, color: [0.88, 0.22, 0.16], category: "food",   unlockLevel: 3 },
     papas:      { name: "Papas",      icon: "🥔", cost: 10, growMs: 7000, value: 28, color: [0.66, 0.48, 0.27], category: "food",   unlockLevel: 3 },
+    algodon:    { name: "Algodón",    icon: "🌱", cost: 16, growMs: 8500, value: 48, color: [0.90, 0.93, 0.86], category: "food",   unlockLevel: 4 },
     rosas:      { name: "Rosas",      icon: "🌹", cost: 15, growMs: 8000, value: 45, color: [0.91, 0.20, 0.36], category: "flower", unlockLevel: 1 },
     margaritas: { name: "Margaritas", icon: "🌼", cost: 10, growMs: 5500, value: 30, color: [0.99, 0.96, 0.82], category: "flower", unlockLevel: 1 },
     claveles:   { name: "Claveles",   icon: "🌺", cost: 12, growMs: 6500, value: 36, color: [0.95, 0.32, 0.55], category: "flower", unlockLevel: 2 },
@@ -84,7 +85,8 @@
     ],
     clothing: [
       { name: "Abrigo de lana", items: { lana: 3 } },
-      { name: "Manta de lana",  items: { lana: 6 } }
+      { name: "Manta de lana",  items: { lana: 6 } },
+      { name: "Bufanda de algodón", items: { lana: 3, algodon: 2 } }
     ],
     florist: [
       { name: "Ramo Silvestre",  items: { rosas: 2, margaritas: 3 } },

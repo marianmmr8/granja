@@ -13,7 +13,7 @@
   <title>La granjita feliz</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
   <header class="topbar">
@@ -157,7 +157,7 @@
               <p class="eyebrow">Cacareo y alegría</p>
               <h2>Gallinero <span aria-hidden="true">🐔</span></h2>
             </div>
-            <div class="bulk-buy-bar" role="group" aria-label="Cantidad de compra">
+            <div class="bulk-buy-bar" role="group" aria-label="Cantidad de compra de animales">
               <button type="button" class="bulk-btn selected" data-bulk="1">x1</button>
               <button type="button" class="bulk-btn" data-bulk="5">x5</button>
               <button type="button" class="bulk-btn" data-bulk="10">x10</button>
@@ -204,7 +204,7 @@
             </div>
             <button class="upgrade-button" id="buy-sheep" aria-label="Comprar una oveja por 130 euros">130 €</button>
           </article>
-          <p class="tiny-note">Cada vaca produce leche cada 10 segundos y cada oveja lana cada 10 segundos. En el restaurante puedes cambiar una vaca por carne.</p>
+          <p class="tiny-note">El selector x1, x5, x10 o MAX de arriba también sirve para vacas y ovejas. Cada vaca produce leche cada 10 segundos y cada oveja lana cada 10 segundos. En el restaurante puedes cambiar una vaca por carne.</p>
         </section>
 
         <section class="panel orders-panel" id="orders-panel">
@@ -225,6 +225,7 @@
             </div>
           </div>
           <p class="town-instructions">Recoge tus productos y usa los pedidos de cada tienda para transformarlos en artículos y cobrar la recompensa.</p>
+          <div class="business-production-list" id="business-production-list"></div>
           <article class="business-row business-bakery">
             <span class="business-icon" aria-hidden="true">🥖</span>
             <div><strong>Panadería</strong><span id="bakery-status">Harina, pan y tartas: 0</span></div>
@@ -241,7 +242,7 @@
             <span class="business-icon" aria-hidden="true">💐</span>
             <div><strong>Floristería</strong><span id="florist-status">Ramos preparados: 0</span></div>
           </article>
-          <p class="tiny-note">Cereales, leche y huevos abastecen la panadería · alimentos y carne, el restaurante · lana, la tienda de ropa · las 9 flores (rosas, claveles, tulipanes, girasoles, lavanda, margaritas, orquídeas, lirios y amapolas), la floristería.</p>
+          <p class="tiny-note">Cereales, leche y huevos abastecen la panadería · alimentos y carne, el restaurante · lana y algodón, la tienda de ropa · las 9 flores (rosas, claveles, tulipanes, girasoles, lavanda, margaritas, orquídeas, lirios y amapolas), la floristería.</p>
         </section>
 
         <section class="panel missions-panel" id="missions-panel">
@@ -532,8 +533,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/api/config.js"></script>
   <script src="js/supabase.js"></script>
-  <script src="js/data.js?v=22"></script>
+  <script src="js/data.js?v=23"></script>
   <script src="js/math3d.js?v=22"></script>
-  <script src="script.js?v=24"></script>
+  <script src="script.js?v=26"></script>
 </body>
 </html>

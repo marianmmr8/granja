@@ -108,15 +108,27 @@
   const BUSINESS_SUPPLIES = {
     bakery: ["cereales", "eggs", "leche", "maiz"],
     restaurant: ["verduras", "tomates", "lechugas", "papas", "eggs"],
-    clothing: ["lana"],
+    clothing: ["lana", "algodon"],
     florist: ["rosas", "claveles", "tulipanes", "girasoles", "lavanda", "margaritas", "orquideas", "lirios", "amapolas"]
+  };
+  const BUSINESS_PRODUCTION_MS = {
+    bakery: 12000,
+    restaurant: 15000,
+    clothing: 10000,
+    florist: 8000,
+    burger: 14000,
+    hotel: 16000,
+    helipad: 18000
   };
   function createBusinessState() {
     return {
-      bakery: { stock: { cereales: 0, eggs: 0, leche: 0, harina: 0 }, products: { pan: 0, tartas: 0 }, sold: { pan: 0, tartas: 0 } },
-      restaurant: { stock: { carne: 0, tomates: 0, lechugas: 0, papas: 0, eggs: 0 }, products: { platos: 0 }, sold: 0 },
-      clothing: { stock: { lana: 0 }, products: { ropa: 0 }, sold: 0 },
-      florist: { stock: { rosas: 0, claveles: 0, tulipanes: 0, girasoles: 0, lavanda: 0, margaritas: 0, orquideas: 0, lirios: 0, amapolas: 0 }, products: { ramos: 0 }, sold: 0 }
+      bakery: { stock: { cereales: 0, eggs: 0, leche: 0, harina: 0 }, products: { pan: 0, tartas: 0 }, queue: [], sold: { pan: 0, tartas: 0 } },
+      restaurant: { stock: { carne: 0, tomates: 0, lechugas: 0, papas: 0, eggs: 0 }, products: { platos: 0 }, queue: [], sold: 0 },
+      clothing: { stock: { lana: 0 }, products: { ropa: 0 }, queue: [], sold: 0 },
+      florist: { stock: { rosas: 0, claveles: 0, tulipanes: 0, girasoles: 0, lavanda: 0, margaritas: 0, orquideas: 0, lirios: 0, amapolas: 0 }, products: { ramos: 0 }, queue: [], sold: 0 },
+      burger: { products: { platos: 0 }, queue: [], sold: 0 },
+      hotel: { products: { platos: 0 }, queue: [], sold: 0 },
+      helipad: { products: { platos: 0 }, queue: [], sold: 0 }
     };
   }
   const PLOT_SPOTS = [
@@ -271,6 +283,7 @@
     restaurantStatus: document.getElementById("restaurant-status"),
     clothingStatus: document.getElementById("clothing-status"),
     floristStatus: document.getElementById("florist-status"),
+    businessProductionList: document.getElementById("business-production-list"),
     ordersList: document.getElementById("orders-list"),
     sellCowButton: document.getElementById("sell-cow-button"),
     visitorLabel: document.getElementById("visitor-label"),
@@ -584,22 +597,41 @@
         bakery: {
           stock: { ...defBiz.bakery.stock, ...(sb.bakery && sb.bakery.stock) },
           products: { ...defBiz.bakery.products, ...(sb.bakery && sb.bakery.products) },
+          queue: Array.isArray(sb.bakery && sb.bakery.queue) ? sb.bakery.queue : [],
           sold: { ...defBiz.bakery.sold, ...(sb.bakery && sb.bakery.sold) }
         },
         restaurant: {
           stock: { ...defBiz.restaurant.stock, ...(sb.restaurant && sb.restaurant.stock) },
           products: { ...defBiz.restaurant.products, ...(sb.restaurant && sb.restaurant.products) },
+          queue: Array.isArray(sb.restaurant && sb.restaurant.queue) ? sb.restaurant.queue : [],
           sold: sb.restaurant && Number.isInteger(sb.restaurant.sold) ? sb.restaurant.sold : 0
         },
         clothing: {
           stock: { ...defBiz.clothing.stock, ...(sb.clothing && sb.clothing.stock) },
           products: { ...defBiz.clothing.products, ...(sb.clothing && sb.clothing.products) },
+          queue: Array.isArray(sb.clothing && sb.clothing.queue) ? sb.clothing.queue : [],
           sold: sb.clothing && Number.isInteger(sb.clothing.sold) ? sb.clothing.sold : 0
         },
         florist: {
           stock: { ...defBiz.florist.stock, ...(sb.florist && sb.florist.stock) },
           products: { ...defBiz.florist.products, ...(sb.florist && sb.florist.products) },
+          queue: Array.isArray(sb.florist && sb.florist.queue) ? sb.florist.queue : [],
           sold: sb.florist && Number.isInteger(sb.florist.sold) ? sb.florist.sold : 0
+        },
+        burger: {
+          products: { ...defBiz.burger.products, ...(sb.burger && sb.burger.products) },
+          queue: Array.isArray(sb.burger && sb.burger.queue) ? sb.burger.queue : [],
+          sold: sb.burger && Number.isInteger(sb.burger.sold) ? sb.burger.sold : 0
+        },
+        hotel: {
+          products: { ...defBiz.hotel.products, ...(sb.hotel && sb.hotel.products) },
+          queue: Array.isArray(sb.hotel && sb.hotel.queue) ? sb.hotel.queue : [],
+          sold: sb.hotel && Number.isInteger(sb.hotel.sold) ? sb.hotel.sold : 0
+        },
+        helipad: {
+          products: { ...defBiz.helipad.products, ...(sb.helipad && sb.helipad.products) },
+          queue: Array.isArray(sb.helipad && sb.helipad.queue) ? sb.helipad.queue : [],
+          sold: sb.helipad && Number.isInteger(sb.helipad.sold) ? sb.helipad.sold : 0
         }
       };
       state.businessTick = Number.isInteger(saved.businessTick) && saved.businessTick >= 0 ? saved.businessTick : 0;
@@ -819,12 +851,18 @@
       : `${state.milk} ${state.milk === 1 ? "litro listo" : "litros listos"} en el establo.`;
     elements.buyCow.textContent = cowLocked ? `🔒 Nv.${ANIMAL_UNLOCK_LEVEL.cow}` : (cowCount > 1 ? `${cowCount}x · ${euro(cowCount * 180)}` : "180 €");
     elements.buyCow.disabled = cowLocked || state.money < cowCount * 180;
+    elements.buyCow.setAttribute("aria-label", cowLocked
+      ? `Vacas desbloqueables al Nivel ${ANIMAL_UNLOCK_LEVEL.cow}`
+      : `Comprar ${cowCount} ${cowCount === 1 ? "vaca" : "vacas"} por ${euro(cowCount * 180)}`);
     elements.sheepCount.textContent = String(state.sheep);
     elements.sheepStatus.textContent = sheepLocked
       ? `🔒 Se desbloquea al Nivel ${ANIMAL_UNLOCK_LEVEL.sheep}.`
       : `${state.wool} ${state.wool === 1 ? "vellón listo" : "vellones listos"} en la pradera.`;
     elements.buySheep.textContent = sheepLocked ? `🔒 Nv.${ANIMAL_UNLOCK_LEVEL.sheep}` : (sheepCount > 1 ? `${sheepCount}x · ${euro(sheepCount * 130)}` : "130 €");
     elements.buySheep.disabled = sheepLocked || state.money < sheepCount * 130;
+    elements.buySheep.setAttribute("aria-label", sheepLocked
+      ? `Ovejas desbloqueables al Nivel ${ANIMAL_UNLOCK_LEVEL.sheep}`
+      : `Comprar ${sheepCount} ${sheepCount === 1 ? "oveja" : "ovejas"} por ${euro(sheepCount * 130)}`);
     elements.buyHen.innerHTML = `<span aria-hidden="true">🐣</span> Comprar ${henCount} ${henCount === 1 ? "gallina" : "gallinas"} <strong>${euro(henCount * 30)}</strong>`;
     elements.buyHen.disabled = state.money < henCount * 30;
     refreshSeedButtons();
@@ -846,10 +884,11 @@
     const clothing = state.businesses.clothing;
     const florist = state.businesses.florist;
     const bakerySold = (bakery.sold.pan || 0) + (bakery.sold.tartas || 0);
-    elements.bakeryStatus.textContent = `Receta activa: ${activeShopComandas.bakery.name} · Completados: ${bakerySold}`;
-    elements.restaurantStatus.textContent = `Receta activa: ${activeShopComandas.restaurant.name} · Completados: ${restaurant.sold}`;
-    elements.clothingStatus.textContent = `Receta activa: ${activeShopComandas.clothing.name} · Completados: ${clothing.sold}`;
-    elements.floristStatus.textContent = `Receta activa: ${activeShopComandas.florist.name} · Completados: ${florist.sold}`;
+    elements.bakeryStatus.textContent = `Cola: ${bakery.queue.length}/3 · Entregados: ${bakerySold}`;
+    elements.restaurantStatus.textContent = `Cola: ${restaurant.queue.length}/3 · Entregados: ${restaurant.sold}`;
+    elements.clothingStatus.textContent = `Cola: ${clothing.queue.length}/3 · Entregados: ${clothing.sold}`;
+    elements.floristStatus.textContent = `Cola: ${florist.queue.length}/3 · Entregados: ${florist.sold}`;
+    renderBusinessProduction();
     renderOrders();
     const invNow = inventoryCount();
     const barnCap = state.township.barnCapacity || 150;
@@ -977,7 +1016,7 @@
   function getBulkCount(unitCost) {
     const affordable = Math.floor(state.money / unitCost);
     if (bulkMode === "max") return Math.max(1, affordable);
-    return bulkMode;
+    return Number.isInteger(bulkMode) && bulkMode > 0 ? bulkMode : 1;
   }
 
   function triggerPrestige() {
@@ -2349,76 +2388,20 @@
     return true;
   }
 
-  function processBusinesses() {
-    const bakery = state.businesses.bakery;
-    if (bakery.stock.harina > 0 && bakery.stock.eggs > 0 && bakery.stock.leche > 0) {
-      bakery.stock.harina -= 1;
-      bakery.stock.eggs -= 1;
-      bakery.stock.leche -= 1;
-      bakery.products.tartas += 1;
-    } else if (bakery.stock.harina > 0 && bakery.stock.leche > 0) {
-      bakery.stock.harina -= 1;
-      bakery.stock.leche -= 1;
-      bakery.products.pan += 1;
-    } else if (bakery.stock.cereales > 0) {
-      bakery.stock.cereales -= 1;
-      bakery.stock.harina += 1;
-    }
-
-    const restaurant = state.businesses.restaurant;
-    if (
-      restaurant.stock.carne > 0 &&
-      restaurant.stock.tomates > 0 &&
-      restaurant.stock.lechugas > 0 &&
-      restaurant.stock.papas > 0 &&
-      restaurant.stock.eggs > 0
-    ) {
-      restaurant.stock.carne -= 1;
-      restaurant.stock.tomates -= 1;
-      restaurant.stock.lechugas -= 1;
-      restaurant.stock.papas -= 1;
-      restaurant.stock.eggs -= 1;
-      restaurant.products.platos += 1;
-    }
-
-    const clothing = state.businesses.clothing;
-    if (clothing.stock.lana >= 2) {
-      clothing.stock.lana -= 2;
-      clothing.products.ropa += 1;
-    }
-
-    const florist = state.businesses.florist;
-    const flowerKey = BUSINESS_SUPPLIES.florist.find(key => florist.stock[key] > 0);
-    if (flowerKey) {
-      florist.stock[flowerKey] -= 1;
-      florist.products.ramos += 1;
-    }
-  }
-
-  function sellShopProducts() {
-    const bakery = state.businesses.bakery;
-    if (bakery.products.tartas > 0) {
-      bakery.products.tartas -= 1;
-      bakery.sold.tartas += 1;
-    } else if (bakery.products.pan > 0) {
-      bakery.products.pan -= 1;
-      bakery.sold.pan += 1;
-    }
-    const restaurant = state.businesses.restaurant;
-    if (restaurant.products.platos > 0) {
-      restaurant.products.platos -= 1;
-      restaurant.sold += 1;
-    }
-    const clothing = state.businesses.clothing;
-    if (clothing.products.ropa > 0) {
-      clothing.products.ropa -= 1;
-      clothing.sold += 1;
-    }
-    const florist = state.businesses.florist;
-    if (florist.products.ramos > 0) {
-      florist.products.ramos -= 1;
-      florist.sold += 1;
-    }
+  function processBusinessQueues(elapsed) {
+    let changed = false;
+    Object.values(state.businesses).forEach(business => {
+      if (!Array.isArray(business.queue)) business.queue = [];
+      if (business.queue.length > 0) {
+        business.queue[0].remainingMs = Math.max(0, business.queue[0].remainingMs - elapsed);
+      }
+      while (business.queue.length > 0 && business.queue[0].remainingMs <= 0) {
+        const finished = business.queue.shift();
+        business.products[finished.productKey] = (business.products[finished.productKey] || 0) + 1;
+        changed = true;
+      }
+    });
+    return changed;
   }
 
   function drawConstructionSite(x, z, w = 4.6, d = 4.2) {
@@ -2786,6 +2769,103 @@
     Object.keys(SHOP_RECIPES).map(kind => [kind, SHOP_RECIPES[kind][0]])
   );
 
+  function selectShopRecipe(kind, recipe) {
+    if (!SHOP_RECIPES[kind] || !SHOP_RECIPES[kind].includes(recipe)) return;
+    activeShopComandas[kind] = recipe;
+    updateHud();
+    saveGame();
+  }
+
+  function renderBusinessProduction() {
+    const container = elements.businessProductionList;
+    if (!container) return;
+    container.replaceChildren();
+
+    Object.keys(CITY_SHOPS).forEach(kind => {
+      const business = state.businesses[kind];
+      const activeRecipe = activeShopComandas[kind];
+      const productKey = productionProductKey(kind, activeRecipe);
+      const productCount = business.products[productKey] || 0;
+      const card = document.createElement("article");
+      card.className = "business-production-card";
+
+      const heading = document.createElement("div");
+      heading.className = "business-production-heading";
+      const title = document.createElement("strong");
+      title.textContent = `${CITY_SHOPS[kind].icon} ${CITY_SHOPS[kind].name}`;
+      const status = document.createElement("span");
+      status.textContent = `Producto listo: ${productCount}`;
+      heading.append(title, status);
+
+      const recipeChoices = document.createElement("div");
+      recipeChoices.className = "recipe-choice-list";
+      SHOP_RECIPES[kind].forEach(recipe => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `recipe-choice${recipe === activeRecipe ? " active" : ""}`;
+        button.textContent = recipe.name;
+        button.disabled = recipe === activeRecipe;
+        button.addEventListener("click", () => selectShopRecipe(kind, recipe));
+        recipeChoices.appendChild(button);
+      });
+
+      const ingredients = document.createElement("div");
+      ingredients.className = "production-ingredients";
+      Object.entries(activeRecipe.items).forEach(([key, qty]) => {
+        const chip = document.createElement("span");
+        const have = haveForRecipeKey(key);
+        chip.className = have >= qty ? "ready" : "missing";
+        chip.textContent = `${key === "cow" ? "🐄" : RESOURCE_ICONS[key]} ${have}/${qty}`;
+        ingredients.appendChild(chip);
+      });
+
+      const queue = document.createElement("div");
+      queue.className = "production-queue";
+      if (business.queue.length === 0) {
+        const empty = document.createElement("span");
+        empty.className = "production-empty";
+        empty.textContent = "Cola vacía";
+        queue.appendChild(empty);
+      } else {
+        business.queue.forEach((item, index) => {
+          const row = document.createElement("div");
+          row.className = "production-queue-row";
+          const label = document.createElement("span");
+          label.textContent = `${index + 1}. ${item.name}`;
+          const progress = document.createElement("div");
+          progress.className = "production-progress";
+          const fill = document.createElement("span");
+          const progressPercent = Math.max(0, Math.min(100, 100 - item.remainingMs / item.durationMs * 100));
+          fill.style.width = `${progressPercent}%`;
+          progress.appendChild(fill);
+          const time = document.createElement("small");
+          time.textContent = item.remainingMs > 0 ? `${Math.ceil(item.remainingMs / 1000)}s` : "Listo";
+          row.append(label, progress, time);
+          queue.appendChild(row);
+        });
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "production-actions";
+      const startButton = document.createElement("button");
+      startButton.type = "button";
+      startButton.className = "production-button";
+      startButton.textContent = business.queue.length >= 3 ? "Cola llena" : "➕ Añadir a la cola";
+      startButton.disabled = !canStartProduction(kind);
+      startButton.addEventListener("click", () => startShopProduction(kind));
+      const deliverButton = document.createElement("button");
+      deliverButton.type = "button";
+      deliverButton.className = "production-button deliver";
+      deliverButton.textContent = `✅ Entregar pedido (${euro(comandaReward(activeRecipe, kind))})`;
+      deliverButton.disabled = !canFulfillComanda(kind);
+      deliverButton.addEventListener("click", () => fulfillShopComanda(kind));
+      actions.append(startButton, deliverButton);
+
+      card.append(heading, recipeChoices, ingredients, queue, actions);
+      container.appendChild(card);
+    });
+  }
+
   function comandaReward(recipe, kind = "") {
     const base = Object.entries(recipe.items).reduce((sum, [key, qty]) => {
       const unit = key === "cow" ? 220 : (RESOURCE_VALUES[key] || 20);
@@ -2802,12 +2882,28 @@
   function canFulfillComanda(kind) {
     const recipe = activeShopComandas[kind];
     if (!recipe) return false;
+    const productKey = productionProductKey(kind, recipe);
+    return (state.businesses[kind].products[productKey] || 0) > 0;
+  }
+
+  function productionProductKey(kind, recipe) {
+    if (kind === "bakery") return recipe.name.includes("Tarta") ? "tartas" : "pan";
+    if (kind === "restaurant") return "platos";
+    if (kind === "clothing") return "ropa";
+    if (kind === "florist") return "ramos";
+    if (kind === "burger" || kind === "hotel" || kind === "helipad") return "platos";
+    return "";
+  }
+
+  function canStartProduction(kind) {
+    const recipe = activeShopComandas[kind];
+    if (!recipe || state.businesses[kind].queue.length >= 3) return false;
     return Object.entries(recipe.items).every(([key, qty]) => haveForRecipeKey(key) >= qty);
   }
 
-  function fulfillShopComanda(kind) {
+  function startShopProduction(kind) {
     const recipe = activeShopComandas[kind];
-    if (!recipe || !canFulfillComanda(kind)) return;
+    if (!recipe || !canStartProduction(kind)) return false;
     Object.entries(recipe.items).forEach(([key, qty]) => {
       if (key === "cow") {
         state.cows -= qty;
@@ -2816,9 +2912,29 @@
         state.inventory[key] -= qty;
       }
     });
+    const durationMs = BUSINESS_PRODUCTION_MS[kind];
+    state.businesses[kind].queue.push({
+      name: recipe.name,
+      productKey: productionProductKey(kind, recipe),
+      remainingMs: durationMs,
+      durationMs
+    });
+    const shopName = CITY_SHOPS[kind] ? CITY_SHOPS[kind].name : TOWN_BUILDINGS[kind].name;
+    announce(`➕ "${recipe.name}" añadido a la cola de ${shopName}.`);
+    updateHud();
+    updateInteractionUI();
+    saveGame();
+    return true;
+  }
+
+  function fulfillShopComanda(kind) {
+    const recipe = activeShopComandas[kind];
+    if (!recipe || !canFulfillComanda(kind)) return;
+    const productKey = productionProductKey(kind, recipe);
+    state.businesses[kind].products[productKey] -= 1;
     const reward = comandaReward(recipe, kind);
     earnMoney(reward);
-    if (kind === "bakery") state.businesses.bakery.sold.tartas += 1;
+    if (kind === "bakery") state.businesses.bakery.sold[productKey] += 1;
     else if (state.businesses[kind]) state.businesses[kind].sold += 1;
     const pool = SHOP_RECIPES[kind];
     const next = pool[Math.floor(Math.random() * pool.length)];
@@ -2957,15 +3073,16 @@
       const shop = CITY_SHOPS[id] || TOWN_BUILDINGS[id];
       const recipe = activeShopComandas[id];
       const reward = comandaReward(recipe, id);
-      const readyComanda = canFulfillComanda(id);
+      const productReady = canFulfillComanda(id);
+      const canStart = canStartProduction(id);
       const looseCount = BUSINESS_SUPPLIES[id]
         ? BUSINESS_SUPPLIES[id].reduce((sum, k) => sum + (state.inventory[k] || 0), 0)
         : 0;
       const iconMap = { florist: "💐", restaurant: "🍲", bakery: "🥖", clothing: "🧵", burger: "🍔", hotel: "🏨", helipad: "🚁" };
       elements.zonePopoverTitle.textContent = `${iconMap[id] || "🏪"} ${shop.name[0].toUpperCase() + shop.name.slice(1)}`;
-      addLine(readyComanda
-        ? `✅ ¡Listo para elaborar y vender "${recipe.name}" (${euro(reward)})!`
-        : `📋 Falta para elaborar "${recipe.name}" (${euro(reward)}):`, readyComanda);
+      addLine(productReady
+        ? `✅ Producto listo para entregar "${recipe.name}" (${euro(reward)}).`
+        : `📋 Falta para elaborar "${recipe.name}" (${euro(reward)}):`, productReady);
       Object.entries(recipe.items).forEach(([key, qty]) => {
         const have = haveForRecipeKey(key);
         const missing = Math.max(0, qty - have);
@@ -2975,7 +3092,8 @@
           ? `${icon} ${label}: tienes ${have}/${qty} (faltan ${missing})`
           : `${icon} ${label}: ${have}/${qty} ✓`, have >= qty);
       });
-      addBtn(`✅ Elaborar y vender (${euro(reward)})`, !readyComanda, () => fulfillShopComanda(id));
+      addBtn(productReady ? `✅ Entregar pedido (${euro(reward)})` : `➕ Añadir a la cola`, productReady ? !productReady : !canStart,
+        () => productReady ? fulfillShopComanda(id) : startShopProduction(id));
     }
   }
 
@@ -3348,13 +3466,10 @@
       }
     });
 
-    state.businessElapsed += elapsed;
-    while (state.businessElapsed >= 2500) {
-      state.businessElapsed -= 2500;
-      state.businessTick += 1;
-      processBusinesses();
-      if (state.businessTick % 4 === 0) sellShopProducts();
-      changed = true;
+    const businessChanged = processBusinessQueues(elapsed);
+    if (businessChanged) changed = true;
+    if (Object.values(state.businesses).some(business => business.queue.length > 0)) {
+      renderBusinessProduction();
     }
 
     if (changed) {
@@ -3585,10 +3700,10 @@
     });
   }
   elements.prestigeButton.addEventListener("click", triggerPrestige);
-  document.querySelectorAll(".bulk-btn").forEach(btn => {
+  document.querySelectorAll(".bulk-btn[data-bulk]").forEach(btn => {
     btn.addEventListener("click", () => {
       bulkMode = btn.dataset.bulk === "max" ? "max" : Number(btn.dataset.bulk);
-      document.querySelectorAll(".bulk-btn").forEach(b => b.classList.toggle("selected", b === btn));
+      document.querySelectorAll(".bulk-btn[data-bulk]").forEach(b => b.classList.toggle("selected", b === btn));
       updateHud();
     });
   });

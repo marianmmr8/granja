@@ -38,7 +38,7 @@ Empiezas tu aventura con **500 €** y 2 parcelas iniciales. Tu objetivo es expa
 
 El mapa 3D está organizado en **4 zonas claras**:
 - **🐔 Oeste — Zona de animales**: Gallinero (huevos), Establo de vacas (leche y carne) y Pradera de ovejas (lana).
-- **🥕 Centro-Norte — Huerto de alimentos**: Verduras, cereales, maíz, tomates, lechugas y papas.
+- **🥕 Centro-Norte — Huerto de alimentos**: Verduras, cereales, maíz, tomates, lechugas, papas y algodón. El algodón se usa en la tienda de ropa.
 - **💐 Centro-Sur — Jardín de flores**: 9 tipos de flores (*rosas, claveles, tulipanes, girasoles, lavanda, margaritas, orquídeas, lirios y amapolas*).
 - **🏘️ Este — Avenida de negocios**: **Panadería**, **Restaurante**, **Tienda de ropa** y **Floristería**, además del puesto de venta directa.
 

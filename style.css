@@ -747,6 +747,131 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   cursor: not-allowed;
 }
 
+.business-production-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.8rem 0;
+}
+
+.business-production-card {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border: 1px solid #dbe4d2;
+  border-radius: 14px;
+  background: #fbfcf7;
+}
+
+.business-production-heading,
+.production-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+
+.business-production-heading span,
+.production-empty {
+  color: #75806d;
+  font-size: 0.76rem;
+}
+
+.recipe-choice-list,
+.production-ingredients,
+.production-queue {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.recipe-choice {
+  border: 1px solid #d7dfcb;
+  border-radius: 9px;
+  padding: 0.4rem 0.55rem;
+  background: #fff;
+  color: #3f5140;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.recipe-choice.active {
+  border-color: #6a9c4c;
+  background: #edf7e4;
+  color: #2f6b27;
+}
+
+.production-ingredients {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.production-ingredients span {
+  padding: 0.28rem 0.42rem;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.production-ingredients .ready {
+  background: #dff3d8;
+  color: #397232;
+}
+
+.production-ingredients .missing {
+  background: #f6e8dc;
+  color: #9a5b35;
+}
+
+.production-queue-row {
+  display: grid;
+  grid-template-columns: 1fr 90px 34px;
+  align-items: center;
+  gap: 0.45rem;
+  color: #4d5d48;
+  font-size: 0.72rem;
+}
+
+.production-progress {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #dde5d5;
+}
+
+.production-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #68a84d;
+}
+
+.production-actions {
+  flex-wrap: wrap;
+}
+
+.production-button {
+  flex: 1;
+  border: 0;
+  border-radius: 9px;
+  padding: 0.48rem 0.65rem;
+  background: #4f8a3f;
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.production-button.deliver {
+  background: #3569aa;
+}
+
+.production-button:disabled {
+  background: #cbd5c0;
+  color: #6b7663;
+  cursor: not-allowed;
+}
+
 .account-pill {
   cursor: pointer;
   background: #eff6ff;
