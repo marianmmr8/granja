@@ -43,15 +43,11 @@
       </div>
       <div class="stat-pill cash-pill">
         <span aria-hidden="true">💵</span>
-        <span id="city-cash">10 Billetes</span>
+        <span id="city-cash" title="Los Billetes sirven para acelerar el tren">10 Billetes</span>
       </div>
       <div class="stat-pill goal-pill">
         <span aria-hidden="true">🎁</span>
         <span id="goal">Premio: 0 / 50.000 €</span>
-      </div>
-      <div class="stat-pill production-pill">
-        <span aria-hidden="true">📈</span>
-        <span id="production">0 €/s</span>
       </div>
       <div class="stat-pill inventory-pill" id="barn-pill">
         <span aria-hidden="true">🏠</span>
@@ -286,7 +282,7 @@
               <div class="upgrade-icon" aria-hidden="true">🚂</div>
               <div class="upgrade-info">
                 <strong>Estación de Tren</strong>
-                <span id="train-status">Completa la carga indicada y envía el tren. Al volver, pulsa «Recoger tren» para recibir materiales.</span>
+                <span id="train-status">Completa la carga indicada y envía el tren. Los Billetes sirven para acelerar su regreso (2 por aceleración).</span>
               </div>
               <button class="upgrade-button" id="train-button">Enviar tren</button>
             </article>
@@ -303,6 +299,7 @@
               <div class="upgrade-info">
                 <strong>Viviendas (<span id="houses-count">1</span>)</strong>
                 <span>Cada vivienda suma +10 población y +10% valor de pedidos.</span>
+                <span id="demand-status">Demanda actual: Baja</span>
               </div>
               <button class="upgrade-button" id="buy-house">400 €</button>
             </article>
@@ -558,6 +555,6 @@
   <script src="js/supabase.js"></script>
   <script src="js/data.js?v=23"></script>
   <script src="js/math3d.js?v=22"></script>
-  <script src="script.js?v=33"></script>
+  <script src="script.js?v=36"></script>
 </body>
 </html>

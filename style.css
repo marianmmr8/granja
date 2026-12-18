@@ -71,7 +71,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid #e8ad41; outline-offs
 }
 .money-pill { background: #fff1c8; color: #8c6313; }
 .goal-pill { background: #e8f4dc; color: #45764a; }
-.production-pill { background: #e9f1fb; color: #4a6f9c; }
 .inventory-pill { background: #f5eafa; color: #82569a; }
 
 .game-layout { width: min(1440px, calc(100% - 32px)); margin: 30px auto 0; }
@@ -531,8 +530,8 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   .game-columns { grid-template-columns: 1fr; }
   .side-column { grid-template-columns: 1fr; }
   .welcome-card { min-height: 190px; padding: 21px 20px 17px; }
-  .sun-art { right: 8%; top: 26px; font-size: 42px; }
   .progress-wrap { margin-top: 21px; }
+  .sun-art { right: 8%; top: 26px; font-size: 42px; }
   .plot-card { min-height: 166px; }
   .world-stage { height: clamp(350px, 112vw, 430px); }
   .farm-tools { align-items: flex-start; flex-wrap: wrap; }

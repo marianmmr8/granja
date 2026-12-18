@@ -382,12 +382,11 @@
   const elements = {
     money: document.getElementById("money"),
     goal: document.getElementById("goal"),
-    production: document.getElementById("production"),
-    goalProgressLabel: document.getElementById("goal-progress-label"),
-    goalProgress: document.getElementById("goal-progress"),
     plotCount: document.getElementById("plot-count"),
     plotPrice: document.getElementById("plot-price"),
     buyPlot: document.getElementById("buy-plot"),
+    goalProgressLabel: document.getElementById("goal-progress-label"),
+    goalProgress: document.getElementById("goal-progress"),
     henCount: document.getElementById("hen-count"),
     coopHensVisual: document.getElementById("coop-hens-visual"),
     eggStatus: document.getElementById("egg-status"),
@@ -427,6 +426,7 @@
     planeStatus: document.getElementById("plane-status"),
     planeButton: document.getElementById("plane-button"),
     housesCount: document.getElementById("houses-count"),
+    demandStatus: document.getElementById("demand-status"),
     buyHouse: document.getElementById("buy-house"),
     picksCount: document.getElementById("picks-count"),
     openMineBtn: document.getElementById("open-mine-btn"),
@@ -939,13 +939,6 @@
     ) * multiplier;
   }
 
-  function productionPerSecond() {
-    const income = state.hens * RESOURCE_VALUES.eggs * 1000 / ANIMAL_PRODUCTION_MS.eggs +
-      state.cows * RESOURCE_VALUES.leche * 1000 / ANIMAL_PRODUCTION_MS.milk +
-      state.sheep * RESOURCE_VALUES.lana * 1000 / ANIMAL_PRODUCTION_MS.wool;
-    return income.toFixed(1).replace(".", ",");
-  }
-
   function setUpgradeButton(button, purchased, cannotAfford, price, completed) {
     button.disabled = purchased || cannotAfford;
     button.classList.toggle("purchased", purchased);
@@ -960,7 +953,6 @@
     elements.goal.textContent = `Premio: ${Math.floor(milestoneProgress).toLocaleString("es-ES")} / ${MILESTONE_STEP.toLocaleString("es-ES")} €`;
     elements.goalProgressLabel.textContent = `${Math.floor(milestoneProgress).toLocaleString("es-ES")} / ${MILESTONE_STEP.toLocaleString("es-ES")} €`;
     elements.goalProgress.style.width = `${milestonePct}%`;
-    elements.production.textContent = `${productionPerSecond()} €/s`;
     elements.plotCount.textContent = `${state.plots.length} ${state.plots.length === 1 ? "parcela" : "parcelas"}`;
     elements.plotPrice.textContent = euro(nextPlotPrice());
     elements.buyPlot.disabled = state.money < nextPlotPrice();
@@ -1248,11 +1240,19 @@
     state.inventory[item.key] -= item.qty;
   }
 
+  function populationDemand() {
+    return Math.max(0, state.township.houses - 1);
+  }
+
   function createOrder() {
     const unlockedPool = ORDER_KEYS.filter(k => !CROPS[k] || isCropUnlocked(k));
     const pool = unlockedPool.length ? unlockedPool : ["verduras", "eggs"];
     const customer = ORDER_CUSTOMERS[Math.floor(Math.random() * ORDER_CUSTOMERS.length)];
-    const itemCount = state.township.level >= 3 && Math.random() < 0.35 ? 3 : 2;
+    const demand = populationDemand();
+    const threeItemChance = state.township.level >= 3
+      ? Math.min(0.75, 0.35 + demand * 0.08)
+      : 0;
+    const itemCount = Math.random() < threeItemChance ? 3 : 2;
     const resourceKeys = [...pool].sort(() => Math.random() - 0.5);
     const items = [];
     const includeProduct = state.township.level >= 2 && Math.random() < 0.35;
@@ -1267,6 +1267,7 @@
         productKey: ORDER_PRODUCT_META[key].productKey
       });
     }
+
     while (items.length < itemCount) {
       const key = resourceKeys.shift();
       if (!key) break;
@@ -2512,9 +2513,10 @@
 
   function updateTownVisitors(deltaSeconds) {
     const now = Date.now();
-    if (now >= nextTownVisitorAt && townVisitors.length < 4) {
+    const maxTownVisitors = Math.min(7, 4 + populationDemand());
+    if (now >= nextTownVisitorAt && townVisitors.length < maxTownVisitors) {
       townVisitors.push(createTownVisitor());
-      nextTownVisitorAt = now + 8500 + Math.random() * 6000;
+      nextTownVisitorAt = now + Math.max(4500, 8500 - populationDemand() * 700) + Math.random() * 3000;
     }
     townVisitors.forEach(visitor => {
       const shop = CITY_SHOPS[visitor.targetShop];
@@ -2540,9 +2542,10 @@
 
   function updateVisitors(deltaSeconds) {
     const now = Date.now();
-    if (now >= nextVisitorAt && visitors.length < 2) {
+    const maxMarketVisitors = Math.min(4, 2 + Math.floor(populationDemand() / 2));
+    if (now >= nextVisitorAt && visitors.length < maxMarketVisitors) {
       visitors.push(createVisitor());
-      nextVisitorAt = now + 12000 + Math.random() * 5000;
+      nextVisitorAt = now + Math.max(6000, 12000 - populationDemand() * 900) + Math.random() * 3000;
     }
     visitors.forEach((visitor, index) => {
       if (visitor.phase === "llegando") {
@@ -4114,6 +4117,11 @@
     if (elements.matTools) elements.matTools.textContent = String(ts.tools);
     if (elements.matIngots) elements.matIngots.textContent = String(ts.ingots);
     if (elements.housesCount) elements.housesCount.textContent = String(ts.houses);
+    if (elements.demandStatus) {
+      const demand = populationDemand();
+      const demandName = demand >= 5 ? "Muy alta" : demand >= 3 ? "Alta" : demand >= 1 ? "Media" : "Baja";
+      elements.demandStatus.textContent = `Demanda actual: ${demandName} · ${ts.houses * 10} habitantes`;
+    }
     if (elements.picksCount) elements.picksCount.textContent = String(ts.picks);
 
     const houseCost = 400 * ts.houses;
@@ -4264,6 +4272,7 @@
       state.money -= cost;
       state.township.houses += 1;
       addXp(25);
+      updateHud();
       announce(`🏡 ¡Nueva vivienda construida! Población: ${state.township.houses * 10}.`);
       updateHud();
       saveGame();

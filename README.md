@@ -79,9 +79,11 @@ El mapa 3D está organizado en **4 zonas claras**:
 - **🏗️ Edificios construibles**: construye en 3D la **📚 Biblioteca** (+30% ventas), **🍔 Hamburguesería**, **🏨 Hotel Rural** y **🚁 Helipuerto de Exportación** (pedidos ×2,5).
 - **🗺️ Zonas desbloqueables y paisaje animado**: explora un valle 3D con montañas nevadas, río animado con puentes y barquito, molino de viento, nubes y clima dinámico (atardecer dorado y lluvia 3D). Desbloquea la **🌉 Ribera del Río**, **🏔️ Mirador de Montaña** y **🏙️ Distrito Urbano Sur**.
 - **🚂 Estación de Tren y ✈️ Avión de Exportación**: envía cargamentos para conseguir materiales de construcción (`🧱 ladrillos`, `🪟 cristales`, `🛠️ herramientas`), picos, XP y **💵 Billetes gratis**.
+- Los Billetes no son euros: sirven para acelerar el regreso del tren, usando 2 Billetes por aceleración.
 - El tren y el avión reciben cargas aleatorias con recompensas diferentes. Las cargas especiales ofrecen más materiales, Billetes y XP.
 - La estación muestra qué productos necesita el tren y cuántos tienes; envía la carga y, cuando vuelva, pulsa **Recoger tren** para recibir los materiales.
 - **🏡 Viviendas, ⭐ Nivel y 👥 Población**: sube de nivel ganando XP y construye casas 3D para aumentar tu población e ingresos.
+- Cada nueva vivienda aumenta la población, aparece más gente en el pueblo y aumenta la demanda de pedidos. La demanda alta hace más frecuentes los pedidos de 3 ingredientes.
 - **⛏️ La Mina y Fundición**: excava cobre, plata y oro para fundir **🪙 Lingotes** que aceleran permanentemente el crecimiento de los cultivos (+15% por lingote).
 - **💎 Minijuego Match-3**: tablero jugable 6×6 integrado para ganar monedas, materiales y Billetes gratis. El objetivo es conseguir 120 puntos; el modo rápido resuelve los intercambios al instante.
 - **🎯 Misiones y logros**: retos progresivos con recompensas extra.
