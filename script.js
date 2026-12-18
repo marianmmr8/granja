@@ -160,6 +160,127 @@
     { shirt: [0.86, 0.6, 0.23], pants: [0.37, 0.41, 0.55] }
   ];
   const MILESTONE_STEP = 50000;
+  const TUTORIAL_STORAGE_KEY = "granjita-tutorial-v1";
+  const TUTORIAL_STEPS = [
+    {
+      title: "🌱 Bienvenido a La Granjita Feliz",
+      text: "Tu objetivo es cultivar, recoger productos, fabricar artículos y atender pedidos. Empieza con una parcela: elige una semilla, espera a que crezca y recógela."
+    },
+    {
+      title: "🌾 Planta y cosecha",
+      text: "Acércate a una parcela vacía y pulsa E. Elige una semilla. Cuando el cultivo esté maduro, vuelve a pulsar E para guardarlo en el granero."
+    },
+    {
+      title: "🐔 Recoge animales",
+      text: "Compra gallinas, vacas u ovejas. Acércate a su zona y pulsa E para recoger una tanda. El excedente queda esperando y el granero limita cuánto cabe."
+    },
+    {
+      title: "🏘️ Fabrica y entrega",
+      text: "Elige una receta en una tienda, añade productos a la cola y espera. Cuando termine, entrega el producto a un pedido o a la tienda para cobrar."
+    },
+    {
+      title: "🚂 Haz crecer el pueblo",
+      text: "Envía el tren para conseguir materiales, construye casas y desbloquea zonas. Usa el botón «Cómo jugar» si quieres repetir esta guía."
+    }
+  ];
+  const CONTEXT_HINTS = {
+    plot: "Las parcelas vacías sirven para plantar. Las maduras se recogen con E.",
+    coop: "Las gallinas producen huevos. Recoge hasta 12 por tanda.",
+    cowPen: "Las vacas producen leche. Recoge hasta 3 litros por tanda.",
+    sheepPen: "Las ovejas producen lana. Recoge hasta 3 vellones por tanda.",
+    market: "Aquí vendes todo el contenido del granero por monedas.",
+    bakery: "Elige una receta, añade la producción a la cola y entrega el producto.",
+    restaurant: "Elige el plato que quieres preparar y reúne sus ingredientes.",
+    clothing: "La tienda de ropa puede fabricar abrigo, manta o bufanda.",
+    florist: "Elige un ramo y reúne las flores necesarias.",
+    burger: "Construye la hamburguesería para preparar pedidos gourmet.",
+    hotel: "El hotel pide desayunos y ramos de lujo.",
+    helipad: "El helipuerto exporta pedidos con mejores recompensas."
+  };
+  let tutorialStep = 0;
+  let tutorialContextTimer = null;
+  let tutorialSeenKinds = [];
+  let tutorialDismissed = false;
+
+  function loadTutorialProgress() {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(TUTORIAL_STORAGE_KEY) || "{}");
+      tutorialDismissed = Boolean(saved.dismissed);
+      tutorialSeenKinds = Array.isArray(saved.seenKinds) ? saved.seenKinds : [];
+    } catch (error) {
+      console.warn("No se pudo leer el progreso del tutorial.", error);
+      tutorialDismissed = false;
+      tutorialSeenKinds = [];
+    }
+  }
+
+  function saveTutorialProgress() {
+    try {
+      window.localStorage.setItem(TUTORIAL_STORAGE_KEY, JSON.stringify({
+        dismissed: tutorialDismissed,
+        seenKinds: tutorialSeenKinds
+      }));
+    } catch (error) {
+      console.warn("No se pudo guardar el progreso del tutorial.", error);
+    }
+  }
+
+  function renderTutorialStep() {
+    const step = TUTORIAL_STEPS[tutorialStep];
+    if (!step || !elements.tutorialModal) return;
+    elements.tutorialTitle.textContent = step.title;
+    elements.tutorialStepText.textContent = step.text;
+    elements.tutorialProgress.replaceChildren();
+    TUTORIAL_STEPS.forEach((_, index) => {
+      const dot = document.createElement("span");
+      dot.className = index <= tutorialStep ? "active" : "";
+      elements.tutorialProgress.appendChild(dot);
+    });
+    elements.tutorialNext.textContent = tutorialStep === TUTORIAL_STEPS.length - 1
+      ? "¡Empezar a jugar!"
+      : "Siguiente";
+  }
+
+  function openTutorial() {
+    tutorialStep = 0;
+    renderTutorialStep();
+    elements.tutorialModal.hidden = false;
+  }
+
+  function closeTutorial() {
+    tutorialDismissed = true;
+    saveTutorialProgress();
+    elements.tutorialModal.hidden = true;
+  }
+
+  function showContextHint(kind) {
+    const text = CONTEXT_HINTS[kind];
+    if (!text || tutorialSeenKinds.includes(kind) || !elements.tutorialContext) return;
+    tutorialSeenKinds.push(kind);
+    saveTutorialProgress();
+    elements.tutorialContextText.textContent = text;
+    elements.tutorialContext.hidden = false;
+    if (tutorialContextTimer) window.clearTimeout(tutorialContextTimer);
+    tutorialContextTimer = window.setTimeout(() => {
+      elements.tutorialContext.hidden = true;
+    }, 8000);
+  }
+
+  function initializeTutorial() {
+    loadTutorialProgress();
+    elements.tutorialNext.addEventListener("click", () => {
+      if (tutorialStep < TUTORIAL_STEPS.length - 1) {
+        tutorialStep += 1;
+        renderTutorialStep();
+      } else {
+        closeTutorial();
+      }
+    });
+    elements.tutorialSkip.addEventListener("click", closeTutorial);
+    elements.tutorialClose.addEventListener("click", closeTutorial);
+    elements.tutorialHelpButton.addEventListener("click", openTutorial);
+    if (!tutorialDismissed) openTutorial();
+  }
   let bulkMode = 1;
   let activeEvent = null;
   let nextEventAt = Date.now() + 45000;
@@ -332,6 +453,16 @@
     zonePopoverBody: document.getElementById("zone-popover-body"),
     zonePopoverActions: document.getElementById("zone-popover-actions"),
     zonePopoverClose: document.getElementById("zone-popover-close"),
+    tutorialModal: document.getElementById("tutorial-modal"),
+    tutorialTitle: document.getElementById("tutorial-title"),
+    tutorialStepText: document.getElementById("tutorial-step-text"),
+    tutorialProgress: document.getElementById("tutorial-progress"),
+    tutorialNext: document.getElementById("tutorial-next"),
+    tutorialSkip: document.getElementById("tutorial-skip"),
+    tutorialClose: document.getElementById("tutorial-close"),
+    tutorialHelpButton: document.getElementById("tutorial-help-btn"),
+    tutorialContext: document.getElementById("tutorial-context"),
+    tutorialContextText: document.getElementById("tutorial-context-text"),
     webglMessage: document.getElementById("webgl-message")
   };
   const keys = { up: false, down: false, left: false, right: false };
@@ -691,6 +822,8 @@
         villageOrders: Array.isArray(saved.villageOrders) ? saved.villageOrders : null,
         trainCargo: Array.isArray(saved.trainCargo) ? saved.trainCargo : null,
         planeCargo: Array.isArray(saved.planeCargo) ? saved.planeCargo : null,
+        trainShipmentType: typeof saved.trainShipmentType === "string" ? saved.trainShipmentType : "",
+        planeShipmentType: typeof saved.planeShipmentType === "string" ? saved.planeShipmentType : "",
         activeShopComandas: saved.activeShopComandas && typeof saved.activeShopComandas === "object" ? saved.activeShopComandas : null
       };
       const offlineSeconds = Math.min(28800, Math.max(0, (state.lastTick - savedLastTick) / 1000));
@@ -739,6 +872,8 @@
         villageOrders,
         trainCargo,
         planeCargo,
+        trainShipmentType: trainShipmentType.name,
+        planeShipmentType: planeShipmentType.name,
         activeShopComandas,
         totalEarned: state.totalEarned,
         nextMilestone: state.nextMilestone,
@@ -1379,6 +1514,7 @@
 
   function updateInteractionUI() {
     nearbyTarget = findNearbyTarget();
+    showContextHint(nearbyTarget?.kind);
     let title = "¡Bienvenido a la granja!";
     let description = "Acércate a una parcela, al gallinero o al puesto de venta.";
     let action = "Interactuar";
@@ -2895,7 +3031,9 @@
       const title = document.createElement("strong");
       title.textContent = `${CITY_SHOPS[kind].icon} ${CITY_SHOPS[kind].name}`;
       const status = document.createElement("span");
-      status.textContent = `Producto listo: ${productCount}`;
+      status.textContent = productCount > 0
+        ? `Producto terminado guardado aquí: ${productCount}`
+        : "El producto terminado se guardará aquí";
       heading.append(title, status);
 
       const recipeChoices = document.createElement("div");
@@ -2951,13 +3089,19 @@
       const startButton = document.createElement("button");
       startButton.type = "button";
       startButton.className = "production-button";
-      startButton.textContent = business.queue.length >= 3 ? "Cola llena" : "➕ Añadir a la cola";
+      startButton.textContent = business.queue.length >= 3
+        ? "Cola llena"
+        : business.queue.length > 0
+          ? "🏭 Fabricar otro producto"
+          : "🏭 Fabricar producto";
       startButton.disabled = !canStartProduction(kind);
       startButton.addEventListener("click", () => startShopProduction(kind));
       const deliverButton = document.createElement("button");
       deliverButton.type = "button";
       deliverButton.className = "production-button deliver";
-      deliverButton.textContent = `✅ Entregar pedido (${euro(comandaReward(activeRecipe, kind))})`;
+      deliverButton.textContent = productCount > 0
+        ? `✅ Usar producto de esta tienda (${euro(comandaReward(activeRecipe, kind))})`
+        : "Producto terminado aún no disponible";
       deliverButton.disabled = !canFulfillComanda(kind);
       deliverButton.addEventListener("click", () => fulfillShopComanda(kind));
       actions.append(startButton, deliverButton);
@@ -3193,7 +3337,7 @@
           ? `${icon} ${label}: tienes ${have}/${qty} (faltan ${missing})`
           : `${icon} ${label}: ${have}/${qty} ✓`, have >= qty);
       });
-      addBtn(productReady ? `✅ Entregar pedido (${euro(reward)})` : `➕ Añadir a la cola`, productReady ? !productReady : !canStart,
+      addBtn(productReady ? `✅ Usar producto de esta tienda (${euro(reward)})` : `🏭 Fabricar producto`, productReady ? !productReady : !canStart,
         () => productReady ? fulfillShopComanda(id) : startShopProduction(id));
     }
   }
@@ -3903,6 +4047,29 @@
     });
   }
 
+  const SHIPMENT_TYPES = {
+    train: [
+      { name: "Carga de materiales", reward: { bricks: 2, glass: 2, tools: 2, picks: 3, xp: 30 }, cash: 0, durationMs: 15000 },
+      { name: "Carga de construcción", reward: { bricks: 3, glass: 2, tools: 3, picks: 4, xp: 40 }, cash: 0, durationMs: 18000 },
+      { name: "Carga especial", reward: { bricks: 4, glass: 3, tools: 3, picks: 5, xp: 55 }, cash: 1, durationMs: 22000 }
+    ],
+    plane: [
+      { name: "Carga ligera", reward: { cash: 5, bricks: 1, glass: 1, tools: 1, xp: 80 }, multiplier: 2.2 },
+      { name: "Carga premium", reward: { cash: 7, bricks: 2, glass: 2, tools: 2, xp: 110 }, multiplier: 2.6 },
+      { name: "Carga exprés", reward: { cash: 9, bricks: 3, glass: 2, tools: 3, xp: 140 }, multiplier: 3 }
+    ]
+  };
+
+  function randomShipmentType(kind) {
+    const types = SHIPMENT_TYPES[kind];
+    return types[Math.floor(Math.random() * types.length)];
+  }
+
+  function restoreShipmentType(kind, name) {
+    const type = SHIPMENT_TYPES[kind].find(item => item.name === name);
+    return type || randomShipmentType(kind);
+  }
+
   function makeShipment(count, minQty, maxQty) {
     const available = availableShipmentKeys();
     for (let index = available.length - 1; index > 0; index -= 1) {
@@ -3927,6 +4094,8 @@
   }
   let trainCargo = makeShipment(2, 2, 5);
   let planeCargo = makeShipment(3, 3, 6);
+  let trainShipmentType = randomShipmentType("train");
+  let planeShipmentType = randomShipmentType("plane");
 
   function hasShipment(cargo) {
     return cargo.every(item => (state.inventory[item.key] || 0) >= item.qty);
@@ -3957,23 +4126,23 @@
     if (elements.trainStatus && elements.trainButton) {
       if (ts.trainReturnsAt > now) {
         const secs = Math.ceil((ts.trainReturnsAt - now) / 1000);
-        elements.trainStatus.textContent = `En camino con materiales... vuelve en ${secs}s.`;
+        elements.trainStatus.textContent = `${trainShipmentType.name} en camino... vuelve en ${secs}s.`;
         elements.trainButton.textContent = ts.cash >= 2 ? "Acelerar (2 💵)" : `${secs}s`;
         elements.trainButton.disabled = ts.cash < 2;
       } else if (ts.trainReturnsAt > 0) {
-        elements.trainStatus.textContent = "¡El tren ha llegado con ladrillos, cristales, herramientas y picos!";
+        elements.trainStatus.textContent = `¡El tren ha llegado! Recompensa: ${trainShipmentType.name}.`;
         elements.trainButton.textContent = "Recoger tren";
         elements.trainButton.disabled = false;
       } else {
-        elements.trainStatus.textContent = `Carga: ${formatCargo(trainCargo)}`;
+        elements.trainStatus.textContent = `${trainShipmentType.name}: ${formatCargo(trainCargo)}`;
         elements.trainButton.textContent = "Enviar tren";
         elements.trainButton.disabled = !hasShipment(trainCargo);
       }
     }
 
     if (elements.planeStatus && elements.planeButton) {
-      const planeReward = Math.floor(planeCargo.reduce((s, i) => s + i.qty * RESOURCE_VALUES[i.key], 0) * 2.2);
-      elements.planeStatus.textContent = `${formatCargo(planeCargo)} → ${euro(planeReward)} + 5 💵`;
+      const planeReward = Math.floor(planeCargo.reduce((s, i) => s + i.qty * RESOURCE_VALUES[i.key], 0) * planeShipmentType.multiplier);
+      elements.planeStatus.textContent = `${planeShipmentType.name}: ${formatCargo(planeCargo)} → ${euro(planeReward)} + ${planeShipmentType.reward.cash} 💵`;
       elements.planeButton.disabled = !hasShipment(planeCargo);
     }
     renderMissions();
@@ -4041,23 +4210,26 @@
       }
       if (ts.trainReturnsAt > 0) {
         ts.trainReturnsAt = 0;
-        ts.bricks += 2;
-        ts.glass += 2;
-        ts.tools += 2;
-        ts.picks += 3;
-        addXp(30);
+        const reward = trainShipmentType.reward;
+        ts.bricks += reward.bricks;
+        ts.glass += reward.glass;
+        ts.tools += reward.tools;
+        ts.picks += reward.picks;
+        ts.cash += trainShipmentType.cash;
+        addXp(reward.xp);
         trainCargo = makeShipment(2, 2, 5);
-        announce("🚂 ¡Tren descargado! +2 ladrillos, +2 cristales, +2 herramientas y +3 picos.");
+        trainShipmentType = randomShipmentType("train");
+        announce(`🚂 ¡Tren descargado! +${reward.bricks} ladrillos, +${reward.glass} cristales, +${reward.tools} herramientas y +${reward.picks} picos.`);
         updateHud();
         saveGame();
         return;
       }
       if (!hasShipment(trainCargo)) return;
       trainCargo.forEach(i => { state.inventory[i.key] -= i.qty; });
-      ts.trainReturnsAt = now + 15000;
+      ts.trainReturnsAt = now + trainShipmentType.durationMs;
       playSfx("train");
       bumpMission("transport", 1);
-      announce("🚂 ¡Tren enviado! Volverá en 15 segundos con materiales de construcción.");
+      announce(`🚂 ¡Tren enviado! Volverá en ${Math.ceil(trainShipmentType.durationMs / 1000)} segundos.`);
       updateHud();
       saveGame();
     });
@@ -4068,16 +4240,18 @@
       if (!hasShipment(planeCargo)) return;
       const base = planeCargo.reduce((s, i) => s + i.qty * RESOURCE_VALUES[i.key], 0);
       planeCargo.forEach(i => { state.inventory[i.key] -= i.qty; });
-      const reward = Math.floor(base * 2.2);
+      const reward = Math.floor(base * planeShipmentType.multiplier);
       earnMoney(reward);
-      state.township.cash += 5;
-      state.township.bricks += 1;
-      state.township.glass += 1;
-      state.township.tools += 1;
-      addXp(80);
+      const planeReward = planeShipmentType.reward;
+      state.township.cash += planeReward.cash;
+      state.township.bricks += planeReward.bricks;
+      state.township.glass += planeReward.glass;
+      state.township.tools += planeReward.tools;
+      addXp(planeReward.xp);
       bumpMission("transport", 1);
       planeCargo = makeShipment(3, 3, 6);
-      announce(`✈️ ¡Avión enviado! Ganaste ${euro(reward)}, +5 Billetes gratis y materiales.`);
+      planeShipmentType = randomShipmentType("plane");
+      announce(`✈️ ¡Avión enviado! Ganaste ${euro(reward)}, +${planeReward.cash} Billetes gratis y materiales.`);
       updateHud();
       saveGame();
     });
@@ -4107,6 +4281,7 @@
   const oreGold = document.getElementById("ore-gold");
   const smeltIngotBtn = document.getElementById("smelt-ingot-btn");
   const buyPicksBtn = document.getElementById("buy-picks-btn");
+  const minePurpose = document.getElementById("mine-purpose");
   let mineTiles = [];
 
   function generateMineLayer() {
@@ -4150,11 +4325,11 @@
         tile.dug = true;
         playSfx("dig");
         bumpMission("mine", 1);
-        if (tile.reward === "copper") { ts.copper += 1; mineLog.textContent = "¡Encontraste 1 mineral de Cobre 🟠!"; }
-        else if (tile.reward === "silver") { ts.silver += 1; mineLog.textContent = "¡Encontraste 1 mineral de Plata ⚪!"; }
-        else if (tile.reward === "gold") { ts.gold += 1; mineLog.textContent = "¡Encontraste 1 pepita de Oro 🟡!"; }
-        else if (tile.reward === "cash") { ts.cash += 2; mineLog.textContent = "¡Encontraste +2 Billetes gratis 💵!"; }
-        else if (tile.reward === "coins") { earnMoney(200); mineLog.textContent = "¡Encontraste un cofre con +200 € 💰!"; }
+        if (tile.reward === "copper") { ts.copper += 1; mineLog.textContent = "🟠 Cobre: combínalo con plata para fundir lingotes."; }
+        else if (tile.reward === "silver") { ts.silver += 1; mineLog.textContent = "⚪ Plata: combínala con 2 cobre para fundir lingotes."; }
+        else if (tile.reward === "gold") { ts.gold += 1; mineLog.textContent = "🟡 Oro: 1 pepita permite fundir un lingote directamente."; }
+        else if (tile.reward === "cash") { ts.cash += 2; mineLog.textContent = "💵 +2 Billetes: sirven para acelerar el tren y comprar mejoras."; }
+        else if (tile.reward === "coins") { earnMoney(200); mineLog.textContent = "💰 Cofre encontrado: +200 € para comprar semillas y animales."; }
         else { mineLog.textContent = "Solo roca... ¡sigue excavando!"; }
         if (mineTiles.every(t => t.dug)) {
           generateMineLayer();
@@ -4171,6 +4346,8 @@
   if (elements.openMineBtn && mineModal) {
     elements.openMineBtn.addEventListener("click", () => {
       mineModal.hidden = false;
+      if (minePurpose) minePurpose.hidden = false;
+      if (mineLog) mineLog.textContent = "Pica una roca: el cobre y la plata sirven para fundir lingotes; el oro puede fundir uno directamente.";
       renderMine();
     });
   }
@@ -4209,12 +4386,15 @@
   const m3MovesEl = document.getElementById("m3-moves");
   const m3StatusEl = document.getElementById("m3-status");
   const m3RestartBtn = document.getElementById("m3-restart-btn");
+  const m3SpeedBtn = document.getElementById("m3-speed-btn");
   const M3_GEMS = ["🥕", "🌹", "🌽", "🥚", "🥛", "🌻"];
   let m3Grid = [];
   let m3Selected = null;
   let m3Score = 0;
   let m3Moves = 12;
   let m3Won = false;
+  let m3FastMode = true;
+  let m3SwapPending = false;
 
   function initMatch3() {
     m3Score = 0;
@@ -4225,7 +4405,7 @@
     while (findM3Matches().size > 0) {
       findM3Matches().forEach(i => { m3Grid[i] = M3_GEMS[Math.floor(Math.random() * M3_GEMS.length)]; });
     }
-    if (m3StatusEl) m3StatusEl.textContent = "Alcanza 120 puntos para ganar 1.500 €, materiales y 5 Billetes gratis.";
+    if (m3StatusEl) m3StatusEl.textContent = "Alcanza 120 puntos. La victoria da 1.500 €, materiales, 5 Billetes y 60 XP.";
     renderMatch3();
   }
 
@@ -4273,7 +4453,7 @@
       btn.textContent = gem;
       btn.disabled = m3Moves <= 0 || m3Won;
       btn.addEventListener("click", () => {
-        if (m3Moves <= 0 || m3Won) return;
+        if (m3Moves <= 0 || m3Won || m3SwapPending) return;
         if (m3Selected === null) {
           m3Selected = idx;
           renderMatch3();
@@ -4282,32 +4462,39 @@
         const r1 = Math.floor(m3Selected / 6), c1 = m3Selected % 6;
         const r2 = Math.floor(idx / 6), c2 = idx % 6;
         if (Math.abs(r1 - r2) + Math.abs(c1 - c2) === 1) {
-          const tmp = m3Grid[m3Selected];
-          m3Grid[m3Selected] = m3Grid[idx];
-          m3Grid[idx] = tmp;
-          const cleared = resolveM3Board();
-          if (cleared > 0) {
-            m3Moves -= 1;
-            m3Score += cleared * 10;
-            if (m3Score >= 120 && !m3Won) {
-              m3Won = true;
-              earnMoney(1500);
-              state.township.bricks += 2;
-              state.township.glass += 2;
-              state.township.cash += 5;
-              addXp(60);
-              m3StatusEl.textContent = "🎉 ¡Victoria! +1.500 €, +2 ladrillos, +2 cristales y +5 Billetes gratis.";
-              announce("💎 ¡Ganaste en Match-3! +1.500 €, materiales y +5 Billetes gratis.");
-              updateHud();
-              saveGame();
-            } else if (m3Moves <= 0) {
-              m3StatusEl.textContent = "¡Sin movimientos! Pulsa Nueva partida para intentarlo otra vez.";
+          const applySwap = () => {
+            const tmp = m3Grid[m3Selected];
+            m3Grid[m3Selected] = m3Grid[idx];
+            m3Grid[idx] = tmp;
+            const cleared = resolveM3Board();
+            if (cleared > 0) {
+              m3Moves -= 1;
+              m3Score += cleared * 10;
+              if (m3Score >= 120 && !m3Won) {
+                m3Won = true;
+                earnMoney(1500);
+                state.township.bricks += 2;
+                state.township.glass += 2;
+                state.township.cash += 5;
+                addXp(60);
+                m3StatusEl.textContent = "🎉 ¡Victoria! +1.500 €, +2 ladrillos, +2 cristales, +5 Billetes y +60 XP.";
+                announce("💎 ¡Ganaste en Match-3! +1.500 €, materiales, +5 Billetes y +60 XP.");
+                updateHud();
+                saveGame();
+              } else if (m3Moves <= 0) {
+                m3StatusEl.textContent = "¡Sin movimientos! Pulsa Nueva partida para intentarlo otra vez.";
+              }
+            } else {
+              m3Grid[idx] = m3Grid[m3Selected];
+              m3Grid[m3Selected] = tmp;
             }
-          } else {
-            m3Grid[idx] = m3Grid[m3Selected];
-            m3Grid[m3Selected] = tmp;
-          }
-          m3Selected = null;
+            m3Selected = null;
+            m3SwapPending = false;
+            renderMatch3();
+          };
+          m3SwapPending = true;
+          if (m3FastMode) applySwap();
+          else window.setTimeout(applySwap, 180);
         } else {
           m3Selected = idx === m3Selected ? null : idx;
         }
@@ -4325,6 +4512,15 @@
   }
   if (match3Close && match3Modal) match3Close.addEventListener("click", () => { match3Modal.hidden = true; });
   if (m3RestartBtn) m3RestartBtn.addEventListener("click", initMatch3);
+  if (m3SpeedBtn) {
+    m3SpeedBtn.addEventListener("click", () => {
+      m3FastMode = !m3FastMode;
+      m3SpeedBtn.textContent = m3FastMode ? "⚡ Rápido" : "🐢 Normal";
+      m3StatusEl.textContent = m3FastMode
+        ? "Modo rápido: los intercambios se resuelven al instante."
+        : "Modo normal: los intercambios tienen una breve animación.";
+    });
+  }
 
   // --- SOUND, CAMERA CONTROLS & EXPORT/IMPORT BACKUP ---
   const soundToggleBtn = document.getElementById("sound-toggle");
@@ -4637,8 +4833,10 @@
     }
     if (isValidShipment(pendingSaveData.trainCargo, 2)) trainCargo = pendingSaveData.trainCargo;
     else trainCargo = makeShipment(2, 2, 5);
+    trainShipmentType = restoreShipmentType("train", pendingSaveData.trainShipmentType);
     if (isValidShipment(pendingSaveData.planeCargo, 3)) planeCargo = pendingSaveData.planeCargo;
     else planeCargo = makeShipment(3, 3, 6);
+    planeShipmentType = restoreShipmentType("plane", pendingSaveData.planeShipmentType);
     if (pendingSaveData.activeShopComandas) {
       Object.entries(pendingSaveData.activeShopComandas).forEach(([k, rec]) => {
         if (SHOP_RECIPES[k] && SHOP_RECIPES[k].some(recipe =>
@@ -4649,6 +4847,7 @@
     }
   }
   updateAccountUI();
+  initializeTutorial();
   if (!saveErrorMessage) elements.saveStatus.textContent = "Guardado automático activo en este dispositivo.";
   updateHud();
   updateInteractionUI();

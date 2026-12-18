@@ -1,9 +1,9 @@
-const CACHE_NAME = "granjita-feliz-v9";
+const CACHE_NAME = "granjita-feliz-v14";
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./style.css?v=27",
-  "./script.js?v=28",
+  "./script.js?v=33",
   "./js/data.js?v=23",
   "./js/math3d.js?v=22",
   "./js/supabase.js",

@@ -86,6 +86,10 @@
         </div>
         <div class="world-stage" id="world-stage">
           <canvas id="farm-canvas" role="img" aria-label="Granja tridimensional. Muévete con WASD o las flechas y pulsa E para interactuar."></canvas>
+          <div class="tutorial-context" id="tutorial-context" hidden>
+            <strong>💡 Consejo</strong>
+            <span id="tutorial-context-text"></span>
+          </div>
           <div class="world-label world-label-player">TÚ 🧑‍🌾</div>
           <div class="world-label world-label-market">VENTA 💰</div>
           <div class="world-label world-label-tractor" id="tractor-label" hidden>TRACTOR DORADO 🚜</div>
@@ -455,8 +459,24 @@
       <button type="button" class="bulk-btn" id="import-save-btn" style="margin-left:0.35rem;border:1px solid #3d7d34;">📂 Importar</button>
       <input type="file" id="import-save-file" accept=".json" hidden>
       <button type="button" class="bulk-btn" id="reset-save-btn" style="margin-left:0.35rem;border:1px solid #8a5a2b;">🔄 Reiniciar (500 €)</button>
+      <button type="button" class="bulk-btn" id="tutorial-help-btn" style="margin-left:0.35rem;border:1px solid #4f7d45;">❓ Cómo jugar</button>
     </footer>
   </main>
+
+  <div class="modal-backdrop" id="tutorial-modal" hidden>
+    <section class="auth-modal tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+      <div class="auth-header">
+        <h2 id="tutorial-title">🌱 Bienvenido a La Granjita Feliz</h2>
+        <button type="button" class="auth-close" id="tutorial-close" aria-label="Cerrar tutorial">✕</button>
+      </div>
+      <div class="tutorial-progress" id="tutorial-progress" aria-label="Progreso del tutorial"></div>
+      <p class="tutorial-step-text" id="tutorial-step-text"></p>
+      <div class="tutorial-actions">
+        <button type="button" class="bulk-btn" id="tutorial-skip">Saltar tutorial</button>
+        <button type="button" class="action-button" id="tutorial-next">Siguiente</button>
+      </div>
+    </section>
+  </div>
 
   <div class="modal-backdrop" id="auth-modal" hidden>
     <section class="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
@@ -502,6 +522,7 @@
         <span>⚪ Plata: <strong id="ore-silver">0</strong></span>
         <span>🟡 Oro: <strong id="ore-gold">0</strong></span>
       </div>
+      <p class="tiny-note" id="mine-purpose">Pica rocas para conseguir cobre, plata y oro. Usa cobre + plata o 1 oro para fundir lingotes; cada lingote aumenta permanentemente la velocidad de los cultivos un 15%.</p>
       <div class="mine-grid" id="mine-grid"></div>
       <div class="auth-actions">
         <button type="button" class="action-button" id="smelt-ingot-btn">🔥 Fundir lingote (+15% velocidad)</button>
@@ -521,9 +542,11 @@
         <span>Puntos: <strong id="m3-score">0</strong> / 120</span>
         <span>Movimientos: <strong id="m3-moves">12</strong></span>
       </div>
+      <p class="tiny-note" id="m3-reward-info">Objetivo: consigue 120 puntos. La victoria recompensa 1.500 €, 2 ladrillos, 2 cristales, 5 Billetes y 60 XP para subir de nivel.</p>
       <div class="match3-board" id="match3-board"></div>
       <div class="auth-actions">
         <button type="button" class="action-button" id="m3-restart-btn">🔄 Nueva partida</button>
+        <button type="button" class="bulk-btn" id="m3-speed-btn">⚡ Rápido</button>
         <span class="tiny-note" id="m3-status">Intercambia 2 fichas vecinas para alinear 3 iguales.</span>
       </div>
     </section>
@@ -535,6 +558,6 @@
   <script src="js/supabase.js"></script>
   <script src="js/data.js?v=23"></script>
   <script src="js/math3d.js?v=22"></script>
-  <script src="script.js?v=28"></script>
+  <script src="script.js?v=33"></script>
 </body>
 </html>

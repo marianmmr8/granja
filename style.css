@@ -131,6 +131,57 @@ button:focus-visible, a:focus-visible { outline: 3px solid #e8ad41; outline-offs
 h1, h2, p { margin-top: 0; }
 h1 { margin-bottom: 4px; color: #35583d; font-size: clamp(24px, 3vw, 32px); line-height: 1.15; }
 .welcome-copy > p:last-child { margin: 6px 0 0; color: #768672; font-size: 14px; }
+
+.tutorial-context {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 7;
+  max-width: min(330px, calc(100% - 24px));
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid #bdd6ad;
+  border-radius: 12px;
+  background: rgba(248, 254, 242, .96);
+  box-shadow: 0 8px 24px rgba(40, 70, 35, .18);
+  color: #40533b;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.tutorial-context strong { color: #2f6b27; }
+
+.tutorial-modal { width: min(92vw, 460px); }
+
+.tutorial-progress {
+  display: flex;
+  gap: 6px;
+}
+
+.tutorial-progress span {
+  flex: 1;
+  height: 6px;
+  border-radius: 99px;
+  background: #dce8d3;
+}
+
+.tutorial-progress span.active {
+  background: #68a84d;
+}
+
+.tutorial-step-text {
+  margin: 0;
+  min-height: 86px;
+  color: #45543f;
+  line-height: 1.55;
+}
+
+.tutorial-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
 .sun-art { position: absolute; top: 15px; right: 7%; font-size: 58px; opacity: .9; }
 .progress-wrap { z-index: 1; width: min(360px, 100%); align-self: flex-end; margin-top: 17px; }
 .progress-label { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 7px; color: #7a8a73; font-size: 11px; font-weight: 700; }
