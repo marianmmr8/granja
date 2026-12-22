@@ -52,61 +52,69 @@
   });
 
   const CITY_SHOPS = {
-    bakery:     { name: "panadería",      x: 26, z: -10.5, icon: "🥖", productLabel: "horneados" },
-    restaurant: { name: "restaurante",    x: 26, z: -3.5,  icon: "🍲", productLabel: "platos" },
-    clothing:   { name: "tienda de ropa", x: 26, z: 3.5,   icon: "🧵", productLabel: "prendas" },
-    florist:    { name: "floristería",    x: 26, z: 10.5,  icon: "💐", productLabel: "ramos" }
+    bakery:     { name: "panadería",      x: 29, z: -8.5, icon: "🥖", productLabel: "horneados" },
+    restaurant: { name: "restaurante",    x: 40.5, z: -8.5, icon: "🍲", productLabel: "platos" },
+    clothing:   { name: "tienda de ropa", x: 29, z: 8.5, icon: "🧵", productLabel: "prendas" },
+    florist:    { name: "floristería",    x: 40.5, z: 8.5, icon: "💐", productLabel: "ramos" }
   };
 
   const TOWN_BUILDINGS = {
-    library: { name: "Biblioteca",     cost: 3000,  x: 33, z: -10.5, icon: "📚", unlockLevel: 2, materials: { bricks: 3, glass: 2, tools: 0 } },
-    burger:  { name: "Hamburguesería", cost: 4500,  x: 33, z: -3.5,  icon: "🍔", unlockLevel: 3, materials: { bricks: 4, glass: 3, tools: 1 } },
-    hotel:   { name: "Hotel Rural",    cost: 7000,  x: 33, z: 3.5,   icon: "🏨", unlockLevel: 4, materials: { bricks: 6, glass: 5, tools: 2 } },
-    helipad: { name: "Helipuerto",     cost: 10000, x: 33, z: 10.5,  icon: "🚁", unlockLevel: 5, materials: { bricks: 8, glass: 6, tools: 4 } }
+    library: { name: "Biblioteca",     cost: 3000,  x: 52, z: -8.5, icon: "📚", unlockLevel: 2, materials: { bricks: 3, glass: 2, tools: 0 } },
+    burger:  { name: "Hamburguesería", cost: 4500,  x: 29, z: 23, icon: "🍔", unlockLevel: 3, materials: { bricks: 4, glass: 3, tools: 1 } },
+    hotel:   { name: "Hotel Rural",    cost: 7000,  x: 40.5, z: 23, icon: "🏨", unlockLevel: 4, materials: { bricks: 6, glass: 5, tools: 2 } },
+    helipad: { name: "Helipuerto",     cost: 10000, x: 52, z: 8.5, icon: "🚁", unlockLevel: 5, materials: { bricks: 8, glass: 6, tools: 4 } }
   };
 
   const UNLOCK_ZONES = {
-    river:    { name: "Ribera del Río",      cost: 2500,  x: -11, z: 16,  unlockLevel: 2, materials: { bricks: 2, glass: 0, tools: 2 } },
+    river:    { name: "Ribera del Río",      cost: 2500,  x: -5.9, z: 21.5,  unlockLevel: 2, materials: { bricks: 2, glass: 0, tools: 2 } },
     mountain: { name: "Mirador de Montaña",  cost: 6000,  x: -30, z: -20, unlockLevel: 4, materials: { bricks: 4, glass: 2, tools: 3 } },
-    district: { name: "Distrito Urbano Sur", cost: 12000, x: 26,  z: 18,  unlockLevel: 5, materials: { bricks: 8, glass: 6, tools: 5 } }
+    district: { name: "Distrito Urbano Sur", cost: 12000, x: 52, z: 23,  unlockLevel: 5, materials: { bricks: 8, glass: 6, tools: 5 } }
   };
 
   const SHOP_RECIPES = {
     bakery: [
-      { name: "Pan campesino",         items: { cereales: 3, eggs: 2 }, unlockLevel: 1 },
-      { name: "Tarta de la abuela",    items: { cereales: 3, eggs: 3, leche: 2 }, unlockLevel: 2 },
-      { name: "Pan de maíz artesanal", items: { maiz: 3, cereales: 2, leche: 1 }, unlockLevel: 3 }
+      { name: "Pan campesino", icon: "🍞",         items: { cereales: 3, eggs: 2 }, unlockLevel: 1 },
+      { name: "Tarta de la abuela", icon: "🍰",    items: { cereales: 3, eggs: 3, leche: 2 }, unlockLevel: 2 },
+      { name: "Pan de maíz artesanal", icon: "🥖", items: { maiz: 3, cereales: 2, leche: 1 }, unlockLevel: 3 }
     ],
     restaurant: [
-      { name: "Tortilla y verduras",        items: { verduras: 3, eggs: 3 }, unlockLevel: 1 },
-      { name: "Ensalada campera",           items: { lechugas: 3, tomates: 2, eggs: 2 }, unlockLevel: 2 },
-      { name: "Hamburguesa con papas",      items: { cow: 1, papas: 3, tomates: 2 }, unlockLevel: 3 },
-      { name: "Estofado de la granja",      items: { cow: 1, verduras: 2, papas: 3 }, unlockLevel: 4 }
+      { name: "Tortilla y verduras", icon: "🍳",        items: { verduras: 3, eggs: 3 }, unlockLevel: 1 },
+      { name: "Ensalada campera", icon: "🥗",           items: { lechugas: 3, tomates: 2, eggs: 2 }, unlockLevel: 2 },
+      { name: "Hamburguesa con papas", icon: "🍔",      items: { cow: 1, papas: 3, tomates: 2 }, unlockLevel: 3 },
+      { name: "Estofado de la granja", icon: "🍲",      items: { cow: 1, verduras: 2, papas: 3 }, unlockLevel: 4 }
     ],
     clothing: [
-      { name: "Abrigo de lana", items: { lana: 3 }, unlockLevel: 1 },
-      { name: "Manta de lana",  items: { lana: 6 }, unlockLevel: 2 },
-      { name: "Bufanda de algodón", items: { lana: 3, algodon: 2 }, unlockLevel: 4 }
+      { name: "Abrigo de lana", icon: "🧥", items: { lana: 3 }, unlockLevel: 1 },
+      { name: "Manta de lana", icon: "🧶",  items: { lana: 6 }, unlockLevel: 2 },
+      { name: "Bufanda de algodón", icon: "🧣", items: { lana: 3, algodon: 2 }, unlockLevel: 4 }
     ],
     florist: [
-      { name: "Ramo Silvestre",  items: { rosas: 2, margaritas: 3 }, unlockLevel: 1 },
-      { name: "Ramo Primaveral", items: { rosas: 3, tulipanes: 3, claveles: 2 }, unlockLevel: 3 },
-      { name: "Ramo del Sol",    items: { girasoles: 3, margaritas: 2, amapolas: 2 }, unlockLevel: 4 },
-      { name: "Ramo Real",       items: { orquideas: 2, lirios: 2, lavanda: 2 }, unlockLevel: 5 }
+      { name: "Ramo Silvestre", icon: "💐",  items: { rosas: 2, margaritas: 3 }, unlockLevel: 1 },
+      { name: "Ramo Primaveral", icon: "🌷", items: { rosas: 3, tulipanes: 3, claveles: 2 }, unlockLevel: 3 },
+      { name: "Ramo del Sol", icon: "🌻",    items: { girasoles: 3, margaritas: 2, amapolas: 2 }, unlockLevel: 4 },
+      { name: "Ramo Real", icon: "🌸",       items: { orquideas: 2, lirios: 2, lavanda: 2 }, unlockLevel: 5 }
     ],
     burger: [
-      { name: "Doble Burger con queso", items: { cow: 1, papas: 3, tomates: 2, leche: 1 } },
-      { name: "Menú Granjero Deluxe",   items: { cow: 1, lechugas: 3, eggs: 2, papas: 3 } }
+      { name: "Doble Burger con queso", icon: "🍔", items: { cow: 1, papas: 3, tomates: 2, leche: 1 } },
+      { name: "Menú Granjero Deluxe", icon: "🍟",   items: { cow: 1, lechugas: 3, eggs: 2, papas: 3 } }
     ],
     hotel: [
-      { name: "Desayuno Rural VIP",   items: { eggs: 4, leche: 3, cereales: 3 } },
-      { name: "Suite Floral de Lujo", items: { rosas: 3, tulipanes: 3, lavanda: 2 } }
+      { name: "Desayuno Rural VIP", icon: "🥐",   items: { eggs: 4, leche: 3, cereales: 3 } },
+      { name: "Suite Floral de Lujo", icon: "🛏️", items: { rosas: 3, tulipanes: 3, lavanda: 2 } }
     ],
     helipad: [
-      { name: "Exportación Floral",  items: { rosas: 5, margaritas: 5, girasoles: 4 } },
-      { name: "Cargamento Agrícola", items: { tomates: 6, papas: 6, cereales: 6, eggs: 4 } }
+      { name: "Exportación Floral", icon: "💐",  items: { rosas: 5, margaritas: 5, girasoles: 4 } },
+      { name: "Cargamento Agrícola", icon: "📦", items: { tomates: 6, papas: 6, cereales: 6, eggs: 4 } }
     ]
   };
+
+  // Molino: cada tanda da varios sacos y cada saco alimenta a un animal una vez.
+  const FEED_RECIPES = [
+    { name: "Pienso de gallinas", icon: "🐔", animal: "hen",   items: { cereales: 2, verduras: 1 }, yields: 6, unlockLevel: 1 },
+    { name: "Pienso de ovejas",   icon: "🐑", animal: "sheep", items: { cereales: 2, lechugas: 1 }, yields: 6, unlockLevel: 2 },
+    { name: "Pienso de vacas",    icon: "🐄", animal: "cow",   items: { maiz: 2, cereales: 1 },     yields: 6, unlockLevel: 3 }
+  ];
+  const FEED_MILL = { name: "molino de pienso", x: -20, z: 26, icon: "🌾" };
 
   const MISSION_DEFS = {
     harvest:   { title: "🌾 Cosechador",             desc: "Cosecha cultivos o flores",   coins: 600,  cash: 3, picks: 0 },
@@ -128,6 +136,8 @@
     TOWN_BUILDINGS,
     UNLOCK_ZONES,
     SHOP_RECIPES,
+    FEED_RECIPES,
+    FEED_MILL,
     MISSION_DEFS,
     ORDER_CUSTOMERS
   };

@@ -28,10 +28,10 @@ Empiezas con **500 €** y **2 parcelas**. A partir de ahí plantas, cosechas, c
 El ciclo del juego es siempre el mismo, y crece contigo:
 
 ```text
-Plantar y criar -> Recoger -> Fabricar o vender -> Ganar dinero y XP -> Subir de nivel -> Desbloquear y ampliar
+Plantar y dar de comer -> Recoger -> Fabricar o vender -> Ganar dinero y XP -> Subir de nivel -> Desbloquear y ampliar
 ```
 
-- **No hay final:** las parcelas son ilimitadas y puedes "renacer" para empezar de nuevo con ventajas permanentes.
+- **No hay final:** puedes ampliar la granja mientras quede terreno libre y "renacer" para empezar de nuevo con ventajas permanentes.
 - **No hay pagos reales:** los euros y los Billetes son monedas del juego.
 - **Tu partida te sigue:** con una cuenta, continúas en otro dispositivo.
 
@@ -69,6 +69,9 @@ El lenguaje principal es **JavaScript**. El juego no usa ningún motor ni framew
 | Mover la cámara | Arrastrar con el ratón | Arrastrar con el dedo |
 | Zoom | Rueda del ratón o ➕ / ➖ | ➕ / ➖ |
 | Vista aérea / volver al granjero | 🗺️ / 🎯 | 🗺️ / 🎯 |
+| Entrar en una tienda, el molino o un corral | Clic en el edificio | Tocar el edificio |
+| Salir de un interior | `Esc` o 🚪 *Salir* | 🚪 *Salir* |
+| Mover edificios | 🏗️ y arrastrar | 🏗️ y arrastrar |
 | Cambiar día, atardecer o noche | ☀️ | ☀️ |
 
 ### Primeros pasos
@@ -76,7 +79,7 @@ El lenguaje principal es **JavaScript**. El juego no usa ningún motor ni framew
 1. Acércate a una parcela vacía, elige una semilla y espera unos segundos.
 2. Recoge la cosecha: se guarda en el granero.
 3. Véndela en el puesto o úsala para un pedido, que paga más.
-4. Compra gallinas y nuevas parcelas con lo que ganes.
+4. Compra gallinas y dales de comer: empiezas con 6 sacos de pienso. Para hacer más, entra en el molino.
 5. Entra en **👤 Perfiles** para guardar la partida en la nube, con Google o con tu correo.
 
 La primera vez aparece un tutorial breve. Puedes repetirlo con **❓ Cómo jugar**, al pie de la página.
@@ -146,17 +149,23 @@ Hay **16 cultivos**: 7 de huerto y 9 flores. Los más caros tardan un poco más,
 | 🪷 Lirios | 5 | 20 € | 9 s | 65 € |
 | 🌸 Orquídeas | 6 | 22 € | 9,5 s | 72 € |
 
-La primera parcela que compras cuesta 50 €, y cada una de las siguientes, 50 € más que la anterior.
+La primera parcela que compras cuesta 50 €, y cada una de las siguientes, 50 € más que la anterior. Las 24 primeras rodean la avenida; las demás van al campo del sur y a los huecos libres del valle.
 
 ### 🐔 Animales
 
-| Animal | Nivel | Precio | Produce | Cada | Valor | Caben en el corral |
-|---|:---:|---:|---|---:|---:|---:|
-| 🐔 Gallina | 1 | 30 € | 1 huevo | 8 s | 20 € | 12 huevos |
-| 🐑 Oveja | 2 | 130 € | 1 vellón de lana | 10 s | 32 € | 3 vellones |
-| 🐄 Vaca | 3 | 180 € | 1 litro de leche | 10 s | 28 € | 3 litros |
+| Animal | Nivel | Precio | Produce | Cada | Valor | Su pienso (6 sacos) |
+|---|:---:|---:|---|---:|---:|---|
+| 🐔 Gallina | 1 | 30 € | 1 huevo | 8 s | 20 € | 2 cereales y 1 verdura |
+| 🐑 Oveja | 2 | 130 € | 1 vellón de lana | 10 s | 32 € | 2 cereales y 1 lechuga |
+| 🐄 Vaca | 3 | 180 € | 1 litro de leche | 10 s | 28 € | 2 maíz y 1 cereal |
 
-Cuando el corral se llena, la producción se detiene hasta que recoges. Se pueden comprar de 1 en 1, de 5 en 5, de 10 en 10 o al máximo.
+Los animales **solo producen si comen**, como en *Township*:
+
+1. Fabrica sacos en el **🌾 molino de pienso** con tus cosechas (6 segundos por tanda, hasta 3 en cola).
+2. Entra en el corral y da de comer: cada saco alimenta a un animal.
+3. Cuando termina de comer, deja su producto. Recógelo y volverá a tener hambre.
+
+En el mapa, 🍽️ indica cuántos tienen hambre. Se pueden comprar de 1 en 1, de 5 en 5, de 10 en 10 o al máximo.
 
 Los animales están vivos: caminan por su corral, se paran a pastar, mueven la cola y las gallinas picotean con sus pollitos. Para que el juego vaya fluido se dibujan como máximo 14 gallinas, 10 vacas y 10 ovejas, aunque todas las que tengas siguen produciendo.
 
@@ -167,6 +176,10 @@ Guarda todo lo que recoges. Empieza con **150 espacios** y se amplía de 30 en 3
 ### 🏘️ Tiendas: fabricar y vender
 
 Cada tienda transforma tus productos en artículos que valen más: la mayoría de los encargos pagan **un 80 % más** que sus ingredientes por separado. Las recetas de mayor nivel añaden un 8 % por cada nivel de desbloqueo.
+
+**Al pulsar una tienda entras en ella.** Dentro ves primero lo que puedes fabricar con lo que hay en tu granero y, después, qué ingredientes te faltan para lo demás. Pulsa una receta para prepararla (hasta 3 en cola); al terminar aparece en el mostrador, donde puedes venderla o guardarla para un pedido.
+
+![El interior de la panadería](assets/interior-panaderia.jpg)
 
 Cada edificio tiene su propia forma y un letrero con su logotipo: una tarta en la panadería, un plato en el restaurante, una camiseta en la tienda de ropa, una flor en la floristería, etc.
 
@@ -198,7 +211,9 @@ Hay **3 pedidos** a la vez, cada uno con **60 segundos** de límite, y pagan **u
 | 🚁 Helipuerto | 5 | 10.000 € | 8 / 6 / 4 | Exportaciones ×2,5 |
 | 🏙️ Distrito Urbano Sur | 5 | 12.000 € | 8 / 6 / 5 | +25 % de ingresos |
 
-**🏡 Viviendas:** cada una suma 10 habitantes y un 10 % de ingresos. También aumenta la demanda, así que llegan más pedidos grandes. La primera que construyes cuesta 400 €, y el precio sube 400 € con cada una.
+**Tú eliges el sitio.** Al comprar un edificio o una vivienda aparece en el mapa: arrástralo hasta donde quieras y confirma. El recuadro se pone rojo si no cabe, y no se cobra nada hasta colocarlo. Con el botón 🏗️ también puedes mover las tiendas, los corrales, el molino y las casas que ya tienes.
+
+**🏡 Viviendas:** cada una suma 10 habitantes y un 10 % de ingresos. También aumenta la demanda, así que llegan más pedidos grandes. La primera que construyes cuesta 400 €, y el precio sube 400 € con cada una. En el mapa se ven hasta 16.
 
 ### 🚂 Tren y ✈️ avión
 
@@ -238,7 +253,7 @@ Al completar una misión aparece otra igual con un objetivo un 80 % mayor.
 - **Hora Dorada:** los ingresos valen el doble durante 45 segundos.
 - **Lluvia Fértil:** lo que plantas crece el doble de rápido durante 45 segundos.
 - **🎁 Cada 50.000 € ganados:** un premio al azar, como tierra, animales, 5.000 € o cosechas.
-- **🌙 Mientras no juegas:** los cultivos siguen creciendo y los animales llenan sus corrales, con un máximo de 8 horas.
+- **🌙 Mientras no juegas:** los cultivos siguen creciendo, los animales que estaban comiendo terminan su producto y las tiendas acaban su cola, con un máximo de 8 horas.
 
 ### 🌟 Renacimiento
 
@@ -277,6 +292,8 @@ El mundo se construye con piezas sencillas (cajas, esferas, conos y montañas ge
 - **Sombras reales** calculadas desde la posición del sol.
 - **Césped, tierra y roca** con textura generada por fórmulas, sin imágenes.
 - **Agua animada** con reflejos, espuma en las orillas y una cascada.
+- **Un valle con vida:** vecinos y perros que pasean por las calles, familias de patos y una barca que recorre el río hasta el mar.
+- **Interiores en 3D** de las tiendas, el molino y los corrales.
 - **Día, atardecer, noche y lluvia**, cada uno con su luz.
 - **Ajuste automático:** si el equipo va muy lento, el juego quita las sombras para ganar fluidez.
 

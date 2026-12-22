@@ -264,18 +264,13 @@
     TOWN_BUILDINGS,
     UNLOCK_ZONES,
     SHOP_RECIPES,
+    FEED_RECIPES,
+    FEED_MILL,
     MISSION_DEFS,
     ORDER_CUSTOMERS
   } = window.GranjaData;
   const { writeModelMatrix, computeViewProjection } = window.GranjaMath3D;
 
-  // Unified shop state (completed recipe counts per shop)
-  const BUSINESS_SUPPLIES = {
-    bakery: ["cereales", "eggs", "leche", "maiz"],
-    restaurant: ["verduras", "tomates", "lechugas", "papas", "eggs"],
-    clothing: ["lana", "algodon"],
-    florist: ["rosas", "claveles", "tulipanes", "girasoles", "lavanda", "margaritas", "orquideas", "lirios", "amapolas"]
-  };
   const BUSINESS_PRODUCTION_MS = {
     bakery: 12000,
     restaurant: 15000,
@@ -283,7 +278,8 @@
     florist: 8000,
     burger: 14000,
     hotel: 16000,
-    helipad: 18000
+    helipad: 18000,
+    mill: 6000
   };
   function createBusinessState() {
     return {
@@ -293,7 +289,8 @@
       florist: { stock: { rosas: 0, claveles: 0, tulipanes: 0, girasoles: 0, lavanda: 0, margaritas: 0, orquideas: 0, lirios: 0, amapolas: 0 }, products: { ramos: 0 }, queue: [], sold: 0 },
       burger: { products: { platos: 0 }, queue: [], sold: 0 },
       hotel: { products: { platos: 0 }, queue: [], sold: 0 },
-      helipad: { products: { platos: 0 }, queue: [], sold: 0 }
+      helipad: { products: { platos: 0 }, queue: [], sold: 0 },
+      mill: { products: {}, queue: [], sold: 0 }
     };
   }
   const PLOT_SPOTS = [
@@ -310,15 +307,55 @@
     { x: 9, z: -11, zone: "food" }, { x: 9, z: 11, zone: "flower" },
     { x: 12.5, z: -11, zone: "food" }, { x: 12.5, z: 11, zone: "flower" }
   ];
-  const MAX_PLOTS = PLOT_SPOTS.length;
+  const CORE_PLOTS = PLOT_SPOTS.length;
   const ANIMAL_PRODUCTION_MS = { eggs: 8000, milk: 10000, wool: 10000 };
   const ORDER_DURATION_MS = 60000;
-  const ANIMAL_PICKUP_LIMITS = { eggs: 12, milk: 3, wool: 3 };
+  // Cada animal pasa por: hambre -> comiendo -> producto listo. Los `timers` son los que están comiendo.
+  const ANIMALS = {
+    hen: { count: "hens", timers: "henTimers", stock: "eggs", resource: "eggs", ms: ANIMAL_PRODUCTION_MS.eggs, icon: "🐔", one: "gallina", many: "gallinas", zone: "coop", price: 30 },
+    cow: { count: "cows", timers: "cowTimers", stock: "milk", resource: "leche", ms: ANIMAL_PRODUCTION_MS.milk, icon: "🐄", one: "vaca", many: "vacas", zone: "cows", price: 180 },
+    sheep: { count: "sheep", timers: "sheepTimers", stock: "wool", resource: "lana", ms: ANIMAL_PRODUCTION_MS.wool, icon: "🐑", one: "oveja", many: "ovejas", zone: "sheep", price: 130 }
+  };
+  const ZONE_ANIMAL = { coop: "hen", cows: "cow", sheep: "sheep" };
+  const STARTING_FEED = 6;
+  const createFeedState = () => ({ hen: STARTING_FEED, sheep: 0, cow: 0 });
   const TRACTOR_ROUTE = [
     { x: -7, z: 13 }, { x: 14.5, z: 13 }, { x: 14.5, z: -13 }, { x: -7, z: -13 }
   ];
-  const COW_PEN = { x: -20, z: 0, growRight: false };
-  const SHEEP_PEN = { x: -20, z: 12, growRight: false };
+  const COOP = { x: -20, z: -12 };
+  const COW_PEN = { x: -20, z: 1, growRight: false };
+  const SHEEP_PEN = { x: -20, z: 14, growRight: false };
+  const MARKET = { x: 18, z: -3.6 };
+
+  // --- Trazado del valle: calles, puentes y sitio de cada edificio ---
+  const SEA_Z = 43;
+  const RIVER_X = -11;
+  const WEST_ROAD_X = -14;
+  const STREETS_X = [23, 34.5, 46, 57.5];
+  const LANE_Z = 16.2;
+  const BRIDGE_HALF = 3;
+  const BRIDGES = [{ z: -12, width: 2.8 }, { z: 0, width: 4.2, red: true }, { z: LANE_Z, width: 2.8 }];
+  const BUILD_BOUNDS = { left: -33, right: 71, back: -15.2, front: 39.2 };
+  const MAX_VISIBLE_HOUSES = 16;
+  // Barrio de casas junto a la última calle, empezando por la avenida
+  const HOUSE_SPOTS = [2, 8, -4, 14, 20, -10, 26, 32].flatMap(z => [{ x: 62, z }, { x: 69, z }]);
+  const houseSpots = HOUSE_SPOTS.map(spot => ({ ...spot }));
+  const MOVABLE = { ...CITY_SHOPS, ...TOWN_BUILDINGS, mill: FEED_MILL, coop: COOP, cows: COW_PEN, sheep: SHEEP_PEN };
+  const DEFAULT_LAYOUT = Object.fromEntries(Object.entries(MOVABLE).map(([id, { x, z }]) => [id, { x, z }]));
+  // Terreno que ocupa cada edificio alrededor de su centro: izquierda, derecha, fondo y frente.
+  const FOOTPRINTS = {
+    shop: [-3.6, 2.8, -2.4, 2.7], house: [-2, 1.7, -1.6, 2.1], helipad: [-3.6, 3, -2.8, 2.9],
+    plot: [-1.6, 1.6, -1.5, 1.5], mill: [-3.8, 4, -1.9, 2.6], coop: [-5.4, 2.9, -1.6, 5.6], pen: [-9.8, 3.1, -3.8, 3.3]
+  };
+  // Lo que no se puede tapar: río, vía, calles, huertos, mercado...
+  const FIXED_AREAS = [
+    [-13.8, -8.2, -60, 60], [-15.2, -12.8, -14, 30], [-15.2, 59.5, -2.2, 2.2], [-15.2, 59.5, LANE_Z - 1.6, LANE_Z + 1.6],
+    ...STREETS_X.map(x => [x - 1.9, x + 1.9, -14, 35]),
+    [-7.4, 14.9, 5.3, 13.6], [-7.4, 14.9, -13, -5.3], [-8, -5, -16.4, -13.4],
+    [15.9, 20.1, -5.6, -2], [-8.2, -3.6, 19.1, 23.9], [47.6, 56.4, 18.9, 27.1]
+  ].map(([left, right, back, front]) => ({ left, right, back, front }));
+  let layoutVersion = 0;
+
   const CUSTOMER_COLORS = [
     { shirt: [0.83, 0.35, 0.42], pants: [0.24, 0.37, 0.56] },
     { shirt: [0.3, 0.55, 0.78], pants: [0.42, 0.32, 0.22] },
@@ -336,25 +373,26 @@
       text: "Acércate a una parcela vacía y pulsa E. Elige una semilla. Cuando el cultivo esté maduro, vuelve a pulsar E para guardarlo en el granero."
     },
     {
-      title: "🐔 Recoge animales",
-      text: "Compra gallinas, vacas u ovejas. Acércate a su zona y pulsa E para recoger una tanda. El excedente queda esperando y el granero limita cuánto cabe."
+      title: "🐔 Alimenta a tus animales",
+      text: "Los animales producen cuando comen. Fabrica sacos de pienso en el molino, entra en su corral y dales de comer. Al rato tendrán huevos, leche o lana para recoger."
     },
     {
       title: "🏘️ Fabrica y entrega",
-      text: "Elige una receta en una tienda, añade productos a la cola y espera. Cuando termine, entrega el producto a un pedido o a la tienda para cobrar."
+      text: "Pulsa una tienda para entrar. Verás qué puedes fabricar con lo que tienes en el granero: pulsa una receta y espera. Luego véndela allí o úsala en un pedido."
     },
     {
       title: "🚂 Haz crecer el pueblo",
-      text: "Envía el tren para conseguir materiales, construye casas y desbloquea zonas. Usa el botón «Cómo jugar» si quieres repetir esta guía."
+      text: "Envía el tren para conseguir materiales, construye casas y desbloquea zonas. Tú eliges dónde va cada edificio, y con 🏗️ los mueves cuando quieras. Usa el botón «Cómo jugar» si quieres repetir esta guía."
     }
   ];
   const CONTEXT_HINTS = {
     plot: "Las parcelas vacías sirven para plantar. Las maduras se recogen con E.",
-    coop: "Las gallinas producen huevos. Recoge hasta 12 por tanda.",
-    cowPen: "Las vacas producen leche. Recoge hasta 3 litros por tanda.",
-    sheepPen: "Las ovejas producen lana. Recoge hasta 3 vellones por tanda.",
+    coop: "Las gallinas ponen un huevo cada vez que comen. Entra para darles pienso.",
+    cowPen: "Las vacas dan leche cuando comen. Entra para darles pienso.",
+    sheepPen: "Las ovejas dan lana cuando comen. Entra para darles pienso.",
+    mill: "Aquí conviertes tus cosechas en sacos de pienso para los animales.",
     market: "Aquí vendes todo el contenido del granero por monedas.",
-    bakery: "Elige una receta, añade la producción a la cola y entrega el producto.",
+    bakery: "Entra y pulsa una receta para hornearla.",
     restaurant: "Elige el plato que quieres preparar y reúne sus ingredientes.",
     clothing: "La tienda de ropa puede fabricar abrigo, manta o bufanda.",
     florist: "Elige un ramo y reúne las flores necesarias.",
@@ -541,6 +579,7 @@
     sheep: 0,
     sheepTimers: [],
     wool: 0,
+    feed: createFeedState(),
     businesses: createBusinessState(),
     businessTick: 0,
     businessElapsed: 0,
@@ -659,12 +698,91 @@
     return stored;
   }
 
-  function collectAnimalProduct(stockKey, resourceKey) {
-    const quantity = Math.min(state[stockKey], ANIMAL_PICKUP_LIMITS[stockKey]);
+  function collectAnimalProduct(animal, max = Infinity) {
+    const { stock, resource } = ANIMALS[animal];
+    const quantity = Math.min(state[stock], max);
     if (quantity <= 0) return 0;
-    const stored = storeInBarn(resourceKey, quantity);
-    if (stored > 0) state[stockKey] -= stored;
+    const stored = storeInBarn(resource, quantity);
+    state[stock] -= stored;
     return stored;
+  }
+
+  function animalStatus(animal) {
+    const info = ANIMALS[animal];
+    const count = state[info.count];
+    const ready = state[info.stock];
+    const eating = state[info.timers].length;
+    return { count, ready, eating, hungry: Math.max(0, count - ready - eating), feed: state.feed[animal] };
+  }
+
+  function feedAnimals(animal, max = Infinity) {
+    const { hungry, feed } = animalStatus(animal);
+    const fed = Math.min(hungry, feed, max);
+    if (fed <= 0) return 0;
+    state.feed[animal] -= fed;
+    for (let i = 0; i < fed; i += 1) state[ANIMALS[animal].timers].push(0);
+    return fed;
+  }
+
+  // Avanza a los animales que están comiendo y devuelve cuántos productos nuevos hay.
+  function advanceAnimals(animal, elapsed) {
+    const { timers, stock, ms } = ANIMALS[animal];
+    const pending = state[timers].map(timer => timer + elapsed);
+    state[timers] = pending.filter(timer => timer < ms);
+    const produced = pending.length - state[timers].length;
+    state[stock] += produced;
+    return produced;
+  }
+
+  function removeCows(amount) {
+    state.cows = Math.max(0, state.cows - amount);
+    // Se van primero las que tienen hambre.
+    state.cowTimers.length = Math.min(state.cowTimers.length, state.cows);
+  }
+
+  function restoreAnimalTimers(saved, animal) {
+    const { timers, count, stock, ms } = ANIMALS[animal];
+    const free = Math.max(0, state[count] - state[stock]);
+    state[timers] = (Array.isArray(saved[timers]) ? saved[timers] : [])
+      .filter(timer => Number.isFinite(timer) && timer >= 0)
+      .slice(0, free)
+      .map(timer => timer % ms);
+  }
+
+  function restoreFeed(saved) {
+    if (saved.feed && typeof saved.feed === "object") {
+      return Object.fromEntries(Object.keys(ANIMALS).map(animal => [
+        animal, Number.isInteger(saved.feed[animal]) && saved.feed[animal] >= 0 ? saved.feed[animal] : 0
+      ]));
+    }
+    // Partidas anteriores al pienso: se regalan sacos para empezar.
+    return Object.fromEntries(Object.entries(ANIMALS).map(([animal, info]) => [
+      animal, state[info.count] > 0 ? Math.min(60, Math.max(12, state[info.count] * 2)) : (animal === "hen" ? STARTING_FEED : 0)
+    ]));
+  }
+
+  function serializeLayout() {
+    const at = ({ x, z }) => [x, z];
+    return {
+      ...Object.fromEntries(Object.entries(MOVABLE).map(([id, place]) => [id, at(place)])),
+      houses: houseSpots.map(at)
+    };
+  }
+
+  // Coloca cada edificio donde lo dejó el jugador; lo que falte o no sea válido va a su sitio de siempre.
+  function restoreLayout(saved) {
+    const layout = saved && typeof saved === "object" ? saved : {};
+    const put = (place, value, fallback) => {
+      const ok = Array.isArray(value) && value.length === 2 && value.every(Number.isFinite) &&
+        value[0] >= BUILD_BOUNDS.left && value[0] <= BUILD_BOUNDS.right &&
+        value[1] >= BUILD_BOUNDS.back && value[1] <= BUILD_BOUNDS.front;
+      place.x = ok ? value[0] : fallback.x;
+      place.z = ok ? value[1] : fallback.z;
+    };
+    Object.entries(MOVABLE).forEach(([id, place]) => put(place, layout[id], DEFAULT_LAYOUT[id]));
+    const houses = Array.isArray(layout.houses) ? layout.houses : [];
+    houseSpots.forEach((place, index) => put(place, houses[index], HOUSE_SPOTS[index]));
+    layoutVersion += 1;
   }
 
   function hasMaterials(mats) {
@@ -744,17 +862,32 @@
   let meshes = null;
   let locations = null;
 
+  // Las 24 primeras parcelas tienen sitio fijo; las demás van al campo del sur y,
+  // si se llena, a cualquier hueco libre. Devuelve null si ya no queda terreno.
   function spotForIndex(index) {
     if (PLOT_SPOTS[index]) return PLOT_SPOTS[index];
-    const isFlower = index % 2 === 1;
-    const slot = Math.floor(index / 2);
-    const col = slot % 6;
-    const row = Math.floor(slot / 6);
-    return {
-      x: -5 + col * 3.5,
-      z: isFlower ? 7.5 + row * 3.5 : -7.5 - row * 3.5,
-      zone: isFlower ? "flower" : "food"
-    };
+    const zone = index % 2 === 1 ? "flower" : "food";
+    for (let z = 20.5; z <= 38; z += 3.5) {
+      for (let x = -5; x <= 16; x += 3.5) if (isFreeSpot("plot", { x, z })) return { x, z, zone };
+    }
+    for (let z = BUILD_BOUNDS.back + 2; z <= BUILD_BOUNDS.front; z += 3.5) {
+      for (let x = BUILD_BOUNDS.left + 2; x <= BUILD_BOUNDS.right; x += 3.5) if (isFreeSpot("plot", { x, z })) return { x, z, zone };
+    }
+    return null;
+  }
+
+  // Coloca las parcelas de más al cargar: donde estaban o, en partidas antiguas, en su campo nuevo.
+  function settleExtraPlots(saved) {
+    const extra = state.plots.splice(CORE_PLOTS);
+    extra.forEach((plot, offset) => {
+      const index = CORE_PLOTS + offset;
+      const before = saved.layout && saved.plots[index];
+      const place = before && Number.isFinite(before.x) && Number.isFinite(before.z) ? { x: before.x, z: before.z } : null;
+      const zone = index % 2 === 1 ? "flower" : "food";
+      const spot = place && isFreeSpot("plot", place) ? { ...place, zone } : spotForIndex(index);
+      // Sin hueco (partidas enormes): se conserva la parcela en la orilla.
+      state.plots.push({ ...(spot || { x: 3.75, z: 38, zone }), crop: plot.crop });
+    });
   }
 
   function createTractorVehicle() {
@@ -763,8 +896,7 @@
 
   function getCoopLayout() {
     const groups = Math.max(1, Math.ceil(Math.min(20, Math.max(1, state.hens)) / 5));
-    const x = -20;
-    const z = -12;
+    const { x, z } = COOP;
     const back = z + 1.55;
     const width = 4.8 + (groups - 1) * 0.9;
     const depth = 3;
@@ -821,22 +953,17 @@
         if (Date.now() - p.crop.plantedAt >= p.crop.growMs) ripeCrops += 1;
       }
     });
-    const newEggs = state.hens * Math.floor(offlineSeconds / (ANIMAL_PRODUCTION_MS.eggs / 1000));
-    const newMilk = state.cows * Math.floor(offlineSeconds / (ANIMAL_PRODUCTION_MS.milk / 1000));
-    const newWool = state.sheep * Math.floor(offlineSeconds / (ANIMAL_PRODUCTION_MS.wool / 1000));
-    // Keep each animal pen to one manageable pickup batch while away.
-    const addedEggs = Math.min(Math.max(0, ANIMAL_PICKUP_LIMITS.eggs - state.eggs), newEggs);
-    const addedMilk = Math.min(Math.max(0, ANIMAL_PICKUP_LIMITS.milk - state.milk), newMilk);
-    const addedWool = Math.min(Math.max(0, ANIMAL_PICKUP_LIMITS.wool - state.wool), newWool);
-    state.eggs += addedEggs;
-    state.milk += addedMilk;
-    state.wool += addedWool;
+    const addedEggs = advanceAnimals("hen", ms);
+    const addedMilk = advanceAnimals("cow", ms);
+    const addedWool = advanceAnimals("sheep", ms);
+    const shopsWorked = processBusinessQueues(ms);
     const trainArrived = state.township.trainReturnsAt > 0 && state.township.trainReturnsAt <= Date.now();
     const parts = [];
     if (ripeCrops > 0) parts.push(`${ripeCrops} cosechas listas`);
     if (addedEggs > 0) parts.push(`+${addedEggs} 🥚`);
     if (addedMilk > 0) parts.push(`+${addedMilk} 🥛`);
     if (addedWool > 0) parts.push(`+${addedWool} 🧶`);
+    if (shopsWorked) parts.push("🏘️ productos terminados");
     if (trainArrived) parts.push("🚂 tu tren llegó");
     if (parts.length > 0) {
       elements.interactionTitle.textContent = "🌙 ¡Tu ciudad siguió trabajando!";
@@ -864,7 +991,7 @@
       if (Number.isFinite(saved.money) && saved.money >= 0) state.money = saved.money;
       if (Array.isArray(saved.plots) && saved.plots.length >= 2) {
         state.plots = saved.plots.map((plot, index) => ({
-          ...spotForIndex(index),
+          ...PLOT_SPOTS[index],
           crop: plot && validCrop(plot.crop) ? plot.crop : null
         }));
       }
@@ -882,23 +1009,13 @@
         ]));
       }
       if (Number.isInteger(saved.hens) && saved.hens >= 0) state.hens = saved.hens;
-      state.henTimers = Array.from({ length: state.hens }, (_, index) => {
-        const timer = Array.isArray(saved.henTimers) ? saved.henTimers[index] : 0;
-        return Number.isFinite(timer) && timer >= 0 ? timer % ANIMAL_PRODUCTION_MS.eggs : 0;
-      });
       if (Number.isInteger(saved.eggs) && saved.eggs >= 0) state.eggs = saved.eggs;
       if (Number.isInteger(saved.cows) && saved.cows >= 0) state.cows = saved.cows;
-      state.cowTimers = Array.from({ length: state.cows }, (_, index) => {
-        const timer = Array.isArray(saved.cowTimers) ? saved.cowTimers[index] : 0;
-        return Number.isFinite(timer) && timer >= 0 ? timer % ANIMAL_PRODUCTION_MS.milk : 0;
-      });
       if (Number.isInteger(saved.milk) && saved.milk >= 0) state.milk = saved.milk;
       if (Number.isInteger(saved.sheep) && saved.sheep >= 0) state.sheep = saved.sheep;
-      state.sheepTimers = Array.from({ length: state.sheep }, (_, index) => {
-        const timer = Array.isArray(saved.sheepTimers) ? saved.sheepTimers[index] : 0;
-        return Number.isFinite(timer) && timer >= 0 ? timer % ANIMAL_PRODUCTION_MS.wool : 0;
-      });
       if (Number.isInteger(saved.wool) && saved.wool >= 0) state.wool = saved.wool;
+      Object.keys(ANIMALS).forEach(animal => restoreAnimalTimers(saved, animal));
+      state.feed = restoreFeed(saved);
 
       const defBiz = createBusinessState();
       const sb = saved.businesses && typeof saved.businesses === "object" ? saved.businesses : {};
@@ -941,8 +1058,17 @@
           products: { ...defBiz.helipad.products, ...(sb.helipad && sb.helipad.products) },
           queue: Array.isArray(sb.helipad && sb.helipad.queue) ? sb.helipad.queue : [],
           sold: sb.helipad && Number.isInteger(sb.helipad.sold) ? sb.helipad.sold : 0
+        },
+        mill: {
+          products: {},
+          queue: Array.isArray(sb.mill && sb.mill.queue) ? sb.mill.queue.filter(item => item && ANIMALS[item.productKey]) : [],
+          sold: 0
         }
       };
+      Object.entries(state.businesses).forEach(([kind, business]) => {
+        business.queue = business.queue.filter(item => item && Number.isFinite(item.remainingMs) && item.durationMs > 0);
+        business.shelf = Array.isArray(sb[kind] && sb[kind].shelf) ? sb[kind].shelf : [];
+      });
       state.businessTick = Number.isInteger(saved.businessTick) && saved.businessTick >= 0 ? saved.businessTick : 0;
       state.businessElapsed = Number.isFinite(saved.businessElapsed) && saved.businessElapsed >= 0 ? saved.businessElapsed % 2500 : 0;
 
@@ -956,6 +1082,7 @@
           helipad: Boolean(saved.buildings.helipad)
         };
       }
+      restoreLayout(saved.layout);
       if (saved.unlockedZones && typeof saved.unlockedZones === "object") {
         state.unlockedZones = {
           river: Boolean(saved.unlockedZones.river),
@@ -967,6 +1094,7 @@
         const defTs = createTownshipState();
         state.township = { ...defTs, ...saved.township };
       }
+      settleExtraPlots(saved);
       if (saved.missions && typeof saved.missions === "object") {
         const defM = createMissionsState();
         state.missions = {
@@ -997,8 +1125,7 @@
         trainCargo: Array.isArray(saved.trainCargo) ? saved.trainCargo : null,
         planeCargo: Array.isArray(saved.planeCargo) ? saved.planeCargo : null,
         trainShipmentType: typeof saved.trainShipmentType === "string" ? saved.trainShipmentType : "",
-        planeShipmentType: typeof saved.planeShipmentType === "string" ? saved.planeShipmentType : "",
-        activeShopComandas: saved.activeShopComandas && typeof saved.activeShopComandas === "object" ? saved.activeShopComandas : null
+        planeShipmentType: typeof saved.planeShipmentType === "string" ? saved.planeShipmentType : ""
       };
       const offlineSeconds = Math.min(28800, Math.max(0, (state.lastTick - savedLastTick) / 1000));
       if (offlineSeconds >= 10) {
@@ -1035,6 +1162,7 @@
       sheep: state.sheep,
       sheepTimers: state.sheepTimers,
       wool: state.wool,
+      feed: state.feed,
       businesses: state.businesses,
       businessTick: state.businessTick,
       businessElapsed: state.businessElapsed,
@@ -1043,6 +1171,7 @@
       tractorVehicle: state.tractorVehicle,
       buildings: state.buildings,
       unlockedZones: state.unlockedZones,
+      layout: serializeLayout(),
       township: state.township,
       missions: state.missions,
       villageOrders,
@@ -1050,7 +1179,6 @@
       planeCargo,
       trainShipmentType: trainShipmentType.name,
       planeShipmentType: planeShipmentType.name,
-      activeShopComandas,
       totalEarned: state.totalEarned,
       nextMilestone: state.nextMilestone,
       goldenSeeds: state.goldenSeeds,
@@ -1205,8 +1333,12 @@
     button.textContent = purchased ? completed : price;
   }
 
+  function animalSummary(animal) {
+    const { ready, eating, hungry, feed } = animalStatus(animal);
+    return `${RESOURCE_ICONS[ANIMALS[animal].resource]} ${ready} listos · 😋 ${eating} comiendo · 🍽️ ${hungry} con hambre · 🌾 ${feed} sacos`;
+  }
+
   function updateHud() {
-    ensureActiveShopRecipes();
     elements.money.textContent = euro(state.money);
     const milestoneBase = state.nextMilestone - MILESTONE_STEP;
     const milestoneProgress = Math.max(0, state.totalEarned - milestoneBase);
@@ -1221,9 +1353,8 @@
     elements.henCount.textContent = `${state.hens} ${state.hens === 1 ? "gallina" : "gallinas"}`;
     elements.eggCount.textContent = String(state.eggs);
     elements.eggStatus.textContent = state.hens === 0
-      ? "Compra 10 gallinas y acércate para recoger sus huevos."
-      : state.eggs === 0 ? "Acércate cuando haya huevos listos."
-        : `${state.eggs} ${state.eggs === 1 ? "huevo listo" : "huevos listos"} · pulsa E en el gallinero.`;
+      ? "Compra una gallina y dale de comer para tener huevos."
+      : animalSummary("hen");
     elements.coopHensVisual.replaceChildren();
     const visibleHenIcons = Math.max(1, Math.min(state.hens, 10));
     for (let index = 0; index < visibleHenIcons; index += 1) {
@@ -1240,23 +1371,31 @@
     elements.cowCount.textContent = String(state.cows);
     elements.cowStatus.textContent = cowLocked
       ? `🔒 Se desbloquea al Nivel ${ANIMAL_UNLOCK_LEVEL.cow}.`
-      : `${state.milk} ${state.milk === 1 ? "litro listo" : "litros listos"} en el establo.`;
+      : animalSummary("cow");
     elements.buyCow.textContent = cowLocked ? `🔒 Nv.${ANIMAL_UNLOCK_LEVEL.cow}` : (cowCount > 1 ? `${cowCount}x · ${euro(cowCount * 180)}` : "180 €");
-    elements.buyCow.disabled = cowLocked || state.money < cowCount * 180;
+    elements.buyCow.disabled = cowLocked;
+    elements.buyCow.classList.toggle("short-money", !cowLocked && state.money < cowCount * 180);
     elements.buyCow.setAttribute("aria-label", cowLocked
       ? `Vacas desbloqueables al Nivel ${ANIMAL_UNLOCK_LEVEL.cow}`
       : `Comprar ${cowCount} ${cowCount === 1 ? "vaca" : "vacas"} por ${euro(cowCount * 180)}`);
     elements.sheepCount.textContent = String(state.sheep);
     elements.sheepStatus.textContent = sheepLocked
       ? `🔒 Se desbloquea al Nivel ${ANIMAL_UNLOCK_LEVEL.sheep}.`
-      : `${state.wool} ${state.wool === 1 ? "vellón listo" : "vellones listos"} en la pradera.`;
+      : animalSummary("sheep");
     elements.buySheep.textContent = sheepLocked ? `🔒 Nv.${ANIMAL_UNLOCK_LEVEL.sheep}` : (sheepCount > 1 ? `${sheepCount}x · ${euro(sheepCount * 130)}` : "130 €");
-    elements.buySheep.disabled = sheepLocked || state.money < sheepCount * 130;
+    elements.buySheep.disabled = sheepLocked;
+    elements.buySheep.classList.toggle("short-money", !sheepLocked && state.money < sheepCount * 130);
     elements.buySheep.setAttribute("aria-label", sheepLocked
       ? `Ovejas desbloqueables al Nivel ${ANIMAL_UNLOCK_LEVEL.sheep}`
       : `Comprar ${sheepCount} ${sheepCount === 1 ? "oveja" : "ovejas"} por ${euro(sheepCount * 130)}`);
-    elements.buyHen.innerHTML = `<span aria-hidden="true">🐣</span> Comprar ${henCount} ${henCount === 1 ? "gallina" : "gallinas"} <strong>${euro(henCount * 30)}</strong>`;
-    elements.buyHen.disabled = state.money < henCount * 30;
+    const henShort = henCount * 30 - state.money;
+    const henLabel = `<span aria-hidden="true">🐣</span> Comprar ${henCount} ${henCount === 1 ? "gallina" : "gallinas"} <strong>${henShort > 0 ? `Faltan ${euro(Math.ceil(henShort))}` : euro(henCount * 30)}</strong>`;
+    // Solo se repinta si cambia: rehacerlo a mitad de un clic hacía que se perdiera.
+    if (elements.buyHen.dataset.label !== henLabel) {
+      elements.buyHen.dataset.label = henLabel;
+      elements.buyHen.innerHTML = henLabel;
+    }
+    elements.buyHen.classList.toggle("short-money", henShort > 0);
     refreshSeedButtons();
     elements.goldenSeedsBadge.textContent = `${state.goldenSeeds} 🌱`;
     const pendingSeeds = Math.floor(state.totalEarned / MILESTONE_STEP);
@@ -1330,6 +1469,7 @@
     setBuildingBtn(uMountain, state.unlockedZones.mountain, UNLOCK_ZONES.mountain, "Desbloqueada");
     setBuildingBtn(uDistrict, state.unlockedZones.district, UNLOCK_ZONES.district, "Desbloqueada");
     updateTownshipHud();
+    if (interiorKind) renderInteriorPanel();
     if (saveErrorMessage) elements.saveStatus.textContent = saveErrorMessage;
   }
 
@@ -1393,7 +1533,16 @@
   function buyBuilding(key) {
     const def = TOWN_BUILDINGS[key];
     if (!def || state.buildings[key]) return;
-    if (state.township.level < (def.unlockLevel || 1) || state.money < def.cost || !hasMaterials(def.materials)) return;
+    const affordable = () => state.township.level >= (def.unlockLevel || 1) && state.money >= def.cost && hasMaterials(def.materials);
+    if (!affordable()) return;
+    startPlacement(key, () => {
+      if (state.buildings[key] || !affordable()) return false;
+      payForBuilding(key, def);
+      return true;
+    });
+  }
+
+  function payForBuilding(key, def) {
     state.money -= def.cost;
     spendMaterials(def.materials);
     state.buildings[key] = true;
@@ -1424,6 +1573,7 @@
     state.hens = 0; state.henTimers = []; state.eggs = 0;
     state.cows = 0; state.cowTimers = []; state.milk = 0;
     state.sheep = 0; state.sheepTimers = []; state.wool = 0;
+    state.feed = createFeedState();
     state.businesses = createBusinessState();
     state.watering = false;
     state.tractor = false; state.tractorVehicle = null;
@@ -1495,7 +1645,11 @@
     if (item.source === "product") {
       const kind = item.kind || ORDER_PRODUCT_META[item.key]?.kind;
       const productKey = item.productKey || ORDER_PRODUCT_META[item.key]?.productKey;
-      if (kind && productKey) state.businesses[kind].products[productKey] -= item.qty;
+      if (kind && productKey) {
+        shopShelf(kind);
+        state.businesses[kind].products[productKey] -= item.qty;
+        shopShelf(kind);
+      }
       return;
     }
     state.inventory[item.key] -= item.qty;
@@ -1664,7 +1818,7 @@
     const extraShop = findNearbyConstructedShop();
     const nearbyZoneKey = extraShop
       ? extraShop.kind
-      : (target && target.kind === "plot" ? `plot-${target.index}` : (target ? target.kind : null));
+      : (target && target.kind === "plot" ? `plot-${target.index}` : (target ? interiorForTarget(target.kind) || target.kind : null));
     if (nearbyZoneKey !== autoClosedZoneKey) autoClosedZoneKey = null;
 
     if (extraShop) {
@@ -1679,12 +1833,13 @@
       return;
     }
 
-    if (target && SHOP_RECIPES[target.kind]) {
-      if (autoClosedZoneKey === target.kind) return;
-      if (openPopoverZoneId !== target.kind) {
-        openPopoverZoneId = target.kind;
+    const nearbyInterior = target && interiorForTarget(target.kind);
+    if (nearbyInterior) {
+      if (autoClosedZoneKey === nearbyInterior) return;
+      if (openPopoverZoneId !== nearbyInterior) {
+        openPopoverZoneId = nearbyInterior;
         activePlantPlotIndex = null;
-        autoOpenedZoneKey = target.kind;
+        autoOpenedZoneKey = nearbyInterior;
         elements.zonePopover.hidden = false;
         renderZonePopover();
       }
@@ -1742,22 +1897,24 @@
   function grantRandomMilestoneReward() {
     const pool = [
       () => {
-        state.plots.push({ ...spotForIndex(state.plots.length), crop: null });
+        const spot = spotForIndex(state.plots.length);
+        if (!spot) {
+          state.hens += 5;
+          return "¡5 gallinas nuevas!";
+        }
+        state.plots.push({ ...spot, crop: null });
         return "¡1 trozo de tierra nuevo!";
       },
       () => {
         state.hens += 10;
-        for (let i = 0; i < 10; i += 1) state.henTimers.push(0);
         return "¡10 gallinas nuevas!";
       },
       () => {
         state.cows += 2;
-        for (let i = 0; i < 2; i += 1) state.cowTimers.push(0);
         return "¡2 vacas nuevas!";
       },
       () => {
         state.sheep += 3;
-        for (let i = 0; i < 3; i += 1) state.sheepTimers.push(0);
         return "¡3 ovejas nuevas!";
       },
       () => {
@@ -1786,8 +1943,13 @@
   function addPlot() {
     const price = nextPlotPrice();
     if (state.money < price) return;
+    const spot = spotForIndex(state.plots.length);
+    if (!spot) {
+      announce("No queda terreno libre. Mueve algún edificio para hacer sitio.");
+      return;
+    }
     state.money -= price;
-    state.plots.push({ ...spotForIndex(state.plots.length), crop: null });
+    state.plots.push({ ...spot, crop: null });
     updateHud();
     saveGame();
   }
@@ -1838,65 +2000,22 @@
         description = "Tu mochila está vacía. Recoge una cosecha y vuelve aquí.";
         action = "Sin productos";
       }
-    } else if (nearbyTarget && nearbyTarget.kind === "coop") {
-      title = "Gallinero";
-      if (state.hens === 0) {
-        description = "Aún no tienes gallinas. Puedes comprar una en el panel.";
-        action = "Gallinero";
-      } else if (state.eggs > 0) {
-        description = `Pulsa E para recoger hasta ${Math.min(ANIMAL_PICKUP_LIMITS.eggs, state.eggs, barnFreeSpace())} huevos. Hay ${state.eggs} listos.`;
-        action = "Recoger huevos";
-        enabled = true;
-      } else {
-        description = "Tus gallinas están preparando huevos.";
-        action = "Esperar";
-      }
-    } else if (nearbyTarget && nearbyTarget.kind === "cowPen") {
-      title = "Establo · Vacas";
-      description = state.milk > 0
-        ? `Pulsa E para recoger hasta ${Math.min(ANIMAL_PICKUP_LIMITS.milk, state.milk, barnFreeSpace())} L. Hay ${state.milk} L listos.`
-        : state.cows > 0 ? "Las vacas están preparando leche." : "Compra una vaca y acércate al establo.";
-      action = state.milk > 0 ? "Recoger leche" : "Esperar";
-      enabled = state.milk > 0;
-    } else if (nearbyTarget && nearbyTarget.kind === "sheepPen") {
-      title = "Pradera · Ovejas";
-      description = state.wool > 0
-        ? `Pulsa E para recoger hasta ${Math.min(ANIMAL_PICKUP_LIMITS.wool, state.wool, barnFreeSpace())} vellones. Hay ${state.wool} listos.`
-        : state.sheep > 0 ? "Las ovejas están produciendo lana." : "Compra una oveja y acércate a la pradera.";
-      action = state.wool > 0 ? "Recoger lana" : "Esperar";
-      enabled = state.wool > 0;
-    } else if (nearbyTarget && SHOP_RECIPES[nearbyTarget.kind]) {
+    } else if (nearbyTarget && ZONE_ANIMAL[interiorForTarget(nearbyTarget.kind)]) {
+      const zone = interiorForTarget(nearbyTarget.kind);
+      const animal = ZONE_ANIMAL[zone];
+      const { ready, hungry, feed } = animalStatus(animal);
+      title = interiorTitle(zone);
+      description = `${animalSummary(animal)}.`;
+      action = ready > 0 ? "Recoger" : hungry > 0 && feed > 0 ? "Dar de comer" : "Entrar";
+      enabled = true;
+    } else if (nearbyTarget && interiorForTarget(nearbyTarget.kind)) {
       const kind = nearbyTarget.kind;
-      const shop = CITY_SHOPS[kind] || TOWN_BUILDINGS[kind];
-      const recipe = activeShopComandas[kind];
-      const queue = state.businesses[kind]?.queue || [];
-      const productReady = canFulfillComanda(kind);
-      const canStart = canStartProduction(kind);
-      title = `${shop.name.charAt(0).toUpperCase()}${shop.name.slice(1)} del pueblo`;
-      if (productReady) {
-        description = `Producto listo para entregar "${recipe.name}" por ${euro(comandaReward(recipe, kind))}. Pulsa E para cobrar.`;
-        action = "Entregar";
-        enabled = true;
-      } else if (canStart) {
-        const costList = Object.entries(recipe.items)
-          .map(([key, qty]) => `${qty} ${key === "cow" ? (qty === 1 ? "vaca" : "vacas") : RESOURCE_NAMES[key]}`)
-          .join(", ");
-        description = `Pulsa E para fabricar "${recipe.name}" (usa ${costList}). Cola: ${queue.length}/3.`;
-        action = "Fabricar";
-        enabled = true;
-      } else if (queue.length >= 3) {
-        description = `Cola de fabricación llena (3/3) en ${shop.name}. Espera a que termine un producto.`;
-        action = "Cola llena";
-        enabled = false;
-      } else {
-        const missingList = Object.entries(recipe.items)
-          .filter(([key, qty]) => haveForRecipeKey(key) < qty)
-          .map(([key, qty]) => `${qty - haveForRecipeKey(key)} ${key === "cow" ? "vaca(s)" : RESOURCE_NAMES[key]}`)
-          .join(", ");
-        description = `Para fabricar "${recipe.name}" faltan: ${missingList}.`;
-        action = "Tienda";
-        enabled = false;
-      }
+      const craftable = craftableRecipes(kind).length;
+      const done = kind === "mill" ? 0 : shopShelf(kind).length;
+      title = interiorTitle(kind);
+      description = `${craftable > 0 ? `Puedes fabricar ${craftable} ${craftable === 1 ? "producto" : "productos"} con lo que tienes.` : "Entra para ver qué ingredientes necesitas."}${done ? ` Hay ${done} en el mostrador.` : ""}`;
+      action = "Entrar";
+      enabled = true;
     }
 
     elements.sellCowButton.hidden = !nearbyTarget || nearbyTarget.kind !== "restaurant";
@@ -1923,7 +2042,7 @@
         bestDistance = distance;
       }
     });
-    const marketDistance = distanceTo(18, 0);
+    const marketDistance = distanceTo(MARKET.x, MARKET.z + 2);
     if (marketDistance < bestDistance && marketDistance < 2.8) {
       closest = { kind: "market" };
       bestDistance = marketDistance;
@@ -1933,6 +2052,11 @@
     if (coopDistance < bestDistance && coopDistance < 2.5) {
       closest = { kind: "coop" };
       bestDistance = coopDistance;
+    }
+    const millDistance = distanceTo(FEED_MILL.x + 3, FEED_MILL.z);
+    if (millDistance < bestDistance && millDistance < 2.5) {
+      closest = { kind: "mill" };
+      bestDistance = millDistance;
     }
     const cowDistance = distanceTo(COW_PEN.x, COW_PEN.z + 2.4);
     if (cowDistance < bestDistance && cowDistance < 2.5) {
@@ -2016,39 +2140,9 @@
         showFloating(`+1 ${crop.icon}`, elements.interactButton);
         announce(`Recogiste ${crop.name.toLowerCase()} en el granero.`);
       }
-    } else if (target.kind === "coop") {
-      if (state.eggs === 0 || state.hens === 0) {
-        announce(state.hens === 0 ? "Compra una gallina para tener huevos." : "Aún no hay huevos para recoger.");
-        return;
-      }
-      const stored = collectAnimalProduct("eggs", "eggs");
-      if (!stored) return;
-      showFloating(`+${stored} 🥚`, elements.interactButton);
-      announce(`Guardaste ${stored} ${stored === 1 ? "huevo" : "huevos"}; quedan ${state.eggs} en el gallinero.`);
-    } else if (target.kind === "cowPen") {
-      if (state.milk === 0) {
-        announce(state.cows === 0 ? "Compra una vaca para producir leche." : "Las vacas todavía están preparando leche.");
-        return;
-      }
-      const stored = collectAnimalProduct("milk", "leche");
-      if (!stored) return;
-      showFloating(`+${stored} 🥛`, elements.interactButton);
-      announce(`Guardaste ${stored} L de leche; quedan ${state.milk} L en el establo.`);
-    } else if (target.kind === "sheepPen") {
-      if (state.wool === 0) {
-        announce(state.sheep === 0 ? "Compra una oveja para producir lana." : "Las ovejas todavía están preparando lana.");
-        return;
-      }
-      const stored = collectAnimalProduct("wool", "lana");
-      if (!stored) return;
-      showFloating(`+${stored} 🧶`, elements.interactButton);
-      announce(`Guardaste ${stored} vellones; quedan ${state.wool} en la pradera.`);
-    } else if (SHOP_RECIPES[target.kind]) {
-      if (canFulfillComanda(target.kind)) {
-        fulfillShopComanda(target.kind);
-      } else if (canStartProduction(target.kind)) {
-        startShopProduction(target.kind, elements.interactButton);
-      }
+    } else if (interiorForTarget(target.kind)) {
+      const zone = interiorForTarget(target.kind);
+      if (!ZONE_ANIMAL[zone] || !attendAnimals(zone)) openInterior(zone);
       return;
     } else {
       sellAtMarket();
@@ -2072,8 +2166,7 @@
   function sellCowForMeat() {
     const target = findNearbyTarget();
     if (!target || target.kind !== "restaurant" || state.cows < 1) return;
-    state.cows -= 1;
-    state.cowTimers.pop();
+    removeCows(1);
     const portions = 4;
     state.businesses.restaurant.stock.carne += portions;
     const payment = Math.floor(portions * RESOURCE_VALUES.carne * 1.25 * (state.tractor ? 2 : 1));
@@ -2085,14 +2178,21 @@
     saveGame();
   }
 
+  function canPay(cost, button) {
+    if (state.money >= cost) return true;
+    const text = `Te faltan ${euro(Math.ceil(cost - state.money))}`;
+    announce(`${text} para esta compra.`);
+    if (!interiorKind) showFloating(text, button, "deduct");
+    return false;
+  }
+
   function buyCow() {
     if (state.township.level < ANIMAL_UNLOCK_LEVEL.cow) return;
     const count = getBulkCount(180);
     const cost = count * 180;
-    if (state.money < cost) return;
+    if (!canPay(cost, elements.buyCow)) return;
     state.money -= cost;
     state.cows += count;
-    for (let i = 0; i < count; i += 1) state.cowTimers.push(0);
     updateHud();
     saveGame();
     announce(`¡${count} ${count === 1 ? "vaca nueva" : "vacas nuevas"} en el establo!`);
@@ -2102,10 +2202,9 @@
     if (state.township.level < ANIMAL_UNLOCK_LEVEL.sheep) return;
     const count = getBulkCount(130);
     const cost = count * 130;
-    if (state.money < cost) return;
+    if (!canPay(cost, elements.buySheep)) return;
     state.money -= cost;
     state.sheep += count;
-    for (let i = 0; i < count; i += 1) state.sheepTimers.push(0);
     updateHud();
     saveGame();
     announce(`¡${count} ${count === 1 ? "oveja nueva" : "ovejas nuevas"} en la pradera!`);
@@ -2114,10 +2213,9 @@
   function buyHen() {
     const count = getBulkCount(30);
     const cost = count * 30;
-    if (state.money < cost) return;
+    if (!canPay(cost, elements.buyHen)) return;
     state.money -= cost;
     state.hens += count;
-    for (let index = 0; index < count; index += 1) state.henTimers.push(0);
     updateHud();
     saveGame();
     announce(`¡${count === 1 ? "Llegó 1 gallina nueva" : `Llegaron ${count} gallinas nuevas`}! Ya están en el corral.`);
@@ -2151,7 +2249,7 @@
   }
 
   // Materiales del sombreador principal
-  const MAT = { plain: 0, grass: 1, river: 2, sea: 3, mountain: 4, cloud: 5, glow: 6, dirt: 7, waterfall: 8, roof: 9, wall: 10, sign: 11, hide: 12, wool: 13 };
+  const MAT = { plain: 0, grass: 1, river: 2, sea: 3, mountain: 4, cloud: 5, glow: 6, dirt: 7, waterfall: 8, roof: 9, wall: 10, sign: 11, hide: 12, wool: 13, wood: 14, tile: 15 };
   const LIGHT_DIR = normalize([-0.45, 0.85, 0.5]);
   const SHADOW_HALF_SIZE = 44;
   const MAX_SHADOW_CASTERS = 4000;
@@ -2164,6 +2262,7 @@
   let nightLights = false;
   let signTexture = null;
   let recorder = null;
+  let shadowless = false;
   const bakedModels = new Map();
   let plotBedsKey = "";
   const pitchedMatrix = new Float32Array(16);
@@ -2304,7 +2403,23 @@
           foam = max(foam, smoothstep(0.74, 0.86, waves) * 0.35 * (1.0 - far));
           lit = mix(water, vec3(0.94, 0.98, 1.0), foam) * uLightTint + glint * vec3(0.55, 0.52, 0.42);
         } else {
-          if (uMaterial > 12.5) {
+          if (uMaterial > 14.5) {
+            vec2 q = normal.y > 0.5 ? p * 1.55 : vec2((abs(normal.x) > 0.5 ? vWorld.z : vWorld.x) * 2.4, vWorld.y * 2.4);
+            vec2 cell = floor(q);
+            vec2 f = abs(fract(q) - 0.5);
+            float checker = mod(cell.x + cell.y, 2.0);
+            base *= (normal.y > 0.5 ? 0.86 + 0.2 * checker : 0.97) + hash(cell) * 0.05;
+            base = mix(base, base * 0.72, smoothstep(0.465, 0.49, max(f.x, f.y)) * (1.0 - far));
+          } else if (uMaterial > 13.5) {
+            bool flat_ = normal.y > 0.5;
+            float across = (flat_ ? vWorld.z : (abs(normal.x) > 0.5 ? vWorld.z : vWorld.x)) * 2.1;
+            float along = flat_ ? vWorld.x : vWorld.y;
+            float id = floor(across);
+            float grain = noise(vec2(along * 1.6 + hash(vec2(id, 3.0)) * 40.0, across * 11.0));
+            float fine = noise(vec2(along * 5.0, across * 34.0));
+            base *= 0.8 + hash(vec2(id, 7.0)) * 0.14 + grain * 0.17 + fine * 0.07;
+            base *= 1.0 - smoothstep(0.45, 0.5, abs(fract(across) - 0.5)) * 0.32 * (1.0 - far);
+          } else if (uMaterial > 12.5) {
             base *= 0.8 + 0.36 * noise(vLocal.xy * 11.0 + vLocal.z * 9.0);
           } else if (uMaterial > 11.5) {
             float seed = fract(uColor.r * 97.0) * 23.0;
@@ -2343,6 +2458,10 @@
           float sun = max(dot(normal, SUN), 0.0) * shade * uSun;
           vec3 ambient = mix(vec3(0.5, 0.48, 0.45), vec3(0.58, 0.64, 0.72), normal.y * 0.5 + 0.5);
           lit = base * (ambient + sun * vec3(0.56, 0.52, 0.43)) * uLightTint;
+          if (uMaterial > 14.5) {
+            vec3 view = normalize(uEye - vWorld);
+            lit += pow(max(dot(normal, normalize(SUN + view)), 0.0), 40.0) * 0.16 * shade;
+          }
         }
         float fog = clamp((vDist - 60.0) / 125.0, 0.0, 0.94);
         gl_FragColor = vec4(mix(lit, uFogColor, fog), 1.0);
@@ -2462,7 +2581,7 @@
   }
 
   // Dibuja el mapa de sombras con los objetos del fotograma anterior.
-  function renderShadowMap(focusX, focusZ) {
+  function renderShadowMap(focusX, focusZ, halfSize = SHADOW_HALF_SIZE) {
     if (!shadow) return;
     const casterCount = shadow.casterMeshes.length;
     shadow.frame += 1;
@@ -2472,8 +2591,8 @@
       const cz = Math.round(focusZ / step) * step;
       const view = lookAtMatrix([cx + LIGHT_DIR[0] * 80, LIGHT_DIR[1] * 80, cz + LIGHT_DIR[2] * 80], [cx, 0, cz]);
       const ortho = new Float32Array(16);
-      ortho[0] = 1 / SHADOW_HALF_SIZE;
-      ortho[5] = 1 / SHADOW_HALF_SIZE;
+      ortho[0] = 1 / halfSize;
+      ortho[5] = 1 / halfSize;
       ortho[10] = -2 / 150;
       ortho[14] = -(155 + 5) / 150;
       ortho[15] = 1;
@@ -2796,16 +2915,17 @@
         { x0: 26, x1: 64, z0: -25, z1: -20.5, trees: 26, bushes: 8, rocks: 5 }
       ]),
       fixed: buildGroup(97, [
-        { x0: -50, x1: -18, z0: 18, z1: 25.5, trees: 17, bushes: 8, flowers: 14, rocks: 4 },
-        { x0: -46, x1: -34, z0: -13, z1: 15, trees: 7, bushes: 6, flowers: 9 },
-        { x0: 35, x1: 64, z0: 17.5, z1: 25.5, trees: 17, bushes: 7, flowers: 10 },
-        { x0: 61, x1: 72, z0: -17, z1: 17, trees: 14, bushes: 6 },
+        { x0: -52, x1: -36, z0: 18, z1: 38, trees: 20, bushes: 8, flowers: 14, rocks: 4 },
+        { x0: -48, x1: -36, z0: -13, z1: 15, trees: 7, bushes: 6, flowers: 9 },
+        { x0: -31, x1: -17, z0: 31, z1: 38.5, trees: 5, bushes: 5, flowers: 12, rocks: 3 },
+        { x0: 22, x1: 70, z0: 36, z1: 39.5, bushes: 9, flowers: 22, rocks: 4 },
+        { x0: 74, x1: 88, z0: -17, z1: 38, trees: 34, bushes: 12 },
         { x0: -13.2, x1: -12.7, z0: -11, z1: -1.8, rocks: 5 },
         { x0: -9.2, x1: -8.7, z0: -11, z1: -1.8, rocks: 5, flowers: 3 },
-        { x0: -9.2, x1: -8.5, z0: 2.2, z1: 10.4, rocks: 5, flowers: 4 },
-        { x0: -13.2, x1: -12.7, z0: 20.5, z1: 26, rocks: 4 },
-        { x0: 16.2, x1: 19.8, z0: 2.8, z1: 14.5, bushes: 4, flowers: 9 },
-        { x0: 16.2, x1: 19.8, z0: -14.5, z1: -2.8, bushes: 4, flowers: 9 }
+        { x0: -9.2, x1: -8.5, z0: 2.8, z1: 13.5, rocks: 6, flowers: 4 },
+        { x0: -13.2, x1: -12.7, z0: 19, z1: 40, rocks: 9 },
+        { x0: 16.2, x1: 19.8, z0: 3.5, z1: 13.8, bushes: 4, flowers: 9 },
+        { x0: 16.2, x1: 19.8, z0: -14.5, z1: -7, bushes: 4, flowers: 9 }
       ])
     };
   }
@@ -2888,13 +3008,15 @@
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
   }
 
+  let groundLift = 0;
+
   function drawMesh(mesh, x, y, z, sx, sy, sz, color, angle) {
     if (!gl || !mesh) return;
     if (recorder) {
       recorder.push({ part: [mesh, x, y, z, sx, sy, sz, angle || 0], color, material: currentMaterial, tall: y + sy * 0.5 > 0.14 });
       return;
     }
-    drawModel(mesh, writeModelMatrix(x, y, z, sx, sy, sz, angle || 0), color, y + sy * 0.5 > 0.14);
+    drawModel(mesh, writeModelMatrix(x, y + groundLift, z, sx, sy, sz, angle || 0), color, y + sy * 0.5 > 0.14);
   }
 
   function drawModel(mesh, model, color, tall) {
@@ -2904,14 +3026,14 @@
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
     // Los objetos planos pegados al suelo no proyectan sombra.
     const casts = currentMaterial === MAT.plain || currentMaterial >= MAT.roof;
-    if (shadow && casts && tall && shadow.casterMeshes.length < MAX_SHADOW_CASTERS) {
+    if (shadow && casts && tall && !shadowless && shadow.casterMeshes.length < MAX_SHADOW_CASTERS) {
       shadow.casterModels.set(model, shadow.casterMeshes.length * 16);
       shadow.casterMeshes.push(mesh);
     }
   }
 
   // Dibuja algo fijo. La primera vez une sus piezas por color; después cuesta muy poco.
-  function drawBaked(key, x, z, build) {
+  function drawBaked(key, x, z, build, angle = 0, scale = 1) {
     let layers = bakedModels.get(key);
     const previous = currentMaterial;
     if (!layers) {
@@ -2945,7 +3067,7 @@
     }
     layers.forEach(layer => {
       setMaterial(layer.material);
-      drawModel(layer.mesh, writeModelMatrix(x, 0, z, 1, 1, 1, 0), layer.color, layer.tall);
+      drawModel(layer.mesh, writeModelMatrix(x, groundLift, z, scale, scale, scale, angle), layer.color, layer.tall);
     });
     setMaterial(previous);
   }
@@ -2954,7 +3076,7 @@
     bakery: 0, restaurant: 1, clothing: 2, florist: 3,
     burger: 4, hotel: 5, library: 6, helipad: 7,
     hen: 8, cow: 9, sheep: 10, market: 11,
-    train: 12, mine: 13
+    train: 12, mine: 13, mill: 14
   };
 
   // Dibuja todos los letreros en una sola textura de 4 x 4 casillas.
@@ -3137,6 +3259,17 @@
         ellipse(32, 14, 5, 4, "#ffffff");
         ellipse(41, 10, 6, 5, "#ffffff");
       }],
+      mill: ["PIENSO", "#4d6b2f", () => {
+        shape("#e8cf9c", [[30, 26], [70, 26], [77, 68], [23, 68]]);
+        shape("#f4e2b8", [[33, 14], [67, 14], [62, 27], [38, 27]]);
+        rect(35, 24, 30, 5, "#a4552f");
+        line("#7a9a3c", 2.6, [[50, 64], [50, 38]]);
+        [40, 47, 54].forEach(y => {
+          ellipse(44, y, 6, 3, "#e0a526", 0.6);
+          ellipse(56, y, 6, 3, "#e0a526", -0.6);
+        });
+        ellipse(50, 35, 3.4, 6, "#e0a526");
+      }],
       mine: ["MINA", "#4b4038", () => {
         line("#c08a4e", 6, [[34, 68], [62, 26]]);
         ctx.strokeStyle = "#dfe5ea";
@@ -3202,12 +3335,12 @@
     setMaterial(MAT.plain);
   }
 
-  function drawSmoke(x, y, z, now, amount = 4) {
+  function drawSmoke(x, y, z, now, amount = 4, scale = 1) {
     setMaterial(MAT.cloud);
     for (let i = 0; i < amount; i += 1) {
       const life = (now / 3200 + i / amount) % 1;
-      const size = (0.22 + life * 0.5) * (1 - Math.pow(life, 5));
-      drawSphere(x + Math.sin(life * 5 + i) * 0.16 + life * 0.35, y + life * 1.9, z, size, size * 0.9, size, [0.93, 0.93, 0.95]);
+      const size = (0.22 + life * 0.5) * (1 - Math.pow(life, 5)) * scale;
+      drawSphere(x + (Math.sin(life * 5 + i) * 0.16 + life * 0.35) * scale, y + life * 1.9 * scale, z, size, size * 0.9, size, [0.93, 0.93, 0.95]);
     }
     setMaterial(MAT.plain);
   }
@@ -3555,7 +3688,8 @@
   // Valla de madera con postes redondos y una puerta abierta en el frente.
   function drawFence(layout, gateCenter, gateHalf) {
     const wood = [0.68, 0.49, 0.3];
-    const light = [0.8, 0.61, 0.39];
+    const light = [0.86, 0.66, 0.43];
+    setMaterial(MAT.wood);
     const post = (x, z) => {
       drawMesh(meshes.cylinder, x, 0.4, z, 0.16, 0.9, 0.16, wood);
       drawSphere(x, 0.86, z, 0.19, 0.12, 0.19, light);
@@ -3578,6 +3712,7 @@
     run(gateCenter + gateHalf, front, right, front);
     [0.26, 0.48, 0.7].forEach(y => drawBox(gateCenter - gateHalf - 0.05, y, front + 0.42, 0.06, 0.1, 0.84, light));
     post(gateCenter - gateHalf - 0.05, front + 0.84);
+    setMaterial(MAT.plain);
   }
 
   function drawGrassTufts(layout, seed, amount) {
@@ -3679,20 +3814,25 @@
       const pose = animalPose(id, now, isCow ? 11 : 8.5, 0.34, back ? 0.5 : 0.45);
       const x = layout.right - (back ? 4.2 : 1.5) - column * 2.2 + pose.x;
       const z = anchor.z + (back ? -1.55 : 0.7) + pose.z;
+      if (!onScreen(x, z)) continue;
       if (isCow) drawCow(x, z, pose, id, now);
       else drawSheep(x, z, pose, index, now);
     }
   }
 
   function drawShopkeeper(x, z, shirtColor, hatColor, now, phase) {
-    drawPerson(x, z, -Math.PI / 2 + 0.55, {
+    if (!onScreen(x, z)) return;
+    // El saludo se dibuja con cinco posturas ya preparadas
+    const wave = Math.round(Math.max(0, Math.sin(now / 260 + phase)) * 4) / 4;
+    groundLift = Math.sin(now / 320 + phase) * 0.02;
+    drawBaked(`keeper-${shirtColor}-${hatColor}-${wave}`, x, z, () => drawPerson(0, 0, 0, {
       shirt: shirtColor,
       pants: [0.22, 0.28, 0.38],
       hair: [0.36, 0.23, 0.15],
       hat: hatColor,
-      apron: [0.98, 0.97, 0.93],
-      bob: Math.sin(now / 320 + phase) * 0.02
-    }, 0, Math.max(0, Math.sin(now / 260 + phase)) * 0.14);
+      apron: [0.98, 0.97, 0.93]
+    }, 0, wave * 0.14), -Math.PI / 2 + 0.55);
+    groundLift = 0;
   }
 
   function drawAwningSouth(x, y, z, length, color) {
@@ -3927,8 +4067,7 @@
   }
 
   function drawMarket(now = 0) {
-    const x = 18;
-    const z = 0;
+    const { x, z } = MARKET;
     drawBox(x, -0.02, z, 2.9, 0.16, 2.2, [0.78, 0.58, 0.32]);
     drawBox(x, 0.7, z, 2.25, 0.22, 1.05, [0.55, 0.32, 0.16]);
     [-1, 1].forEach(dx => [-0.72, 0.72].forEach(dz => {
@@ -3998,6 +4137,7 @@
       const column = Math.floor(index / 3);
       const x = coop.right - 0.95 - column * 1.0 + pose.x;
       const z = coop.back + 0.75 + (index % 3) * 0.78 + pose.z;
+      if (!onScreen(x, z)) continue;
       drawChicken(x, z, pose, index, now);
       if (index < 2) {
         for (let chick = 0; chick < 2; chick += 1) {
@@ -4055,6 +4195,25 @@
   }
 
   // La tierra de todas las parcelas se une en una sola pieza; se rehace al comprar o mover alguna.
+  // ¿Se ve ese punto del suelo, con algo de margen?
+  let currentView = null;
+  function onScreen(x, z) {
+    if (!currentView) return true;
+    const m = currentView;
+    const w = m[3] * x + m[11] * z + m[15];
+    return w > 0 && Math.abs(m[0] * x + m[8] * z + m[12]) < w * 1.12 && Math.abs(m[1] * x + m[9] * z + m[13]) < w * 1.15;
+  }
+
+  // Como drawBaked, pero al cambiar la versión libera el modelo anterior.
+  const versionedModels = new Map();
+  function drawVersioned(name, version, build) {
+    const key = `${name}-${version}`;
+    const previous = versionedModels.get(name);
+    if (previous && previous !== key) releaseBaked(previous);
+    versionedModels.set(name, key);
+    drawBaked(key, 0, 0, build);
+  }
+
   function drawPlotBeds() {
     const key = `beds-${state.plots.map(plot => `${plot.x},${plot.z},${plot.zone}`).join(";")}`;
     if (key !== plotBedsKey) {
@@ -4201,6 +4360,7 @@
   }
 
   function drawCustomer(visitor, now) {
+    if (!onScreen(visitor.x, visitor.z)) return;
     const colors = CUSTOMER_COLORS[visitor.appearance];
     const dx = visitor.x - (visitor.lastX ?? visitor.x);
     const dz = visitor.z - (visitor.lastZ ?? visitor.z);
@@ -4210,11 +4370,12 @@
     const facing = visitor.facing || 0;
     const stride = visitor.moving ? Math.sin(now / 100 + visitor.appearance) : 0;
     const hairColors = [[0.45, 0.29, 0.18], [0.2, 0.17, 0.15], [0.72, 0.5, 0.25], [0.55, 0.25, 0.14]];
-    drawPerson(visitor.x, visitor.z, facing, {
+    const frame = Math.round(stride * 2);
+    drawBaked(`customer-${visitor.appearance}-${frame}`, visitor.x, visitor.z, () => drawPerson(0, 0, 0, {
       shirt: colors.shirt,
       pants: colors.pants,
       hair: hairColors[visitor.appearance % hairColors.length]
-    }, stride);
+    }, frame / 2), facing);
     const bagX = visitor.x + Math.cos(facing) * 0.46;
     const bagZ = visitor.z - Math.sin(facing) * 0.46;
     drawMesh(meshes.cylinder, bagX, 0.46, bagZ, 0.32, 0.26, 0.32, [0.8, 0.56, 0.27]);
@@ -4268,8 +4429,8 @@
 
   function createVisitor() {
     return {
-      x: 9,
-      z: -0.5,
+      x: 26,
+      z: -1.7,
       phase: "llegando",
       waitUntil: 0,
       moving: true,
@@ -4280,9 +4441,14 @@
   function createTownVisitor() {
     const shopKeys = Object.keys(CITY_SHOPS);
     const targetShop = shopKeys[Math.floor(Math.random() * shopKeys.length)];
+    const shop = CITY_SHOPS[targetShop];
+    const street = nearestStreet(shop.x - 2.3);
+    const from = shop.z + (Math.random() < 0.5 ? -1 : 1) * (7 + Math.random() * 6);
     return {
-      x: 13.8,
-      z: CITY_SHOPS[targetShop].z + (Math.random() - 0.5) * 0.8,
+      x: street + 0.75,
+      z: Math.max(-13, Math.min(34, from)),
+      // De la calle a la puerta y vuelta
+      route: [{ x: street + 0.75, z: shop.z }, { x: shop.x - 2.3, z: shop.z }],
       targetShop,
       phase: "llegando",
       waitUntil: 0,
@@ -4299,25 +4465,308 @@
       nextTownVisitorAt = now + Math.max(4500, 8500 - populationDemand() * 700) + Math.random() * 3000;
     }
     townVisitors.forEach(visitor => {
-      const shop = CITY_SHOPS[visitor.targetShop];
-      if (visitor.phase === "llegando") {
-        const target = { x: shop.x - 2.3, z: shop.z };
-        moveAgent(visitor, target, deltaSeconds, 2.1);
-        if (Math.hypot(visitor.x - target.x, visitor.z - target.z) < 0.35) {
-          visitor.phase = "comprando";
-          visitor.waitUntil = now + 5000 + Math.random() * 2500;
+      if (visitor.phase === "comprando") {
+        if (now >= visitor.waitUntil) {
+          const shop = CITY_SHOPS[visitor.targetShop];
+          visitor.phase = "saliendo";
+          visitor.route = [{ x: nearestStreet(shop.x - 2.3) + 0.75, z: shop.z }, { x: nearestStreet(shop.x - 2.3) + 0.75, z: shop.z > 10 ? 2 : 14 }];
         }
-      } else if (visitor.phase === "comprando" && now >= visitor.waitUntil) {
-        visitor.phase = "saliendo";
-      } else if (visitor.phase === "saliendo") {
-        moveAgent(visitor, { x: 23, z: shop.z + 0.6 }, deltaSeconds, 2.3);
+        return;
+      }
+      const target = visitor.route[0];
+      if (!target) return;
+      moveAgent(visitor, target, deltaSeconds, 2.1);
+      if (Math.hypot(visitor.x - target.x, visitor.z - target.z) > 0.2) return;
+      visitor.route.shift();
+      if (!visitor.route.length && visitor.phase === "llegando") {
+        visitor.phase = "comprando";
+        visitor.moving = false;
+        visitor.waitUntil = now + 5000 + Math.random() * 2500;
       }
     });
     for (let index = townVisitors.length - 1; index >= 0; index -= 1) {
-      if (townVisitors[index].phase === "saliendo" && townVisitors[index].x >= 22.7) {
+      if (townVisitors[index].phase === "saliendo" && !townVisitors[index].route.length) {
         townVisitors.splice(index, 1);
       }
     }
+  }
+
+  // --- Vida del valle: calles, puentes, barca, patos y vecinos ---
+  function nearestStreet(x) {
+    if (x < RIVER_X) return WEST_ROAD_X;
+    return STREETS_X.reduce((best, street) => (Math.abs(street - x) < Math.abs(best - x) ? street : best));
+  }
+
+  // Los puentes son arcos: así la barca pasa por debajo y la gente sube y baja.
+  function bridgeArch(x) {
+    const d = Math.abs(x - RIVER_X) / BRIDGE_HALF;
+    return d >= 1 ? 0 : 1.05 * (1 + Math.cos(d * Math.PI)) / 2;
+  }
+
+  function groundHeight(x, z) {
+    return BRIDGES.some(bridge => Math.abs(z - bridge.z) < bridge.width / 2) ? bridgeArch(x) : 0;
+  }
+
+  function drawBridge(bridge) {
+    drawBaked(`bridge-${bridge.z}`, RIVER_X, bridge.z, () => {
+      const deck = [0.72, 0.52, 0.32];
+      const rail = bridge.red ? [0.84, 0.19, 0.16] : [0.5, 0.33, 0.19];
+      const edge = bridge.width / 2;
+      const planks = 26;
+      const step = BRIDGE_HALF * 2 / planks;
+      setMaterial(MAT.wood);
+      for (let i = 0; i < planks; i += 1) {
+        const x = -BRIDGE_HALF + (i + 0.5) * step;
+        const y = bridgeArch(RIVER_X + x);
+        drawBox(x, y - 0.05, 0, step * 0.94, 0.13, bridge.width, i % 2 ? deck : [0.66, 0.47, 0.28]);
+        [-edge, edge].forEach(z => {
+          drawBox(x, y - 0.13, z, step * 1.05, 0.24, 0.14, rail);
+          drawBox(x, y + 0.62, z, step * 1.05, 0.1, 0.1, rail);
+          if (i % 4 === 1) drawBox(x, y + 0.28, z, 0.11, 0.7, 0.11, rail);
+        });
+      }
+      if (bridge.red) {
+        [-1.95, 1.95].forEach(x => {
+          const y = bridgeArch(RIVER_X + x);
+          [-edge, edge].forEach(z => drawBox(x, y + 1.35, z, 0.26, 2.9, 0.26, rail));
+          drawBox(x, y + 2.55, 0, 0.2, 0.2, bridge.width, rail);
+          drawBox(x, y + 2.85, 0, 0.3, 0.12, bridge.width + 0.7, rail);
+        });
+      }
+      setMaterial(MAT.plain);
+    });
+  }
+
+  function drawStreets() {
+    setMaterial(MAT.dirt);
+    drawBox(3.5, -0.09, 0, 39, 0.08, 4.2, [0.79, 0.68, 0.45]);
+    drawBox(4.5, -0.09, LANE_Z, 37, 0.08, 2.6, [0.79, 0.68, 0.45]);
+    drawBox(WEST_ROAD_X, -0.095, 8, 2.0, 0.08, 43, [0.79, 0.68, 0.45]);
+    drawBox(-7.4, -0.1, -12, 2.6, 0.08, 1.8, [0.79, 0.68, 0.45]);
+    // Camino desde cada edificio del oeste o del pueblo hasta su calle
+    Object.keys(MOVABLE).filter(isOnMap).forEach(id => {
+      const { x, z } = MOVABLE[id];
+      const street = nearestStreet(x - 2);
+      const reach = Math.abs(street - x);
+      if (reach < 14 && (x < RIVER_X) === (street < RIVER_X)) {
+        drawBox((x + street) / 2, -0.105, z, reach, 0.08, 1.5, [0.79, 0.68, 0.45]);
+      }
+    });
+    const paving = [0.76, 0.72, 0.64];
+    drawBox(41, -0.085, 0, 37, 0.08, 4.2, paving);
+    drawBox(41, -0.088, LANE_Z, 37, 0.08, 2.6, paving);
+    STREETS_X.forEach(x => drawBox(x, -0.092, 10.5, 2.8, 0.08, 49, paving));
+    [...Object.keys(CITY_SHOPS), "library", "burger", "hotel"].filter(isOnMap).forEach(id => {
+      drawBox(MOVABLE[id].x - 0.4, -0.1, MOVABLE[id].z + 0.1, 6.2, 0.1, 5.0, [0.84, 0.78, 0.68]);
+    });
+    setMaterial(MAT.plain);
+  }
+
+  // Árboles, farolas y bancos. Un árbol se quita si se coloca un edificio encima.
+  function drawTownGreenery() {
+    drawVersioned("greenery", `${Boolean(shadow)}-${layoutVersion}`, () => {
+      const areas = placedItems().map(id => itemArea(id));
+      const free = ([x, z]) => !areas.some(area => x > area.left - 0.8 && x < area.right + 0.8 && z > area.back - 0.8 && z < area.front + 0.8);
+      [[-34, -18, 1.0], [-17, 8, 0.8], [-15.6, -21, 0.9], [-27, 20.5, 0.9], [18, 11.5, 0.8], [33, -14, 0.9], [61.5, -9, 1.1], [62.5, 6, 1.0], [32.2, 31, 1.0], [54, 31, 1.1]]
+        .filter(free).forEach(([x, z, size]) => drawTree(x, z, size));
+      [[-16.2, -19.4, 1.15], [-37, -14, 1.25], [-38, 4, 1.2], [17.5, -14.5, 1.1], [44, -14, 1.1], [66, 14, 1.25], [64, 28, 1.2], [68, -3, 1.1], [38, 32.5, 1.1]]
+        .filter(free).forEach(([x, z, size]) => drawPineTree(x, z, size));
+      [[17.3, 5.2, 0.9], [25.6, 3.4, 0.9], [37.2, 3.4, 0.9], [48.8, 3.4, 0.9], [25.6, 13.6, 0.9], [37.2, 13.6, 0.9], [48.8, 13.8, 0.85], [43.4, -3.5, 0.9], [32, -3.4, 0.9], [26, 31.5, 1.0], [43, 30.5, 1.0]]
+        .filter(free).forEach(([x, z, size]) => drawCherryTree(x, z, size));
+      STREETS_X.forEach(x => [-6, 4.4, 12, 20.5, 29].forEach(z => {
+        drawBox(x + 1.6, 0.95, z, 0.12, 1.9, 0.12, [0.22, 0.25, 0.28]);
+        setMaterial(MAT.glow);
+        drawSphere(x + 1.6, 1.98, z, 0.34, 0.34, 0.34, [0.99, 0.92, 0.56]);
+        setMaterial(MAT.plain);
+      }));
+      STREETS_X.forEach(x => [-3.6, 13].forEach(z => {
+        setMaterial(MAT.wood);
+        drawBox(x - 1.65, 0.36, z, 0.5, 0.09, 1.6, [0.7, 0.46, 0.27]);
+        drawBox(x - 1.88, 0.66, z, 0.08, 0.42, 1.6, [0.7, 0.46, 0.27]);
+        setMaterial(MAT.plain);
+        [-0.6, 0.6].forEach(dz => drawBox(x - 1.65, 0.15, z + dz, 0.42, 0.34, 0.09, [0.28, 0.3, 0.33]));
+      }));
+    });
+  }
+
+  // La barca baja el río hasta el mar, da la vuelta y regresa. Pliega la vela en los puentes.
+  function drawBoat(now, seaZ) {
+    const from = -15;
+    const to = seaZ + 8;
+    const run = 46000;
+    const turn = 4500;
+    const time = now % (2 * (run + turn));
+    const back = time >= run + turn;
+    const leg = time - (back ? run + turn : 0);
+    const progress = Math.min(1, leg / run);
+    const spin = Math.max(0, (leg - run) / turn);
+    const z = back ? to + (from - to) * progress : from + (to - from) * progress;
+    const angle = (back ? Math.PI : 0) + spin * spin * (3 - 2 * spin) * Math.PI;
+    const gap = Math.min(...BRIDGES.map(bridge => Math.abs(z - bridge.z) - bridge.width / 2));
+    const sail = Math.max(0.12, Math.min(1, (gap - 1.4) / 2.6));
+    groundLift = Math.sin(now / 620) * 0.03;
+    drawBaked("boat", RIVER_X, z, () => {
+      drawSphere(0, 0.12, 0, 1.0, 0.62, 2.7, [0.62, 0.36, 0.19]);
+      drawBox(0, 0.3, 0, 0.92, 0.16, 1.7, [0.93, 0.89, 0.8]);
+      setMaterial(MAT.wood);
+      drawBox(0, 0.36, 0, 0.78, 0.1, 1.56, [0.74, 0.52, 0.32]);
+      drawBox(-0.12, 0.54, -0.52, 0.36, 0.3, 0.36, [0.8, 0.6, 0.36]);
+      setMaterial(MAT.plain);
+      [[-0.2, -0.6], [-0.05, -0.46], [-0.2, -0.42]].forEach(([dx, dz]) => drawSphere(dx, 0.71, dz, 0.18, 0.16, 0.18, [0.92, 0.42, 0.2]));
+    }, angle);
+    const mast = 1.5 * sail;
+    const ahead = 0.25;
+    const mx = RIVER_X + Math.sin(angle) * ahead;
+    const mz = z + Math.cos(angle) * ahead;
+    drawMesh(meshes.cylinder, mx, 0.4 + mast / 2, mz, 0.09, mast, 0.09, [0.48, 0.31, 0.18]);
+    drawMesh(meshes.cone, mx, 0.62 + 1.15 * sail / 2, mz, 0.1, 1.15 * sail, 1.15, [0.98, 0.97, 0.93], angle);
+    groundLift = 0;
+  }
+
+  function drawDuck(x, z, angle, kind, scale, now, id) {
+    if (!onScreen(x, z)) return;
+    groundLift = -0.04 + Math.sin(now / 420 + id * 1.3) * 0.015;
+    drawBaked(`duck-${kind}`, x, z, () => {
+      const { body, head, wing } = {
+        drake: { body: [0.86, 0.85, 0.82], head: [0.1, 0.46, 0.3], wing: [0.55, 0.45, 0.38] },
+        mother: { body: [0.98, 0.98, 0.95], head: [0.98, 0.98, 0.95], wing: [0.88, 0.9, 0.92] },
+        duckling: { body: [0.99, 0.84, 0.26], head: [0.99, 0.84, 0.26], wing: [0.94, 0.72, 0.18] }
+      }[kind];
+      drawSphere(0, 0.14, 0, 0.44, 0.34, 0.7, body);
+      drawSphere(0, 0.27, -0.33, 0.2, 0.18, 0.28, body);
+      [-1, 1].forEach(side => drawSphere(side * 0.2, 0.2, -0.04, 0.12, 0.22, 0.46, wing));
+      drawSphere(0, 0.34, 0.24, 0.18, 0.4, 0.2, kind === "drake" ? [0.98, 0.98, 0.96] : body);
+      drawSphere(0, 0.54, 0.28, 0.27, 0.26, 0.29, head);
+      drawBox(0, 0.51, 0.46, 0.15, 0.05, 0.18, [0.97, 0.58, 0.14]);
+      if (kind !== "duckling") [-1, 1].forEach(side => drawSphere(side * 0.11, 0.58, 0.36, 0.045, 0.05, 0.045, [0.08, 0.07, 0.06]));
+    }, angle, scale);
+    groundLift = 0;
+  }
+
+  // Familias de patos dando vueltas despacio, cada una en su orilla para dejar pasar la barca.
+  function drawDucks(now) {
+    [[-6.5, 1, 4, 2.6], [7.5, -1, 5, 3.4], [22, 1, 3, 2.8], [31, -1, 5, 3.6]].forEach(([z, side, ducklings, range], family) => {
+      const swim = index => {
+        const t = now / 7000 + family * 1.9 - index * (index ? 0.17 : 0) - (index ? 0.1 : 0);
+        return {
+          x: RIVER_X + side * 1.02 + Math.cos(t) * 0.2,
+          z: z + Math.sin(t) * range,
+          angle: Math.atan2(-Math.sin(t) * 0.2, Math.cos(t) * range)
+        };
+      };
+      for (let index = 0; index <= ducklings; index += 1) {
+        const { x, z: dz, angle } = swim(index);
+        drawDuck(x, dz, angle, index ? "duckling" : "mother", index ? 0.55 : 1, now, family * 7 + index);
+      }
+      if (family % 2) {
+        const { x, z: dz, angle } = swim(-2.4);
+        drawDuck(x, dz, angle, "drake", 1.05, now, family * 7 + 6);
+      }
+    });
+  }
+
+  // Vecinos que pasean por las calles
+  const CITIZEN_LOOKS = [
+    { shirt: [0.93, 0.5, 0.3], pants: [0.25, 0.36, 0.55], hair: [0.3, 0.2, 0.14] },
+    { shirt: [0.35, 0.62, 0.85], pants: [0.45, 0.36, 0.28], hair: [0.75, 0.55, 0.28] },
+    { shirt: [0.95, 0.78, 0.3], pants: [0.3, 0.32, 0.38], hair: [0.18, 0.15, 0.13], skin: [0.62, 0.42, 0.3] },
+    { shirt: [0.62, 0.42, 0.75], pants: [0.62, 0.42, 0.75], hair: [0.55, 0.26, 0.15] },
+    { shirt: [0.4, 0.7, 0.45], pants: [0.28, 0.3, 0.36], hair: [0.86, 0.84, 0.8], hat: [0.9, 0.8, 0.55] },
+    { shirt: [0.92, 0.45, 0.58], pants: [0.95, 0.93, 0.88], hair: [0.24, 0.17, 0.13], skin: [0.8, 0.58, 0.42] },
+    { shirt: [0.95, 0.95, 0.92], pants: [0.75, 0.3, 0.28], hair: [0.35, 0.22, 0.14], hat: [0.8, 0.28, 0.24] }
+  ];
+  const WALK_NODES = (() => {
+    const nodes = [];
+    const at = (x, z) => {
+      let node = nodes.find(other => other.x === x && other.z === z);
+      if (!node) nodes.push(node = { x, z, next: [] });
+      return node;
+    };
+    const chain = points => points.slice(1).forEach((point, index) => {
+      const a = at(...points[index]);
+      const b = at(...point);
+      a.next.push(b);
+      b.next.push(a);
+    });
+    [0, LANE_Z].forEach(z => chain([WEST_ROAD_X, ...STREETS_X].map(x => [x, z])));
+    STREETS_X.forEach(x => chain([-13, 0, LANE_Z, 34].map(z => [x, z])));
+    chain([-12, 0, LANE_Z, 28].map(z => [WEST_ROAD_X, z]));
+    return nodes;
+  })();
+  const citizens = [];
+
+  // Cada vecino va siempre por la misma acera, así camina paralelo a la calle.
+  function walkTarget(citizen, node) {
+    return { x: node.x + citizen.side * 0.8, z: node.z + citizen.lane * (node.z === 0 ? 1.75 : 0.9) };
+  }
+
+  function updateCitizens(deltaSeconds) {
+    const wanted = Math.round(Math.min(26, 12 + state.township.houses) * (nightLights ? 0.4 : 1) * (window.innerWidth < 700 ? 0.65 : 1));
+    if (citizens.length > wanted) citizens.pop();
+    while (citizens.length < wanted) {
+      const index = citizens.length;
+      // La mayoría aparece por el pueblo
+      const pool = index % 5 ? WALK_NODES.filter(node => node.x > 0) : WALK_NODES;
+      const node = pool[Math.floor(Math.random() * pool.length)];
+      const citizen = {
+        look: index % CITIZEN_LOOKS.length, kid: index % 6 === 4, dog: index % 6 === 2,
+        side: Math.random() < 0.5 ? -1 : 1, lane: Math.random() < 0.5 ? -1 : 1,
+        speed: 1.05 + Math.random() * 0.6, wait: 0, angle: 0, phase: Math.random() * 6, from: node
+      };
+      citizen.to = node.next[Math.floor(Math.random() * node.next.length)];
+      const a = walkTarget(citizen, node);
+      const b = walkTarget(citizen, citizen.to);
+      const along = Math.random();
+      citizen.x = a.x + (b.x - a.x) * along;
+      citizen.z = a.z + (b.z - a.z) * along;
+      citizens.push(citizen);
+    }
+    citizens.forEach(citizen => {
+      if (citizen.wait > 0) {
+        citizen.wait -= deltaSeconds;
+        citizen.moving = false;
+        return;
+      }
+      const target = walkTarget(citizen, citizen.to);
+      const heading = Math.atan2(target.x - citizen.x, target.z - citizen.z);
+      moveAgent(citizen, target, deltaSeconds, citizen.speed);
+      const turn = Math.atan2(Math.sin(heading - citizen.angle), Math.cos(heading - citizen.angle));
+      citizen.angle += turn * Math.min(1, deltaSeconds * 8);
+      if (Math.hypot(target.x - citizen.x, target.z - citizen.z) > 0.1) return;
+      const options = citizen.to.next.filter(node => node !== citizen.from);
+      const next = options.length ? options : citizen.to.next;
+      citizen.from = citizen.to;
+      citizen.to = next[Math.floor(Math.random() * next.length)];
+      if (Math.random() < 0.3) citizen.wait = 1.5 + Math.random() * 3.5;
+    });
+  }
+
+  function drawCitizens(now) {
+    citizens.forEach(citizen => {
+      if (!onScreen(citizen.x, citizen.z)) return;
+      const frame = citizen.moving ? Math.round(Math.sin(now / 115 + citizen.phase) * 2) : 0;
+      groundLift = groundHeight(citizen.x, citizen.z);
+      drawBaked(`citizen-${citizen.look}-${frame}`, citizen.x, citizen.z,
+        () => drawPerson(0, 0, 0, CITIZEN_LOOKS[citizen.look], frame / 2), citizen.angle, citizen.kid ? 0.68 : 1);
+      if (citizen.dog) {
+        const dogX = citizen.x + Math.sin(citizen.angle + 0.75) * 0.95;
+        const dogZ = citizen.z + Math.cos(citizen.angle + 0.75) * 0.95;
+        drawBaked(`dog-${frame}`, dogX, dogZ, () => {
+          const fur = [0.76, 0.52, 0.3];
+          drawSphere(0, 0.34, 0, 0.27, 0.29, 0.6, fur);
+          drawSphere(0, 0.52, 0.32, 0.25, 0.25, 0.28, fur);
+          drawSphere(0, 0.47, 0.47, 0.13, 0.12, 0.18, [0.95, 0.88, 0.76]);
+          drawSphere(0, 0.5, 0.55, 0.06, 0.05, 0.05, [0.1, 0.08, 0.07]);
+          [-1, 1].forEach(side => {
+            drawSphere(side * 0.12, 0.6, 0.28, 0.08, 0.2, 0.12, [0.48, 0.3, 0.17]);
+            drawBox(side * 0.09, 0.13, 0.19 + side * frame * 0.04, 0.08, 0.27, 0.08, fur);
+            drawBox(side * 0.09, 0.13, -0.19 - side * frame * 0.04, 0.08, 0.27, 0.08, fur);
+          });
+          drawBox(0, 0.52, -0.32, 0.06, 0.26, 0.06, fur);
+        }, citizen.angle);
+      }
+    });
+    groundLift = 0;
   }
 
   function updateVisitors(deltaSeconds) {
@@ -4329,7 +4778,7 @@
     }
     visitors.forEach((visitor, index) => {
       if (visitor.phase === "llegando") {
-        const target = { x: 8.1 + index * 0.55, z: -4.25 + index * 0.85 };
+        const target = { x: MARKET.x - 0.9 + index * 0.8, z: MARKET.z + 1.7 };
         moveAgent(visitor, target, deltaSeconds, 2.5);
         if (Math.hypot(visitor.x - target.x, visitor.z - target.z) < 0.35) {
           visitor.phase = "comprando";
@@ -4338,11 +4787,11 @@
       } else if (visitor.phase === "comprando" && now >= visitor.waitUntil) {
         visitor.phase = "saliendo";
       } else if (visitor.phase === "saliendo") {
-        moveAgent(visitor, { x: 9, z: 1.5 + index }, deltaSeconds, 2.6);
+        moveAgent(visitor, { x: 27, z: 1.7 }, deltaSeconds, 2.6);
       }
     });
     for (let index = visitors.length - 1; index >= 0; index -= 1) {
-      if (visitors[index].phase === "saliendo" && visitors[index].x >= 8.7 && visitors[index].z > 0.5) {
+      if (visitors[index].phase === "saliendo" && visitors[index].x >= 26) {
         visitors.splice(index, 1);
       }
     }
@@ -4410,14 +4859,23 @@
 
   function processBusinessQueues(elapsed) {
     let changed = false;
-    Object.values(state.businesses).forEach(business => {
+    Object.entries(state.businesses).forEach(([kind, business]) => {
       if (!Array.isArray(business.queue)) business.queue = [];
-      if (business.queue.length > 0) {
-        business.queue[0].remainingMs = Math.max(0, business.queue[0].remainingMs - elapsed);
-      }
-      while (business.queue.length > 0 && business.queue[0].remainingMs <= 0) {
+      // El tiempo que sobra de un producto se aprovecha en el siguiente de la cola.
+      let left = elapsed;
+      while (business.queue.length > 0) {
+        const spent = Math.min(left, business.queue[0].remainingMs);
+        business.queue[0].remainingMs -= spent;
+        left -= spent;
+        if (business.queue[0].remainingMs > 0) break;
         const finished = business.queue.shift();
-        business.products[finished.productKey] = (business.products[finished.productKey] || 0) + 1;
+        if (kind === "mill") {
+          state.feed[finished.productKey] += finished.yields || 6;
+        } else {
+          const shelf = shopShelf(kind);
+          business.products[finished.productKey] = (business.products[finished.productKey] || 0) + 1;
+          shelf.push(finished.name);
+        }
         changed = true;
       }
     });
@@ -4436,8 +4894,6 @@
 
   function drawLandscape(now) {
     // Mountains with snow caps along the northern & western horizon
-    const extraRows = Math.max(0, Math.ceil(state.plots.length / 12) - 2);
-    const terrainExpansion = extraRows * 3.5;
     const peaks = [
       [-42, -30, 14, 15], [-26, -33, 16, 18], [-8, -35, 18, 20],
       [12, -34, 15, 17], [32, -32, 16, 19], [48, -28, 14, 16],
@@ -4445,16 +4901,16 @@
     ];
     setMaterial(MAT.mountain);
     peaks.forEach(([mx, mz, w, h], index) => {
-      drawMesh(meshes.mountains[index % 3], mx, -0.3, mz - terrainExpansion, w * 1.35, h * 0.95, w * 1.2, [0.5, 0.52, 0.55], index * 1.3);
+      drawMesh(meshes.mountains[index % 3], mx, -0.3, mz, w * 1.35, h * 0.95, w * 1.2, [0.5, 0.52, 0.55], index * 1.3);
     });
     // Cordillera lejana para dar profundidad
     for (let i = 0; i < 9; i += 1) {
-      drawMesh(meshes.mountains[(i + 1) % 3], -96 + i * 24, -0.3, -66 - terrainExpansion - (i % 2) * 9, 38, 19 + (i % 3) * 5, 28, [0.48, 0.52, 0.58], i * 2.1);
+      drawMesh(meshes.mountains[(i + 1) % 3], -96 + i * 24, -0.3, -66 - (i % 2) * 9, 38, 19 + (i % 3) * 5, 28, [0.48, 0.52, 0.58], i * 2.1);
     }
 
     // Río animado con orillas de arena, desde la cascada hasta el mar
-    const seaZ = 29 + terrainExpansion;
-    const riverStart = -34 - terrainExpansion;
+    const seaZ = SEA_Z;
+    const riverStart = -34;
     const riverEnd = seaZ - 1.6;
     const riverCenter = (riverStart + riverEnd) / 2;
     setMaterial(MAT.dirt);
@@ -4463,7 +4919,7 @@
     setMaterial(MAT.river);
     drawBox(-11, -0.1, riverCenter, 3.2, 0.08, riverEnd - riverStart, [0.16, 0.54, 0.8]);
     // Cascada escalonada apoyada en la ladera
-    const waterfallZ = -24.8 - terrainExpansion;
+    const waterfallZ = -24.8;
     setMaterial(MAT.waterfall);
     [[1.3, 2.8, 0], [3.7, 2.4, -1.5], [5.8, 2.2, -2.9]].forEach(([wy, height, dz], index) => {
       drawBox(-11, wy, waterfallZ + dz - 1.4, 2.5 - index * 0.35, height, 3.2, [0.42, 0.76, 0.94]);
@@ -4475,37 +4931,22 @@
     }
     setMaterial(MAT.plain);
 
-    // Red Suspension Bridge (Township iconic red bridge!) at z = 0 over river x = -11
-    drawBox(-11, 0.08, 0, 5.2, 0.18, 3.2, [0.68, 0.52, 0.34]);
-    [-12.8, -9.2].forEach(bx => {
-      drawBox(bx, 1.55, -1.45, 0.28, 3.1, 0.28, [0.82, 0.18, 0.16]);
-      drawBox(bx, 1.55, 1.45, 0.28, 3.1, 0.28, [0.82, 0.18, 0.16]);
-      drawBox(bx, 2.75, 0, 0.22, 0.22, 3.0, [0.82, 0.18, 0.16]);
-    });
-    drawBox(-11, 1.95, -1.45, 4.6, 0.12, 0.12, [0.86, 0.22, 0.18]);
-    drawBox(-11, 1.95, 1.45, 4.6, 0.12, 0.12, [0.86, 0.22, 0.18]);
-    // Secondary wooden bridges
-    [-12, 12].forEach(bz => {
-      drawBox(-11, 0.04, bz, 4.4, 0.14, 2.8, [0.64, 0.44, 0.24]);
-      drawBox(-11, 0.38, bz - 1.35, 4.4, 0.12, 0.14, [0.52, 0.34, 0.18]);
-      drawBox(-11, 0.38, bz + 1.35, 4.4, 0.12, 0.14, [0.52, 0.34, 0.18]);
-    });
-
+    BRIDGES.forEach(drawBridge);
+    setMaterial(MAT.plain);
     // Animated Red & Blue Pickup Trucks driving along the main avenue
-    const truckT = ((now / 140) % 56) - 28;
-    const redX = -4 + Math.abs(truckT) * 0.82;
-    const redDir = truckT >= 0 ? 1 : -1;
-    drawPickupTruck(redX, -0.75, [0.88, 0.22, 0.18], [0.96, 0.78, 0.18], redDir);
-    const blueT = (((now / 165) + 28) % 56) - 28;
-    const blueX = -2 + Math.abs(blueT) * 0.78;
-    drawPickupTruck(blueX, 0.75, [0.18, 0.48, 0.88], [0.96, 0.52, 0.14], blueT >= 0 ? -1 : 1);
+    const truckT = ((now / 170) % 126) - 63;
+    drawPickupTruck(-6 + Math.abs(truckT), -0.75, [0.88, 0.22, 0.18], [0.96, 0.78, 0.18], truckT >= 0 ? 1 : -1);
+    const blueT = (((now / 200) + 50) % 126) - 63;
+    drawPickupTruck(-6 + Math.abs(blueT), 0.75, [0.18, 0.48, 0.88], [0.96, 0.52, 0.14], blueT >= 0 ? 1 : -1);
 
     // Southern Sea Harbor with wooden pier & 3 colorful sailboats (Green, Orange, Purple!)
     setMaterial(MAT.sea);
     drawBox(0, -0.14, seaZ + 98, 520, 0.12, 200, [0.1, 0.47, 0.76]);
     setMaterial(MAT.plain);
+    setMaterial(MAT.wood);
     drawBox(18, 0.06, seaZ - 1.2, 16, 0.22, 3.2, [0.64, 0.45, 0.26]);
     drawBox(18, 0.06, seaZ + 1.8, 6.5, 0.22, 3.6, [0.64, 0.45, 0.26]);
+    setMaterial(MAT.plain);
     const sailColors = [[0.22, 0.76, 0.34], [0.95, 0.54, 0.16], [0.62, 0.32, 0.84]];
     sailColors.forEach((sc, idx) => {
       const sx = 12.5 + idx * 5.2;
@@ -4517,25 +4958,13 @@
     });
 
     // Pine forest & pink cherry trees & town streetlights
-    drawBaked("landscape-trees", 0, 0, () => {
-    [[-16, -16, 1.15], [-34, -14, 1.25], [-36, 4, 1.2], [16, -15, 1.1], [36, -15, 1.2], [38, 15, 1.15]].forEach(([px, pz, ps]) => drawPineTree(px, pz, ps));
-    [[15.5, -6, 1.0], [15.5, 6, 1.05], [22.5, 14, 1.0]].forEach(([cx, cz, cs]) => drawCherryTree(cx, cz, cs));
-    });
-    [-10, -3, 4, 11].forEach(lz => {
-      drawBox(22.6, 0.95, lz, 0.12, 1.9, 0.12, [0.22, 0.25, 0.28]);
-      setMaterial(MAT.glow);
-      drawSphere(22.6, 1.98, lz, 0.34, 0.34, 0.34, [0.99, 0.92, 0.56]);
-      setMaterial(MAT.plain);
-    });
-    // Tiny animated wooden boat on the river
-    const boatZ = 5.5 + Math.sin(now / 1800) * 3.2;
-    drawBox(-11, 0.16, boatZ, 0.9, 0.26, 1.9, [0.62, 0.38, 0.2]);
-    drawCone(-11, 0.85, boatZ, 0.12, 1.1, 0.9, [0.98, 0.98, 0.95]);
+    drawTownGreenery();
+    drawBoat(now, seaZ);
+    shadowless = true;
+    drawDucks(now);
+    shadowless = false;
 
-    Object.entries(meshes.scenery).forEach(([group, layers]) => {
-      const offsetZ = group === "north" ? -terrainExpansion : 0;
-      layers.forEach(layer => drawMesh(layer.mesh, 0, 0, offsetZ, 1, 1, 1, layer.color));
-    });
+    Object.values(meshes.scenery).forEach(layers => layers.forEach(layer => drawMesh(layer.mesh, 0, 0, 0, 1, 1, 1, layer.color)));
 
     // Spinning windmill
     const wx = -6.5, wz = -15;
@@ -4559,7 +4988,7 @@
     setMaterial(MAT.cloud);
     for (let c = 0; c < 7; c += 1) {
       const cx = (((now / 650) + c * 26) % 180) - 90;
-      const cz = -34 - (c % 3) * 9 - terrainExpansion;
+      const cz = -34 - (c % 3) * 9;
       const cy = 19 + (c % 2) * 3.5;
       const size = 0.9 + (c % 3) * 0.22;
       drawSphere(cx, cy, cz, 6.4 * size, 2.2 * size, 3.4 * size, [0.98, 0.99, 1]);
@@ -4572,15 +5001,15 @@
     if (state.unlockedZones.river) {
       // Una pradera a cada lado, sin tapar el río
       setMaterial(MAT.grass);
-      drawBox(-14.3, -0.12, 17, 2.4, 0.08, 6.0, [0.46, 0.74, 0.38]);
-      drawBox(-7.2, -0.12, 17, 3.4, 0.08, 6.0, [0.46, 0.74, 0.38]);
+      drawBox(-14.3, -0.12, 21.5, 2.4, 0.08, 6.0, [0.46, 0.74, 0.38]);
+      drawBox(-6.6, -0.12, 21.5, 3.4, 0.08, 6.0, [0.46, 0.74, 0.38]);
       setMaterial(MAT.plain);
-      drawBuildingShell(-7.2, 17, 2.2, 1.5, 2.2, [0.97, 0.93, 0.85], [0.84, 0.36, 0.46], 1.0);
-      drawDoor(-8.32, 17, [0.36, 0.5, 0.62]);
-      drawWindow(-7.2, 0.9, 18.12, 0.8, 0.6, "south");
-      drawFlowerBox(-7.2, 0.46, 18.26, 0.9, "south");
+      drawBuildingShell(-5.9, 21.5, 2.2, 1.5, 2.2, [0.97, 0.93, 0.85], [0.84, 0.36, 0.46], 1.0);
+      drawDoor(-7.02, 21.5, [0.36, 0.5, 0.62]);
+      drawWindow(-5.9, 0.9, 22.62, 0.8, 0.6, "south");
+      drawFlowerBox(-5.9, 0.46, 22.76, 0.9, "south");
     } else {
-      drawConstructionSite(-7.2, 17, 5.2, 4.6);
+      drawConstructionSite(-5.9, 21.5, 4.3, 4.4);
     }
 
     if (state.unlockedZones.mountain) {
@@ -4594,62 +5023,64 @@
     }
 
     if (state.unlockedZones.district) {
-      drawBox(26, -0.06, 18, 12, 0.08, 8.5, [0.76, 0.74, 0.68]);
-      drawSphere(26, 0.45, 18, 3.2, 0.7, 3.2, [0.68, 0.7, 0.74]);
+      drawBox(52, -0.06, 23, 8.6, 0.08, 8, [0.76, 0.74, 0.68]);
+      drawSphere(52, 0.45, 23, 3.2, 0.7, 3.2, [0.68, 0.7, 0.74]);
       const jet = 1.0 + Math.sin(now / 180) * 0.28;
-      drawSphere(26, 1.1 + jet * 0.3, 18, 1.2, jet, 1.2, [0.35, 0.78, 0.98]);
+      drawSphere(52, 1.1 + jet * 0.3, 23, 1.2, jet, 1.2, [0.35, 0.78, 0.98]);
     } else {
-      drawConstructionSite(26, 18, 7.5, 5.5);
+      drawConstructionSite(52, 23, 7.5, 5.5);
     }
   }
 
   function drawConstructedBuildings(now) {
-    ["library", "burger", "hotel", "helipad"].forEach(key => {
-      if (!state.buildings[key]) {
-        const b = TOWN_BUILDINGS[key];
-        drawConstructionSite(b.x, b.z, 4.6, 4.2);
-      }
-    });
-    if (state.buildings.library) {
+    if (isOnMap("library")) {
       const b = TOWN_BUILDINGS.library;
-      drawBuildingShell(b.x, b.z, 4.2, 2.5, 3.6, [0.9, 0.84, 0.72], [0.32, 0.44, 0.62], 1.2, meshes.hipRoof, false);
-      drawDoor(b.x - 2.12, b.z, [0.38, 0.24, 0.14], 1.35);
-      [-1.45, -0.6, 0.6, 1.45].forEach(dz => drawMesh(meshes.cylinder, b.x - 2.42, 1.2, b.z + dz, 0.24, 2.3, 0.24, [0.98, 0.97, 0.93]));
-      drawBox(b.x - 2.4, 2.4, b.z, 0.6, 0.24, 3.5, [0.98, 0.97, 0.93]);
-      drawBox(b.x - 2.5, 0.06, b.z, 0.9, 0.18, 3.5, [0.8, 0.78, 0.74]);
-      [-1.3, 0, 1.3].forEach(dx => drawWindow(b.x + dx, 1.35, b.z + 1.82, 0.7, 1.2, "south"));
+      drawBaked(`library-${nightLights}`, b.x, b.z, () => {
+        drawBuildingShell(0, 0, 4.2, 2.5, 3.6, [0.9, 0.84, 0.72], [0.32, 0.44, 0.62], 1.2, meshes.hipRoof, false);
+        drawDoor(-2.12, 0, [0.38, 0.24, 0.14], 1.35);
+        [-1.45, -0.6, 0.6, 1.45].forEach(dz => drawMesh(meshes.cylinder, -2.42, 1.2, dz, 0.24, 2.3, 0.24, [0.98, 0.97, 0.93]));
+        drawBox(-2.4, 2.4, 0, 0.6, 0.24, 3.5, [0.98, 0.97, 0.93]);
+        drawBox(-2.5, 0.06, 0, 0.9, 0.18, 3.5, [0.8, 0.78, 0.74]);
+        [-1.3, 0, 1.3].forEach(dx => drawWindow(dx, 1.35, 1.82, 0.7, 1.2, "south"));
+      });
       drawSign("library", b.x, 3.1, b.z + 1.98, 1.6, -0.16);
     }
-    if (state.buildings.burger) {
+    if (isOnMap("burger")) {
       const b = TOWN_BUILDINGS.burger;
-      drawBuildingShell(b.x, b.z, 4.0, 1.9, 3.2, [0.98, 0.88, 0.55], [0.86, 0.24, 0.18], 0.7, meshes.hipRoof, false);
-      drawDoor(b.x - 2.02, b.z, [0.72, 0.2, 0.16]);
-      drawAwning(b.x - 2.32, 1.62, b.z, 3.0, [0.88, 0.24, 0.18]);
-      [-1.05, 1.05].forEach(dx => drawWindow(b.x + dx, 1.05, b.z + 1.62, 1.1, 0.8, "south"));
+      drawBaked(`burger-${nightLights}`, b.x, b.z, () => {
+        drawBuildingShell(0, 0, 4.0, 1.9, 3.2, [0.98, 0.88, 0.55], [0.86, 0.24, 0.18], 0.7, meshes.hipRoof, false);
+        drawDoor(-2.02, 0, [0.72, 0.2, 0.16]);
+        drawAwning(-2.32, 1.62, 0, 3.0, [0.88, 0.24, 0.18]);
+        [-1.05, 1.05].forEach(dx => drawWindow(dx, 1.05, 1.62, 1.1, 0.8, "south"));
+      });
       drawSign("burger", b.x, 2.5, b.z + 1.98, 1.55, -0.16);
       // Hamburguesa gigante en el tejado
-      drawMesh(meshes.cylinder, b.x, 2.85, b.z, 1.7, 0.3, 1.7, [0.9, 0.62, 0.3]);
-      drawMesh(meshes.cylinder, b.x, 3.06, b.z, 1.9, 0.12, 1.9, [0.42, 0.74, 0.3]);
-      drawMesh(meshes.cylinder, b.x, 3.22, b.z, 1.75, 0.22, 1.75, [0.42, 0.24, 0.15]);
-      drawBox(b.x, 3.36, b.z, 1.45, 0.07, 1.45, [0.99, 0.78, 0.22], 0.6);
-      drawSphere(b.x, 3.42, b.z, 1.85, 1.1, 1.85, [0.92, 0.64, 0.3]);
+      drawBaked(`burger-roof-${nightLights}`, b.x, b.z, () => {
+        drawMesh(meshes.cylinder, 0, 2.85, 0, 1.7, 0.3, 1.7, [0.9, 0.62, 0.3]);
+        drawMesh(meshes.cylinder, 0, 3.06, 0, 1.9, 0.12, 1.9, [0.42, 0.74, 0.3]);
+        drawMesh(meshes.cylinder, 0, 3.22, 0, 1.75, 0.22, 1.75, [0.42, 0.24, 0.15]);
+        drawBox(0, 3.36, 0, 1.45, 0.07, 1.45, [0.99, 0.78, 0.22], 0.6);
+        drawSphere(0, 3.42, 0, 1.85, 1.1, 1.85, [0.92, 0.64, 0.3]);
+      });
       drawShopkeeper(b.x - 2.3, b.z + 0.55, [0.9, 0.22, 0.18], [0.98, 0.82, 0.2], now, 2.1);
     }
-    if (state.buildings.hotel) {
+    if (isOnMap("hotel")) {
       const b = TOWN_BUILDINGS.hotel;
-      drawBuildingShell(b.x, b.z, 4.2, 3.6, 3.6, [0.97, 0.92, 0.82], [0.2, 0.5, 0.48], 1.2);
-      drawDoor(b.x - 2.12, b.z, [0.2, 0.42, 0.42], 1.35);
-      drawAwning(b.x - 2.4, 1.75, b.z, 1.6, [0.2, 0.5, 0.48]);
-      [1.0, 2.7].forEach(y => [-1.35, 0, 1.35].forEach(dx => {
-        drawWindow(b.x + dx, y, b.z + 1.82, 0.7, 0.9, "south");
-        if (y > 2) drawFlowerBox(b.x + dx, y - 0.62, b.z + 1.98, 0.8, "south");
-      }));
-      [-1.2, 0, 1.2].forEach(dz => drawWindow(b.x - 2.12, 2.7, b.z + dz, 0.62, 0.9, "west"));
-      drawBox(b.x, 1.86, b.z, 4.28, 0.1, 3.68, [0.98, 0.97, 0.93]);
+      drawBaked(`hotel-${nightLights}`, b.x, b.z, () => {
+        drawBuildingShell(0, 0, 4.2, 3.6, 3.6, [0.97, 0.92, 0.82], [0.2, 0.5, 0.48], 1.2);
+        drawDoor(-2.12, 0, [0.2, 0.42, 0.42], 1.35);
+        drawAwning(-2.4, 1.75, 0, 1.6, [0.2, 0.5, 0.48]);
+        [1.0, 2.7].forEach(y => [-1.35, 0, 1.35].forEach(dx => {
+          drawWindow(dx, y, 1.82, 0.7, 0.9, "south");
+          if (y > 2) drawFlowerBox(dx, y - 0.62, 1.98, 0.8, "south");
+        }));
+        [-1.2, 0, 1.2].forEach(dz => drawWindow(-2.12, 2.7, dz, 0.62, 0.9, "west"));
+        drawBox(0, 1.86, 0, 4.28, 0.1, 3.68, [0.98, 0.97, 0.93]);
+      });
       drawSign("hotel", b.x, 4.35, b.z + 1.98, 1.6, -0.16);
       drawShopkeeper(b.x - 2.4, b.z + 0.65, [0.18, 0.42, 0.52], [0.95, 0.8, 0.28], now, 3.6);
     }
-    if (state.buildings.helipad) {
+    if (isOnMap("helipad")) {
       const b = TOWN_BUILDINGS.helipad;
       drawBox(b.x, -0.02, b.z, 5.2, 0.16, 5.2, [0.36, 0.39, 0.43]);
       drawBox(b.x, 0.07, b.z, 0.35, 0.04, 2.0, [0.98, 0.86, 0.22]);
@@ -4670,23 +5101,28 @@
     }
   }
 
-  function drawHouses() {
-    const visibleHouses = Math.min(16, Math.max(1, state.township.houses));
+  function drawHouse(i, hx, hz) {
     const roofColors = [[0.78, 0.28, 0.24], [0.26, 0.48, 0.72], [0.85, 0.56, 0.2], [0.34, 0.62, 0.42]];
-    drawBaked(`houses-${visibleHouses}-${nightLights}`, 0, 0, () => {
-    for (let i = 0; i < visibleHouses; i += 1) {
-      const col = Math.floor(i / 4);
-      const row = i % 4;
-      const hx = 40 + col * 4.8;
-      const hz = -10.5 + row * 7.0;
-      const walls = [[0.97, 0.93, 0.84], [0.88, 0.93, 0.97], [0.98, 0.88, 0.78], [0.9, 0.95, 0.86]];
-      drawBuildingShell(hx, hz, 2.8, 1.6, 2.6, walls[i % walls.length], roofColors[i % roofColors.length], 1.25, i % 2 ? meshes.hipRoof : meshes.gableRoof);
-      drawDoor(hx - 1.42, hz, roofColors[(i + 1) % roofColors.length]);
-      drawWindow(hx, 0.92, hz + 1.32, 0.9, 0.66, "south");
-      drawFlowerBox(hx, 0.44, hz + 1.46, 1.0, "south");
-      drawSphere(hx - 1.2, 0.18, hz + 1.55, 0.7, 0.55, 0.6, [0.28, 0.62, 0.28]);
-    }
+    const walls = [[0.97, 0.93, 0.84], [0.88, 0.93, 0.97], [0.98, 0.88, 0.78], [0.9, 0.95, 0.86]];
+    drawBuildingShell(hx, hz, 2.8, 1.6, 2.6, walls[i % walls.length], roofColors[i % roofColors.length], 1.25, i % 2 ? meshes.hipRoof : meshes.gableRoof);
+    drawDoor(hx - 1.42, hz, roofColors[(i + 1) % roofColors.length]);
+    drawWindow(hx, 0.92, hz + 1.32, 0.9, 0.66, "south");
+    drawFlowerBox(hx, 0.44, hz + 1.46, 1.0, "south");
+    drawSphere(hx - 1.2, 0.18, hz + 1.55, 0.7, 0.55, 0.6, [0.28, 0.62, 0.28]);
+    drawBox(hx - 2.0, -0.07, hz, 1.1, 0.06, 0.8, [0.8, 0.74, 0.62]);
+  }
+
+  function visibleHouses() {
+    return Math.min(MAX_VISIBLE_HOUSES, Math.max(1, state.township.houses));
+  }
+
+  function drawHouses() {
+    // La casa que se está colocando se dibuja aparte para no rehacer las demás.
+    const moving = builder && builder.id && builder.id.startsWith("house-") ? Number(builder.id.slice(6)) : -1;
+    drawVersioned("houses", `${visibleHouses()}-${nightLights}-${moving}-${layoutVersion}`, () => {
+      for (let i = 0; i < visibleHouses(); i += 1) if (i !== moving) drawHouse(i, houseSpots[i].x, houseSpots[i].z);
     });
+    if (moving >= 0) drawHouse(moving, houseSpots[moving].x, houseSpots[moving].z);
   }
 
   function drawTrainStation(now) {
@@ -4785,15 +5221,19 @@
       tint = [0.85, 0.9, 0.98];
     }
     const player = state.player;
-    const focusX = (aerialView ? 6 : player.x * 0.55 + 2) + camPanX;
-    const focusZ = (aerialView ? 0 : player.z * 0.55) + camPanZ;
-    const eyeY = (aerialView ? 48 : 28) * cameraZoom;
-    const horizontalOffset = aerialView ? [0, 24] : [6, 32];
+    const focusX = (aerialView ? 14 : player.x * 0.55 + 2) + camPanX;
+    const focusZ = (aerialView ? 6 : player.z * 0.55) + camPanZ;
+    const eyeY = (aerialView ? 60 : 28) * cameraZoom;
+    const horizontalOffset = aerialView ? [0, 30] : [6, 32];
     const yawCos = Math.cos(cameraYaw);
     const yawSin = Math.sin(cameraYaw);
     const eyeX = focusX + horizontalOffset[0] * yawCos - horizontalOffset[1] * yawSin;
     const eyeZ = focusZ + horizontalOffset[0] * yawSin + horizontalOffset[1] * yawCos;
     nightLights = effectiveMode === "night";
+    if (interiorKind) {
+      renderInterior(now, width, height);
+      return;
+    }
     monitorFrameRate(now);
     renderShadowMap(focusX, focusZ - 4);
     gl.clearColor(sky[0], sky[1], sky[2], 1);
@@ -4824,29 +5264,21 @@
       [focusX, 0, focusZ]
     );
     gl.uniformMatrix4fv(locations.viewProjection, false, viewProjection);
+    currentView = viewProjection;
 
-    const extraRows = Math.max(0, Math.ceil(state.plots.length / 12) - 2);
-    const zoneDepth = 8.2 + extraRows * 3.5;
-    const zoneCenterZ = 9.25 + extraRows * 1.75;
+    const zoneDepth = 8.2;
+    const zoneCenterZ = 9.25;
     setMaterial(MAT.grass);
     drawBox(0, -0.38, 0, 520, 0.5, 520, [0.39, 0.68, 0.31]);
-    drawBox(-26, -0.12, 0, 26, 0.05, 34, [0.36, 0.64, 0.27]);
+    drawBox(-26, -0.12, 7, 26, 0.05, 48, [0.36, 0.64, 0.27]);
     drawBox(3.75, -0.12, -zoneCenterZ, 22, 0.05, zoneDepth, [0.44, 0.65, 0.28]);
     drawBox(3.75, -0.12, zoneCenterZ, 22, 0.05, zoneDepth, [0.47, 0.73, 0.39]);
     setMaterial(MAT.dirt);
-    drawBox(26, -0.12, 0, 12, 0.05, 30, [0.66, 0.64, 0.58]);
-    drawBox(3, -0.09, 0, 44, 0.08, 2.6, [0.79, 0.68, 0.45]);
-    drawBox(-14, -0.09, 0, 2.0, 0.08, 30, [0.79, 0.68, 0.45]);
-    drawBox(21.5, -0.09, 0, 2.4, 0.08, 30, [0.74, 0.67, 0.54]);
-    drawBox(COW_PEN.x + 3.5, -0.08, COW_PEN.z, 7.0, 0.08, 1.4, [0.79, 0.68, 0.45]);
-    drawBox(SHEEP_PEN.x + 3.5, -0.08, SHEEP_PEN.z, 7.0, 0.08, 1.4, [0.79, 0.68, 0.45]);
+    drawStreets();
     setMaterial(MAT.plain);
-    drawBaked(`farm-trees-${Boolean(shadow)}`, 0, 0, () => [
-      [-32, -18, 1.0], [-32, 18, 1.0], [-15, -21, 0.9], [-15.5, 19, 0.9],
-      [16, 17, 0.9], [16, -17, 0.9], [33, -16, 1.0], [33, 16, 1.0]
-    ].forEach(([x, z, size]) => drawTree(x, z, size)));
     drawMarket(now);
     drawCoop(now);
+    drawFeedMill(now);
     drawAnimalPen(COW_PEN, state.cows, "cow", now);
     drawAnimalPen(SHEEP_PEN, state.sheep, "sheep", now);
     Object.keys(CITY_SHOPS).forEach(kind => drawTownShop(kind, now));
@@ -4864,16 +5296,16 @@
     ["burger", "hotel", "helipad"].forEach(key => {
       if (!state.buildings[key]) return;
       const b = TOWN_BUILDINGS[key];
-      drawPad(b.x - 2.6, b.z, canFulfillComanda(key));
+      drawPad(b.x - 2.6, b.z, shopShelf(key).length > 0 || craftableRecipes(key).length > 0);
     });
     const coopLayout = getCoopLayout();
     drawPad(coopLayout.x, coopLayout.front + 0.45, state.eggs > 0);
+    drawPad(FEED_MILL.x + 3, FEED_MILL.z, craftableRecipes("mill").length > 0);
     drawPad(COW_PEN.x, COW_PEN.z + 2.4, state.milk > 0);
     drawPad(SHEEP_PEN.x, SHEEP_PEN.z + 2.4, state.wool > 0);
-    drawPad(18, 2.0, inventoryCount() > 0);
+    drawPad(MARKET.x, MARKET.z + 2, inventoryCount() > 0);
     Object.entries(CITY_SHOPS).forEach(([kind, shop]) => {
-      const hasSupply = BUSINESS_SUPPLIES[kind].some(k => (state.inventory[k] || 0) > 0);
-      drawPad(shop.x - 2.6, shop.z, hasSupply);
+      drawPad(shop.x - 2.6, shop.z, shopShelf(kind).length > 0 || craftableRecipes(kind).length > 0);
     });
     drawPlotBeds();
     state.plots.forEach((plot, index) => {
@@ -4895,39 +5327,19 @@
     });
     visitors.forEach(visitor => drawCustomer(visitor, now));
     townVisitors.forEach(visitor => drawCustomer(visitor, now));
+    drawCitizens(now);
     drawTractor();
+    groundLift = groundHeight(state.player.x, state.player.z);
     drawPlayer(now, moving);
+    groundLift = 0;
+    if (builder) drawBuilderGuides(now);
+    lastMapProjection = Float32Array.from(viewProjection);
     updateZoneSigns(viewProjection, Date.now());
   }
 
   function availableShopRecipes(kind) {
     const pool = SHOP_RECIPES[kind] || [];
     return pool.filter(recipe => state.township.level >= (recipe.unlockLevel || 1));
-  }
-
-  function ensureActiveShopRecipes() {
-    Object.keys(SHOP_RECIPES).forEach(kind => {
-      const pool = availableShopRecipes(kind);
-      const active = activeShopComandas[kind];
-      const matched = pool.find(recipe =>
-        recipe.name === active?.name &&
-        JSON.stringify(recipe.items) === JSON.stringify(active?.items)
-      );
-      activeShopComandas[kind] = matched || pool[0] || SHOP_RECIPES[kind][0];
-    });
-  }
-
-  const activeShopComandas = Object.fromEntries(
-    Object.keys(SHOP_RECIPES).map(kind => [kind, availableShopRecipes(kind)[0] || SHOP_RECIPES[kind][0]])
-  );
-
-  function selectShopRecipe(kind, recipe) {
-    if (!SHOP_RECIPES[kind] || !availableShopRecipes(kind).includes(recipe)) return;
-    activeShopComandas[kind] = recipe;
-    updateHud();
-    if (openPopoverZoneId === kind) renderZonePopover();
-    refreshShopZoneSignBubbles();
-    saveGame();
   }
 
   function productionShopKinds() {
@@ -4946,9 +5358,7 @@
       const shopMeta = CITY_SHOPS[kind] || TOWN_BUILDINGS[kind];
       const business = state.businesses[kind];
       if (!shopMeta || !business) return;
-      const activeRecipe = activeShopComandas[kind];
-      const productKey = productionProductKey(kind, activeRecipe);
-      const productCount = business.products[productKey] || 0;
+      const productCount = shopShelf(kind).length;
       const card = document.createElement("article");
       card.className = "business-production-card";
       card.dataset.shopKind = kind;
@@ -4959,33 +5369,9 @@
       title.textContent = `${shopMeta.icon} ${shopMeta.name}`;
       const status = document.createElement("span");
       status.textContent = productCount > 0
-        ? `Producto terminado guardado aquí: ${productCount}`
-        : "El producto terminado se guardará aquí";
+        ? `✅ ${productCount} en el mostrador`
+        : craftableRecipes(kind).length > 0 ? "🔨 Puedes fabricar algo" : "Faltan ingredientes";
       heading.append(title, status);
-
-      const recipeChoices = document.createElement("div");
-      recipeChoices.className = "recipe-choice-list";
-      SHOP_RECIPES[kind].forEach(recipe => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = `recipe-choice${recipe === activeRecipe ? " active" : ""}`;
-        const available = availableShopRecipes(kind).includes(recipe);
-        const unlockLevel = recipe.unlockLevel || 1;
-        button.textContent = available ? recipe.name : `🔒 ${recipe.name} (Nv.${unlockLevel})`;
-        button.disabled = !available || recipe === activeRecipe;
-        button.addEventListener("click", () => selectShopRecipe(kind, recipe));
-        recipeChoices.appendChild(button);
-      });
-
-      const ingredients = document.createElement("div");
-      ingredients.className = "production-ingredients";
-      Object.entries(activeRecipe.items).forEach(([key, qty]) => {
-        const chip = document.createElement("span");
-        const have = haveForRecipeKey(key);
-        chip.className = have >= qty ? "ready" : "missing";
-        chip.textContent = `${key === "cow" ? "🐄" : RESOURCE_ICONS[key]} ${have}/${qty}`;
-        ingredients.appendChild(chip);
-      });
 
       const queue = document.createElement("div");
       queue.className = "production-queue";
@@ -5017,27 +5403,14 @@
 
       const actions = document.createElement("div");
       actions.className = "production-actions";
-      const startButton = document.createElement("button");
-      startButton.type = "button";
-      startButton.className = "production-button";
-      startButton.textContent = business.queue.length >= 3
-        ? "Cola llena"
-        : business.queue.length > 0
-          ? "🏭 Fabricar otro producto"
-          : "🏭 Fabricar producto";
-      startButton.disabled = !canStartProduction(kind);
-      startButton.addEventListener("click", () => startShopProduction(kind, startButton));
-      const deliverButton = document.createElement("button");
-      deliverButton.type = "button";
-      deliverButton.className = "production-button deliver";
-      deliverButton.textContent = productCount > 0
-        ? `✅ Usar producto de esta tienda (${euro(comandaReward(activeRecipe, kind))})`
-        : "Producto terminado aún no disponible";
-      deliverButton.disabled = !canFulfillComanda(kind);
-      deliverButton.addEventListener("click", () => fulfillShopComanda(kind));
-      actions.append(startButton, deliverButton);
+      const enterButton = document.createElement("button");
+      enterButton.type = "button";
+      enterButton.className = "production-button";
+      enterButton.textContent = "🚪 Entrar";
+      enterButton.addEventListener("click", () => openInterior(kind));
+      actions.append(enterButton);
 
-      card.append(heading, recipeChoices, ingredients, queue, actions);
+      card.append(heading, queue, actions);
       container.appendChild(card);
     });
   }
@@ -5057,16 +5430,6 @@
         if (time) time.textContent = item.remainingMs > 0 ? `${Math.ceil(item.remainingMs / 1000)}s` : "Listo";
       });
     }
-    if (openPopoverZoneId && SHOP_RECIPES[openPopoverZoneId] && elements.zonePopoverBody) {
-      const queue = state.businesses[openPopoverZoneId]?.queue || [];
-      elements.zonePopoverBody.querySelectorAll("[data-popover-queue-index]").forEach(el => {
-        const index = Number(el.dataset.popoverQueueIndex);
-        const item = queue[index];
-        if (!item) return;
-        const secs = item.remainingMs > 0 ? `${Math.ceil(item.remainingMs / 1000)}s` : "Listo";
-        el.textContent = `⏳ ${index + 1}. ${item.name} · ${secs}`;
-      });
-    }
   }
 
   function refreshShopZoneSignBubbles() {
@@ -5075,7 +5438,7 @@
       if (!btn) return;
       const html = shopNeedBubbleHtml(kind);
       if (btn.innerHTML !== html) btn.innerHTML = html;
-      btn.classList.toggle("ready-craft", canFulfillComanda(kind));
+      btn.classList.toggle("ready-craft", shopShelf(kind).length > 0);
     });
     const marketBtn = zoneSignButtons.market;
     if (marketBtn) {
@@ -5100,11 +5463,23 @@
     return key === "cow" ? state.cows : (state.inventory[key] || 0);
   }
 
-  function canFulfillComanda(kind) {
-    const recipe = activeShopComandas[kind];
-    if (!recipe) return false;
-    const productKey = productionProductKey(kind, recipe);
-    return (state.businesses[kind].products[productKey] || 0) > 0;
+  function recipeByName(kind, name) {
+    return SHOP_RECIPES[kind].find(recipe => recipe.name === name);
+  }
+
+  // Productos terminados de una tienda, uno por uno y con el nombre de su receta.
+  // Se ajusta a los contadores por si vienen de una partida antigua o los gastó un pedido.
+  function shopShelf(kind) {
+    const business = state.businesses[kind];
+    const names = (Array.isArray(business.shelf) ? business.shelf : []).filter(name => recipeByName(kind, name));
+    business.shelf = Object.entries(business.products).flatMap(([productKey, amount]) => {
+      const own = names
+        .filter(name => productionProductKey(kind, recipeByName(kind, name)) === productKey)
+        .sort((x, y) => comandaReward(recipeByName(kind, y), kind) - comandaReward(recipeByName(kind, x), kind));
+      const fallback = SHOP_RECIPES[kind].find(recipe => productionProductKey(kind, recipe) === productKey);
+      return Array.from({ length: Math.max(0, amount || 0) }, (_, index) => own[index] || (fallback && fallback.name)).filter(Boolean);
+    });
+    return business.shelf;
   }
 
   function productionProductKey(kind, recipe) {
@@ -5116,20 +5491,24 @@
     return "";
   }
 
-  function canStartProduction(kind) {
-    const recipe = activeShopComandas[kind];
-    if (!recipe || state.businesses[kind].queue.length >= 3) return false;
+  function interiorRecipes(kind) {
+    return kind === "mill" ? FEED_RECIPES : (SHOP_RECIPES[kind] || []);
+  }
+
+  function hasIngredients(recipe) {
     return Object.entries(recipe.items).every(([key, qty]) => haveForRecipeKey(key) >= qty);
   }
 
-  function startShopProduction(kind, triggerElement = null) {
-    const recipe = activeShopComandas[kind];
-    if (!recipe || !canStartProduction(kind)) return false;
+  function craftableRecipes(kind) {
+    return interiorRecipes(kind).filter(recipe => state.township.level >= (recipe.unlockLevel || 1) && hasIngredients(recipe));
+  }
+
+  function startShopProduction(kind, recipe) {
+    if (state.businesses[kind].queue.length >= 3 || !craftableRecipes(kind).includes(recipe)) return false;
     const deductedParts = [];
     Object.entries(recipe.items).forEach(([key, qty]) => {
       if (key === "cow") {
-        state.cows = Math.max(0, state.cows - qty);
-        for (let i = 0; i < qty; i += 1) state.cowTimers.pop();
+        removeCows(qty);
         deductedParts.push(`-${qty} 🐄`);
       } else {
         state.inventory[key] = Math.max(0, (state.inventory[key] || 0) - qty);
@@ -5139,65 +5518,38 @@
     const durationMs = BUSINESS_PRODUCTION_MS[kind];
     state.businesses[kind].queue.push({
       name: recipe.name,
-      productKey: productionProductKey(kind, recipe),
+      productKey: recipe.animal || productionProductKey(kind, recipe),
+      ...(recipe.yields ? { yields: recipe.yields } : {}),
       remainingMs: durationMs,
       durationMs
     });
-    const shopName = CITY_SHOPS[kind] ? CITY_SHOPS[kind].name : TOWN_BUILDINGS[kind].name;
-    const deductText = deductedParts.join(" ");
-    announce(`➕ "${recipe.name}" añadido a la cola de ${shopName} (${deductText}).`);
+    announce(`"${recipe.name}" se está preparando (${deductedParts.join(" ")}).`);
+    playSfx("harvest");
+    spawnHarvestFx(interiorFxX(), 30, deductedParts.join(" "));
     updateHud();
     updateInteractionUI();
-    if (openPopoverZoneId) renderZonePopover();
     refreshShopZoneSignBubbles();
-    flashDeductElement(elements.barnPill);
-    flashDeductElement(elements.inventoryBreakdown);
-    const updatedCard = elements.businessProductionList
-      ? elements.businessProductionList.querySelector(`[data-shop-kind="${kind}"]`)
-      : null;
-    if (updatedCard) {
-      flashDeductElement(updatedCard.querySelector(".production-ingredients"));
-    }
-    if (openPopoverZoneId && elements.zonePopoverBody && !elements.zonePopover.hidden) {
-      elements.zonePopoverBody.querySelectorAll(".recipe-item:not(.queue)").forEach(row => {
-        flashDeductElement(row);
-      });
-    }
-    if (deductText) {
-      showFloating(deductText, elements.barnPill || elements.inventoryTotal, "deduct");
-      const visualAnchor = (triggerElement && triggerElement.isConnected)
-        ? triggerElement
-        : (updatedCard || (openPopoverZoneId === kind && elements.zonePopover && !elements.zonePopover.hidden ? elements.zonePopover : null));
-      if (visualAnchor) {
-        showFloating(deductText, visualAnchor, "deduct");
-      }
-      const shopPin = zoneSignButtons[kind];
-      if (shopPin && !shopPin.hidden && shopPin.style.left && shopPin.style.top) {
-        spawnHarvestFx(parseFloat(shopPin.style.left), parseFloat(shopPin.style.top), deductText);
-      }
-    }
     saveGame();
     return true;
   }
 
-  function fulfillShopComanda(kind) {
-    const recipe = activeShopComandas[kind];
-    if (!recipe || !canFulfillComanda(kind)) return;
+  function sellShopProduct(kind, name) {
+    const recipe = recipeByName(kind, name);
+    const shelf = shopShelf(kind);
+    const index = shelf.indexOf(name);
+    if (!recipe || index < 0) return;
     const productKey = productionProductKey(kind, recipe);
+    shelf.splice(index, 1);
     state.businesses[kind].products[productKey] -= 1;
     const reward = comandaReward(recipe, kind);
     earnMoney(reward);
     if (kind === "bakery") state.businesses.bakery.sold[productKey] += 1;
-    else if (state.businesses[kind]) state.businesses[kind].sold += 1;
-    const pool = availableShopRecipes(kind);
-    const next = pool[Math.floor(Math.random() * pool.length)];
-    activeShopComandas[kind] = next;
-    const shopLabel = CITY_SHOPS[kind] ? CITY_SHOPS[kind].name : (TOWN_BUILDINGS[kind] ? TOWN_BUILDINGS[kind].name : kind);
+    else state.businesses[kind].sold += 1;
     bumpMission("comandas", 1);
-    announce(`¡Comanda "${recipe.name}" completada en ${shopLabel}! Ganaste ${euro(reward)}.`);
+    announce(`Vendiste "${recipe.name}" por ${euro(reward)}.`);
+    spawnHarvestFx(interiorFxX(), 30, `💰 +${euro(reward)}`);
     updateHud();
     updateInteractionUI();
-    if (openPopoverZoneId) renderZonePopover();
     refreshShopZoneSignBubbles();
     saveGame();
   }
@@ -5288,18 +5640,25 @@
       return;
     }
 
-    if (id === "coop") {
-      elements.zonePopoverTitle.textContent = "🐔 Gallinero";
-      addLine(`🥚 ${state.eggs} huevos listos · hasta ${ANIMAL_PICKUP_LIMITS.eggs} por recogida`, state.eggs > 0);
-      addBtn("🧺 Recoger huevos", state.eggs === 0, () => { handleZoneSignAction("coop"); renderZonePopover(); });
-    } else if (id === "cows") {
-      elements.zonePopoverTitle.textContent = "🐄 Establo de vacas";
-      addLine(`🥛 ${state.milk} L listos · hasta ${ANIMAL_PICKUP_LIMITS.milk} L por recogida`, state.milk > 0);
-      addBtn("🧺 Recoger leche", state.milk === 0, () => { handleZoneSignAction("cows"); renderZonePopover(); });
-    } else if (id === "sheep") {
-      elements.zonePopoverTitle.textContent = "🐑 Pradera de ovejas";
-      addLine(`🧶 ${state.wool} vellones listos · hasta ${ANIMAL_PICKUP_LIMITS.wool} por recogida`, state.wool > 0);
-      addBtn("🧺 Recoger lana", state.wool === 0, () => { handleZoneSignAction("sheep"); renderZonePopover(); });
+    if (interiorForTarget(id)) {
+      const animal = ZONE_ANIMAL[id];
+      elements.zonePopoverTitle.textContent = interiorTitle(id);
+      if (animal) {
+        const { ready, hungry, feed } = animalStatus(animal);
+        addLine(animalSummary(animal), ready > 0);
+        if (ready > 0) addBtn("🧺 Recoger", false, () => attendAnimals(id), "action-button secondary-action");
+        else if (hungry > 0 && feed > 0) addBtn("🌾 Dar de comer", false, () => attendAnimals(id), "action-button secondary-action");
+      } else {
+        const craftable = craftableRecipes(id);
+        const queued = state.businesses[id].queue.length;
+        const done = id === "mill" ? 0 : shopShelf(id).length;
+        addLine(craftable.length > 0
+          ? `🔨 Puedes fabricar: ${craftable.map(recipe => recipe.name).join(", ")}`
+          : "Te faltan ingredientes. Entra para ver las recetas.", craftable.length > 0);
+        if (queued > 0) addLine(`⏳ ${queued} en preparación`);
+        if (done > 0) addLine(`✅ ${done} en el mostrador para vender`, true);
+      }
+      addBtn("🚪 Entrar", false, () => openInterior(id));
     } else if (id === "food" || id === "flower") {
       elements.zonePopoverTitle.textContent = id === "flower" ? "💐 Jardín de flores" : "🥕 Huerto de alimentos";
       const counts = {};
@@ -5361,88 +5720,15 @@
       elements.zonePopoverTitle.textContent = "💰 Puesto de venta";
       addLine(`🧺 Productos en mochila: ${invTotal}`, invTotal > 0);
       addBtn("💰 Vender todo", invTotal === 0, () => { handleZoneSignAction("market"); renderZonePopover(); });
-    } else if (SHOP_RECIPES[id]) {
-      const shop = CITY_SHOPS[id] || TOWN_BUILDINGS[id];
-      const business = state.businesses[id];
-      const recipe = activeShopComandas[id];
-      const productKey = productionProductKey(id, recipe);
-      const productCount = business?.products[productKey] || 0;
-      const queue = business?.queue || [];
-      const reward = comandaReward(recipe, id);
-      const productReady = canFulfillComanda(id);
-      const canStart = canStartProduction(id);
-      const iconMap = { florist: "💐", restaurant: "🍲", bakery: "🥖", clothing: "🧵", burger: "🍔", hotel: "🏨", helipad: "🚁" };
-      elements.zonePopoverTitle.textContent = `${iconMap[id] || "🏪"} ${shop.name[0].toUpperCase() + shop.name.slice(1)}`;
-      if (SHOP_RECIPES[id].length > 1) {
-        const choices = document.createElement("div");
-        choices.className = "recipe-choice-list";
-        const availablePool = availableShopRecipes(id);
-        SHOP_RECIPES[id].forEach(candidate => {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = `recipe-choice${candidate === recipe ? " active" : ""}`;
-          const unlocked = availablePool.includes(candidate);
-          btn.textContent = unlocked ? candidate.name : `🔒 ${candidate.name} (Nv.${candidate.unlockLevel || 1})`;
-          btn.disabled = !unlocked || candidate === recipe;
-          btn.addEventListener("click", () => selectShopRecipe(id, candidate));
-          choices.appendChild(btn);
-        });
-        elements.zonePopoverBody.appendChild(choices);
-      }
-      addLine(productReady
-        ? `✅ Producto listo (${productCount}) para entregar "${recipe.name}" (${euro(reward)}).`
-        : `📋 Ingredientes para "${recipe.name}" (${euro(reward)}):`, productReady);
-      Object.entries(recipe.items).forEach(([key, qty]) => {
-        const have = haveForRecipeKey(key);
-        const missing = Math.max(0, qty - have);
-        const icon = key === "cow" ? "🐄" : RESOURCE_ICONS[key];
-        const label = key === "cow" ? (qty === 1 ? "vaca" : "vacas") : RESOURCE_NAMES[key];
-        addLine(missing > 0
-          ? `${icon} ${label}: tienes ${have}/${qty} (faltan ${missing})`
-          : `${icon} ${label}: ${have}/${qty} ✓`, have >= qty);
-      });
-      if (queue.length > 0) {
-        queue.forEach((item, idx) => {
-          const row = document.createElement("div");
-          row.className = "recipe-item queue";
-          row.dataset.popoverQueueIndex = String(idx);
-          const secs = item.remainingMs > 0 ? `${Math.ceil(item.remainingMs / 1000)}s` : "Listo";
-          row.textContent = `⏳ ${idx + 1}. ${item.name} · ${secs}`;
-          elements.zonePopoverBody.appendChild(row);
-        });
-      }
-      const makeLabel = queue.length >= 3
-        ? "Cola llena (3/3)"
-        : queue.length > 0
-          ? "🏭 Fabricar otro producto"
-          : "🏭 Fabricar producto";
-      if (productReady) {
-        addBtn(`✅ Usar producto de esta tienda (${euro(reward)})`, false, () => fulfillShopComanda(id));
-        addBtn(makeLabel, !canStart, () => startShopProduction(id, elements.zonePopover), "action-button secondary-action");
-      } else {
-        addBtn(makeLabel, !canStart, () => startShopProduction(id, elements.zonePopover));
-      }
     }
   }
 
   const zoneSignButtons = {};
   function handleZoneSignAction(id) {
     const now = Date.now();
-    if (id === "coop" && state.eggs > 0) {
-      const stored = collectAnimalProduct("eggs", "eggs");
-      if (stored > 0) {
-        announce(`Guardaste ${stored} huevos; quedan ${state.eggs} en el gallinero.`);
-      }
-    } else if (id === "cows" && state.milk > 0) {
-      const stored = collectAnimalProduct("milk", "leche");
-      if (stored > 0) {
-        announce(`Guardaste ${stored} L de leche; quedan ${state.milk} L en el establo.`);
-      }
-    } else if (id === "sheep" && state.wool > 0) {
-      const stored = collectAnimalProduct("wool", "lana");
-      if (stored > 0) {
-        announce(`Guardaste ${stored} vellones; quedan ${state.wool} en la pradera.`);
-      }
+    if (ZONE_ANIMAL[id]) {
+      attendAnimals(id);
+      return;
     } else if (id === "food" || id === "flower") {
       let harvested = 0;
       state.plots.forEach(plot => {
@@ -5497,9 +5783,6 @@
       }
     } else if (id === "market") {
       sellAtMarket();
-      return;
-    } else if (SHOP_RECIPES[id]) {
-      if (canFulfillComanda(id)) fulfillShopComanda(id);
       return;
     }
     updateHud();
@@ -5592,21 +5875,21 @@
   }
 
   function shopNeedBubbleHtml(kind) {
-    const recipe = activeShopComandas[kind];
-    if (!recipe) return "";
-    const business = state.businesses[kind];
-    const productKey = productionProductKey(kind, recipe);
-    const readyCount = business?.products[productKey] || 0;
-    const queueCount = business?.queue?.length || 0;
-    const chips = Object.entries(recipe.items).map(([key, qty]) => {
-      const have = haveForRecipeKey(key);
-      const ok = have >= qty;
-      const icon = key === "cow" ? "🐄" : RESOURCE_ICONS[key];
-      return `<span class="ts-need-chip ${ok ? "ok" : "missing"}">${icon}${have}/${qty}</span>`;
-    });
-    if (queueCount > 0) chips.push(`<span class="ts-need-chip queue">⏳${queueCount}</span>`);
-    if (readyCount > 0) chips.push(`<span class="ts-need-chip done">✅${readyCount}</span>`);
+    const place = kind === "mill" ? FEED_MILL : (CITY_SHOPS[kind] || TOWN_BUILDINGS[kind]);
+    const queued = state.businesses[kind].queue.length;
+    const done = kind === "mill" ? 0 : shopShelf(kind).length;
+    const chips = [`<span class="ts-need-chip train-tag">${place.icon}</span>`];
+    if (done > 0) chips.push(`<span class="ts-need-chip done">✅${done}</span>`);
+    if (queued > 0) chips.push(`<span class="ts-need-chip queue">⏳${queued}</span>`);
+    if (done === 0 && queued === 0 && craftableRecipes(kind).length > 0) chips.push('<span class="ts-need-chip ok">🔨</span>');
     return chips.join("");
+  }
+
+  function animalBubbleHtml(animal) {
+    const { ready, eating, hungry } = animalStatus(animal);
+    if (ready > 0) return `${RESOURCE_ICONS[ANIMALS[animal].resource]}<span class="ts-count-pill">${ready}</span>`;
+    if (hungry > 0) return `🍽️<span class="ts-count-pill hungry">${hungry}</span>`;
+    return eating > 0 ? "😋" : ANIMALS[animal].icon;
   }
 
   function trainBubbleHtml(now) {
@@ -5630,6 +5913,1238 @@
     return chips.join("");
   }
 
+  // ---------------------------------------------------------------- Interiores
+  const INTERIOR_ZONES = { coop: "coop", cowPen: "cows", sheepPen: "sheep", cows: "cows", sheep: "sheep", mill: "mill" };
+  const interiorForTarget = kind => INTERIOR_ZONES[kind] || (SHOP_RECIPES[kind] ? kind : null);
+
+  function interiorTitle(kind) {
+    const names = { coop: "🐔 Gallinero", cows: "🐄 Establo de vacas", sheep: "🐑 Refugio de ovejas" };
+    if (names[kind]) return names[kind];
+    const place = kind === "mill" ? FEED_MILL : (CITY_SHOPS[kind] || TOWN_BUILDINGS[kind]);
+    return `${place.icon} ${place.name[0].toUpperCase()}${place.name.slice(1)}`;
+  }
+
+  const WOOD = [0.72, 0.5, 0.31];
+  const DARK_WOOD = [0.46, 0.3, 0.19];
+  const PALE_WOOD = [0.86, 0.68, 0.46];
+  const STEEL = [0.76, 0.79, 0.83];
+
+  function matBox(material, ...args) {
+    setMaterial(material);
+    drawBox(...args);
+    setMaterial(MAT.plain);
+  }
+
+  // Suelo, paredes y ventana. No proyecta sombra para no oscurecer la habitación.
+  const ROOM_EXTRA_HEIGHT = 2.8;
+
+  function drawRoomShell({ width, height: visibleHeight, depth, wall, wallMaterial, floor, floorMaterial, trim, windows = [], windowY = 1.95 }) {
+    // Paredes altas y suelo largo para llenar también las pantallas verticales.
+    const height = visibleHeight + ROOM_EXTRA_HEIGHT;
+    const length = depth + 5;
+    const middle = 2.3;
+    const back = -depth / 2;
+    matBox(floorMaterial, 0, -0.1, middle, width + 0.4, 0.2, length, floor);
+    matBox(wallMaterial, 0, height / 2, back - 0.1, width + 0.4, height, 0.2, wall);
+    [-1, 1].forEach(side => {
+      matBox(wallMaterial, side * (width / 2 + 0.1), height / 2, middle, 0.2, height, length, wall.map(value => value * 0.94));
+      drawBox(side * (width / 2 - 0.03), 0.12, middle, 0.06, 0.24, length, trim);
+      drawBox(side * (width / 2 + 0.1), height + 0.05, middle, 0.32, 0.12, length, trim);
+    });
+    drawBox(0, 0.12, back + 0.03, width, 0.24, 0.06, trim);
+    drawBox(0, height + 0.05, back - 0.1, width + 0.5, 0.12, 0.32, trim);
+    windows.forEach(x => {
+      drawBox(x, windowY, back + 0.02, 1.5, 1.2, 0.08, trim);
+      matBox(MAT.glow, x, windowY, back + 0.05, 1.3, 1.0, 0.08, nightLights ? [0.1, 0.16, 0.32] : [0.62, 0.86, 0.98]);
+      matBox(MAT.glow, x, windowY - 0.36, back + 0.06, 1.3, 0.28, 0.08, nightLights ? [0.07, 0.15, 0.13] : [0.48, 0.76, 0.38]);
+      drawBox(x, windowY, back + 0.1, 0.06, 1.0, 0.06, trim);
+      drawBox(x, windowY, back + 0.1, 1.3, 0.06, 0.06, trim);
+      drawBox(x, windowY - 0.63, back + 0.12, 1.7, 0.08, 0.26, trim);
+    });
+  }
+
+  function drawTableAt(x, z, width, depth, height, top, legs) {
+    matBox(MAT.wood, x, height - 0.05, z, width, 0.1, depth, top);
+    [-1, 1].forEach(sx => [-1, 1].forEach(sz => {
+      drawBox(x + sx * (width / 2 - 0.1), (height - 0.1) / 2, z + sz * (depth / 2 - 0.1), 0.12, height - 0.1, 0.12, legs);
+    }));
+  }
+
+  function drawWallShelf(x, y, z, width) {
+    matBox(MAT.wood, x, y, z, width, 0.08, 0.46, WOOD);
+    [-1, 1].forEach(side => drawBox(x + side * (width / 2 - 0.15), y - 0.14, z - 0.08, 0.07, 0.24, 0.26, DARK_WOOD));
+  }
+
+  function drawFrontCounter(color, top) {
+    matBox(MAT.wood, 0, 0.46, 1.55, 5.8, 0.92, 0.75, color);
+    for (let i = -3; i <= 3; i += 1) drawBox(i * 0.82, 0.46, 1.94, 0.07, 0.8, 0.04, color.map(value => value * 0.78));
+    drawBox(0, 0.97, 1.55, 6.05, 0.1, 0.95, top);
+  }
+
+  function drawPotted(x, z, size, flower) {
+    drawMesh(meshes.cylinder, x, 0.22 * size, z, 0.5 * size, 0.44 * size, 0.5 * size, [0.79, 0.43, 0.3]);
+    setMaterial(MAT.wool);
+    [[0, 0.75, 0, 0.7], [-0.2, 0.62, 0.12, 0.45], [0.2, 0.66, -0.08, 0.5]].forEach(([dx, y, dz, s]) => {
+      drawSphere(x + dx * size, y * size, z + dz * size, s * size, s * size, s * size, [0.27, 0.58, 0.29]);
+    });
+    setMaterial(MAT.plain);
+    if (flower) [0, 1.3, 2.6, 3.9, 5.2].forEach(a => drawSphere(x + Math.cos(a) * 0.3 * size, 0.85 * size, z + Math.sin(a) * 0.3 * size, 0.16 * size, 0.16 * size, 0.16 * size, flower));
+  }
+
+  function drawSack(x, y, z, size, mark, angle = 0) {
+    setMaterial(MAT.wool);
+    drawMesh(meshes.sphere, x, y + 0.3 * size, z, 0.56 * size, 0.66 * size, 0.42 * size, [0.87, 0.74, 0.52], angle);
+    drawMesh(meshes.box, x, y + 0.2 * size, z, 0.46 * size, 0.36 * size, 0.34 * size, [0.87, 0.74, 0.52], angle);
+    drawMesh(meshes.sphere, x, y + 0.66 * size, z, 0.3 * size, 0.18 * size, 0.24 * size, [0.92, 0.8, 0.59], angle);
+    setMaterial(MAT.plain);
+    drawMesh(meshes.cylinder, x, y + 0.59 * size, z, 0.2 * size, 0.06 * size, 0.18 * size, [0.6, 0.3, 0.2], angle);
+    drawSphere(x, y + 0.3 * size, z + 0.19 * size, 0.27 * size, 0.27 * size, 0.08 * size, mark);
+  }
+
+  function drawPot(x, y, z, size, color) {
+    drawMesh(meshes.cylinder, x, y + 0.16 * size, z, 0.5 * size, 0.32 * size, 0.5 * size, color);
+    drawMesh(meshes.cylinder, x, y + 0.32 * size, z, 0.54 * size, 0.04 * size, 0.54 * size, color.map(value => value * 0.8));
+    [-1, 1].forEach(side => drawSphere(x + side * 0.29 * size, y + 0.24 * size, z, 0.12 * size, 0.07 * size, 0.1 * size, [0.2, 0.2, 0.22]));
+  }
+
+  function drawMannequin(x, z, dress, skirt) {
+    drawMesh(meshes.cylinder, x, 0.05, z, 0.5, 0.08, 0.5, [0.3, 0.27, 0.35]);
+    drawMesh(meshes.cylinder, x, 0.42, z, 0.07, 0.75, 0.07, [0.3, 0.27, 0.35]);
+    if (skirt) drawMesh(meshes.pine, x, 0.98, z, 0.95, 0.95, 0.8, dress);
+    drawMesh(meshes.cylinder, x, 1.3, z, 0.46, 0.6, 0.32, dress);
+    drawSphere(x, 1.58, z, 0.58, 0.22, 0.34, dress);
+    drawMesh(meshes.cylinder, x, 1.75, z, 0.12, 0.18, 0.12, [0.93, 0.84, 0.74]);
+    drawSphere(x, 1.94, z, 0.29, 0.36, 0.29, [0.93, 0.84, 0.74]);
+  }
+
+  const PETALS = [[0.93, 0.25, 0.4], [0.99, 0.8, 0.2], [0.98, 0.6, 0.78], [0.62, 0.42, 0.9], [0.99, 0.98, 0.96], [0.98, 0.5, 0.2]];
+
+  function drawBouquet(x, y, z, size, tone) {
+    drawMesh(meshes.cylinder, x, y + 0.13 * size, z, 0.2 * size, 0.28 * size, 0.2 * size, [0.95, 0.9, 0.8]);
+    setMaterial(MAT.wool);
+    drawSphere(x, y + 0.32 * size, z, 0.52 * size, 0.3 * size, 0.5 * size, [0.35, 0.64, 0.33]);
+    setMaterial(MAT.plain);
+    for (let i = 0; i < 7; i += 1) {
+      const a = i * 1.05;
+      const r = i === 6 ? 0 : 0.18 * size;
+      drawSphere(x + Math.cos(a) * r, y + (i === 6 ? 0.52 : 0.44) * size, z + Math.sin(a) * r, 0.19 * size, 0.17 * size, 0.19 * size, PETALS[(i + tone) % PETALS.length]);
+    }
+  }
+
+  function drawLoaf(x, y, z, size, angle = 0) {
+    setMaterial(MAT.wool);
+    drawMesh(meshes.sphere, x, y + 0.12 * size, z, 0.58 * size, 0.28 * size, 0.32 * size, [0.86, 0.58, 0.28], angle);
+    setMaterial(MAT.plain);
+    [-0.14, 0, 0.14].forEach(d => drawMesh(meshes.sphere, x + Math.cos(angle) * d * size, y + 0.245 * size, z - Math.sin(angle) * d * size, 0.05 * size, 0.03 * size, 0.2 * size, [0.98, 0.85, 0.6], angle + 0.4));
+  }
+
+  function drawCake(x, y, z, size, cream) {
+    drawMesh(meshes.cylinder, x, y + 0.02 * size, z, 0.7 * size, 0.04 * size, 0.7 * size, [0.97, 0.97, 0.98]);
+    drawMesh(meshes.cylinder, x, y + 0.16 * size, z, 0.56 * size, 0.24 * size, 0.56 * size, [0.95, 0.76, 0.48]);
+    drawMesh(meshes.cylinder, x, y + 0.16 * size, z, 0.575 * size, 0.05 * size, 0.575 * size, [0.87, 0.3, 0.4]);
+    drawMesh(meshes.cylinder, x, y + 0.31 * size, z, 0.6 * size, 0.08 * size, 0.6 * size, cream);
+    for (let i = 0; i < 6; i += 1) drawSphere(x + Math.cos(i * 1.047) * 0.21 * size, y + 0.38 * size, z + Math.sin(i * 1.047) * 0.21 * size, 0.1 * size, 0.1 * size, 0.1 * size, i % 2 ? [0.87, 0.14, 0.2] : [1, 0.97, 0.93]);
+  }
+
+  // Miniatura del producto terminado que se ve encima del mostrador.
+  function drawProduct(kind, name, y) {
+    if (kind === "bakery") {
+      if (name.includes("Tarta")) drawCake(0, y, 0, 0.95, [1, 0.9, 0.93]);
+      else { drawLoaf(0, y, -0.08, 1, 0.25); drawLoaf(0.05, y, 0.16, 0.85, -0.2); }
+    } else if (kind === "clothing") {
+      const color = name.includes("Abrigo") ? [0.42, 0.58, 0.82] : name.includes("Manta") ? [0.93, 0.7, 0.4] : [0.9, 0.42, 0.52];
+      setMaterial(MAT.wool);
+      [0, 1, 2].forEach(i => drawBox(0, y + 0.06 + i * 0.11, 0, 0.6 - i * 0.03, 0.1, 0.46, i === 1 ? color.map(value => Math.min(1, value + 0.14)) : color));
+      setMaterial(MAT.plain);
+      drawBox(0, y + 0.17, 0, 0.1, 0.36, 0.5, [0.99, 0.96, 0.9]);
+    } else if (kind === "florist") {
+      drawBouquet(0, y, 0, 1.05, name.length);
+    } else if (kind === "helipad") {
+      matBox(MAT.wood, 0, y + 0.24, 0, 0.62, 0.46, 0.5, PALE_WOOD);
+      [-0.16, 0.16].forEach(dy => drawBox(0, y + 0.24 + dy, 0, 0.65, 0.07, 0.53, DARK_WOOD));
+    } else {
+      drawMesh(meshes.cylinder, 0, y + 0.03, 0, 0.66, 0.05, 0.66, [0.98, 0.98, 0.97]);
+      if (kind === "burger" || name.includes("Hamburguesa")) {
+        drawMesh(meshes.cylinder, -0.06, y + 0.1, 0, 0.36, 0.09, 0.36, [0.88, 0.6, 0.28]);
+        drawMesh(meshes.cylinder, -0.06, y + 0.17, 0, 0.41, 0.05, 0.41, [0.42, 0.72, 0.28]);
+        drawMesh(meshes.cylinder, -0.06, y + 0.22, 0, 0.38, 0.07, 0.38, [0.42, 0.23, 0.14]);
+        drawSphere(-0.06, y + 0.28, 0, 0.4, 0.24, 0.4, [0.92, 0.64, 0.3]);
+        [-0.1, 0, 0.1].forEach(dz => drawBox(0.23, y + 0.1, dz, 0.05, 0.16, 0.05, [0.98, 0.8, 0.3]));
+      } else if (name.includes("Ensalada")) {
+        setMaterial(MAT.wool);
+        [[0, 0], [-0.14, 0.06], [0.13, -0.06], [0.03, 0.14]].forEach(([dx, dz]) => drawSphere(dx, y + 0.12, dz, 0.26, 0.16, 0.26, [0.45, 0.72, 0.3]));
+        setMaterial(MAT.plain);
+        [[0.1, 0.08], [-0.12, -0.08]].forEach(([dx, dz]) => drawSphere(dx, y + 0.21, dz, 0.12, 0.1, 0.12, [0.9, 0.24, 0.18]));
+      } else {
+        drawMesh(meshes.cylinder, 0, y + 0.1, 0, 0.46, 0.1, 0.46, name.includes("Tortilla") ? [0.98, 0.8, 0.34] : [0.7, 0.38, 0.2]);
+        [[0.08, 0.05], [-0.1, 0.02], [0.02, -0.1]].forEach(([dx, dz], i) => drawSphere(dx, y + 0.17, dz, 0.12, 0.09, 0.12, [[0.95, 0.5, 0.15], [0.45, 0.7, 0.3], [0.97, 0.9, 0.7]][i]));
+      }
+    }
+  }
+
+  const FEED_MARKS = { hen: [0.95, 0.65, 0.2], sheep: [0.45, 0.68, 0.92], cow: [0.45, 0.7, 0.36] };
+
+  // Cada interior: medidas y colores de la sala, muebles fijos (build) y lo que se mueve (live).
+  const INTERIORS = {
+    bakery: {
+      keeper: { shirt: [0.97, 0.96, 0.92], hat: [0.99, 0.99, 0.99] },
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.98, 0.87, 0.7], wallMaterial: MAT.plain, floor: [0.86, 0.68, 0.5], floorMaterial: MAT.tile, trim: [0.99, 0.96, 0.9], windows: [0.35] },
+      build() {
+        setMaterial(MAT.roof);
+        drawBox(-2.75, 1.0, -2.0, 2.5, 2.0, 1.5, [0.74, 0.4, 0.29]);
+        drawBox(-2.75, 3.6, -2.25, 1.1, 3.2, 0.9, [0.74, 0.4, 0.29]);
+        setMaterial(MAT.plain);
+        drawBox(-2.75, 2.04, -1.95, 2.7, 0.12, 1.7, [0.9, 0.82, 0.7]);
+        drawBox(-2.75, 0.98, -1.24, 1.5, 0.94, 0.08, [0.5, 0.27, 0.2]);
+        matBox(MAT.wood, -2.75, 0.4, -1.1, 1.7, 0.09, 0.4, DARK_WOOD);
+        drawWallShelf(2.75, 1.45, -2.55, 2.5);
+        drawWallShelf(2.75, 2.3, -2.55, 2.5);
+        [1.85, 2.45, 3.05, 3.65].forEach((x, i) => { drawLoaf(x, 1.49, -2.5, 0.95, 0.5); if (i % 2) drawCake(x, 2.34, -2.52, 0.75, [1, 0.72, 0.8]); else drawLoaf(x, 2.34, -2.5, 0.9, 1.3); });
+        drawTableAt(2.75, -1.35, 2.3, 0.95, 0.95, PALE_WOOD, DARK_WOOD);
+        setMaterial(MAT.wool);
+        drawSphere(2.2, 1.04, -1.3, 0.6, 0.24, 0.5, [0.98, 0.93, 0.8]);
+        setMaterial(MAT.plain);
+        drawMesh(meshes.wheel, 2.95, 1.04, -1.15, 0.14, 0.14, 0.62, WOOD);
+        drawMesh(meshes.cylinder, 3.45, 1.12, -1.45, 0.46, 0.3, 0.46, [0.42, 0.66, 0.85]);
+        drawSack(-0.95, 0, -2.25, 1.15, [0.93, 0.82, 0.5]);
+        drawSack(1.15, 0, -2.3, 1.0, [0.93, 0.82, 0.5], 0.4);
+        drawFrontCounter([0.8, 0.52, 0.32], [0.97, 0.91, 0.82]);
+      },
+      live(now, busy) {
+        const flicker = 0.85 + Math.sin(now / 90) * 0.08 + Math.sin(now / 37) * 0.05;
+        matBox(MAT.glow, -2.75, 0.98, -1.21, 1.2, 0.7, 0.06, busy ? [1 * flicker, 0.5 * flicker, 0.14] : [0.32, 0.12, 0.07]);
+        if (busy) {
+          setMaterial(MAT.glow);
+          for (let i = 0; i < 5; i += 1) drawMesh(meshes.pine, -3.2 + i * 0.22, 0.85, -1.17, 0.2, 0.34 + Math.sin(now / 80 + i * 2) * 0.1, 0.06, [1, 0.82, 0.3]);
+          setMaterial(MAT.plain);
+          drawLoaf(-2.75, 0.74, -1.12, 0.8);
+        }
+      }
+    },
+    restaurant: {
+      keeper: { shirt: [0.98, 0.98, 0.98], hat: [0.99, 0.99, 0.99] },
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.95, 0.93, 0.88], wallMaterial: MAT.tile, floor: [0.72, 0.38, 0.32], floorMaterial: MAT.tile, trim: [0.72, 0.26, 0.2], windows: [2.6] },
+      build() {
+        drawBox(-1.9, 0.5, -2.2, 3.6, 1.0, 1.1, STEEL);
+        drawBox(-1.9, 1.02, -2.2, 3.7, 0.07, 1.16, [0.32, 0.33, 0.36]);
+        [-3.0, -2.2].forEach(x => { drawBox(x, 0.48, -1.63, 0.66, 0.6, 0.05, [0.24, 0.25, 0.28]); drawBox(x, 0.85, -1.6, 0.56, 0.05, 0.08, [0.93, 0.93, 0.95]); });
+        [-3.1, -2.3, -1.5, -0.7].forEach(x => { drawMesh(meshes.cylinder, x, 1.07, -2.2, 0.52, 0.04, 0.52, [0.18, 0.18, 0.2]); drawSphere(x, 0.93, -1.62, 0.11, 0.11, 0.08, [0.85, 0.2, 0.16]); });
+        drawPot(-3.1, 1.09, -2.2, 1.05, [0.8, 0.24, 0.18]);
+        drawPot(-1.5, 1.09, -2.2, 1.25, STEEL);
+        drawMesh(meshes.cylinder, -2.3, 1.13, -2.2, 0.52, 0.07, 0.52, [0.22, 0.22, 0.25]);
+        drawBox(-2.3, 1.15, -1.8, 0.07, 0.05, 0.5, [0.22, 0.22, 0.25]);
+        drawMesh(meshes.hipRoof, -1.9, 2.72, -2.25, 3.5, 0.7, 1.2, STEEL);
+        drawBox(-1.9, 2.36, -2.25, 3.5, 0.12, 1.2, [0.62, 0.65, 0.7]);
+        drawBox(0.95, 1.1, -2.25, 1.2, 2.2, 1.0, [0.9, 0.93, 0.96]);
+        drawBox(0.95, 1.42, -1.74, 1.14, 0.03, 0.05, [0.5, 0.53, 0.58]);
+        [1.7, 1.0].forEach(y => drawBox(0.52, y, -1.7, 0.06, 0.4, 0.08, [0.5, 0.53, 0.58]));
+        drawTableAt(3.0, -1.5, 1.9, 1.0, 0.95, PALE_WOOD, DARK_WOOD);
+        [[2.5, [0.95, 0.5, 0.15]], [2.75, [0.95, 0.5, 0.15]], [3.1, [0.88, 0.22, 0.16]], [3.35, [0.88, 0.22, 0.16]]].forEach(([x, c]) => drawSphere(x, 1.04, -1.4, 0.21, 0.19, 0.21, c));
+        setMaterial(MAT.wool); drawSphere(3.65, 1.08, -1.6, 0.4, 0.32, 0.4, [0.5, 0.75, 0.33]); setMaterial(MAT.plain);
+        drawFrontCounter([0.62, 0.22, 0.17], [0.95, 0.93, 0.9]);
+      },
+      live(now, busy) {
+        setMaterial(MAT.glow);
+        (busy ? [-3.1, -1.5] : []).forEach(x => drawMesh(meshes.cylinder, x, 1.09, -2.2, 0.48 + Math.sin(now / 60) * 0.03, 0.03, 0.48, [0.35, 0.62, 1]));
+        setMaterial(MAT.plain);
+        if (busy) { drawSmoke(-3.1, 1.5, -2.2, now, 6, 0.42); drawSmoke(-1.5, 1.55, -2.2, now + 700, 6, 0.42); }
+      }
+    },
+    clothing: {
+      keeper: { shirt: [0.58, 0.38, 0.76], hat: [0.38, 0.24, 0.54] },
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.86, 0.79, 0.93], wallMaterial: MAT.plain, floor: [0.72, 0.52, 0.36], floorMaterial: MAT.wood, trim: [0.99, 0.97, 1], windows: [0.2] },
+      build() {
+        matBox(MAT.wool, 0, 0.02, 0.1, 4.6, 0.05, 2.2, [0.78, 0.5, 0.66]);
+        drawMannequin(-3.55, -1.9, [0.95, 0.36, 0.5], true);
+        drawMannequin(-2.45, -2.1, [0.26, 0.64, 0.7], false);
+        [2.0, 3.7].forEach(x => drawBox(x, 0.8, -2.35, 0.08, 1.6, 0.08, STEEL));
+        drawBox(2.85, 1.6, -2.35, 1.8, 0.08, 0.08, STEEL);
+        [2.15, 2.4, 2.65, 2.9, 3.15, 3.4].forEach((x, i) => { matBox(MAT.wool, x, 1.08, -2.35, 0.14, 0.92, 0.6, PETALS[i]); drawBox(x, 1.57, -2.35, 0.03, 0.1, 0.03, [0.3, 0.3, 0.34]); });
+        drawWallShelf(2.85, 2.45, -2.55, 2.4);
+        [1.95, 2.3, 2.65, 3.0, 3.35, 3.7].forEach((x, i) => { drawMesh(meshes.cylinder, x, 2.65, -2.5, 0.22, 0.3, 0.22, PETALS[(i + 3) % 6]); [2.51, 2.81].forEach(y => drawMesh(meshes.cylinder, x, y, -2.5, 0.27, 0.05, 0.27, PALE_WOOD)); });
+        drawTableAt(2.75, -0.75, 1.9, 0.85, 0.95, PALE_WOOD, DARK_WOOD);
+        drawBox(2.75, 1.02, -0.75, 1.0, 0.12, 0.36, [0.2, 0.2, 0.24]);
+        drawBox(3.15, 1.28, -0.75, 0.2, 0.5, 0.26, [0.2, 0.2, 0.24]);
+        drawBox(2.8, 1.5, -0.75, 0.9, 0.18, 0.26, [0.2, 0.2, 0.24]);
+        drawBox(2.42, 1.36, -0.75, 0.15, 0.3, 0.22, [0.9, 0.76, 0.35]);
+        setMaterial(MAT.wool);
+        [[-1.35, [0.95, 0.93, 0.88]], [-0.95, [0.55, 0.72, 0.9]], [-1.15, [0.95, 0.66, 0.72]]].forEach(([x, c], i) => drawSphere(x, i === 2 ? 0.55 : 0.24, -2.25, 0.45, 0.45, 0.45, c));
+        setMaterial(MAT.plain);
+        drawFrontCounter([0.52, 0.37, 0.66], [0.97, 0.94, 0.99]);
+      },
+      live(now, busy) {
+        drawRolled(meshes.box, 3.32, 1.42, -0.75, 0.06, 0.34, 0.34, [0.9, 0.76, 0.35], busy ? now / 120 : 0);
+        drawBox(2.42, 1.14 + (busy ? Math.abs(Math.sin(now / 60)) * 0.09 : 0.06), -0.75, 0.03, 0.2, 0.03, STEEL);
+        matBox(MAT.wool, 2.2 + (busy ? Math.sin(now / 900) * 0.08 : 0), 1.1, -0.7, 0.7, 0.04, 0.5, [0.95, 0.5, 0.6]);
+      }
+    },
+    florist: {
+      keeper: { shirt: [0.92, 0.36, 0.58], hat: [0.35, 0.7, 0.36] },
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.82, 0.94, 0.86], wallMaterial: MAT.wood, floor: [0.82, 0.76, 0.66], floorMaterial: MAT.tile, trim: [0.99, 0.99, 0.97], windows: [-1.35, 1.35], windowY: 2.1 },
+      build() {
+        [[-2.55, 0.35, 0], [-2.55, 0.8, 0.55]].forEach(([z, h], row) => {
+          [-3.0, 3.0].forEach(x => matBox(MAT.wood, x, (row ? 0.4 : 0.8) / 2, row ? -1.75 : -2.35, 2.3, row ? 0.4 : 0.8, 0.6, WOOD));
+        });
+        [-3.0, 3.0].forEach((cx, side) => [0, 1].forEach(row => [-0.75, 0, 0.75].forEach((dx, i) => {
+          const y = row ? 0.4 : 0.8;
+          const z = row ? -1.75 : -2.35;
+          drawMesh(meshes.cylinder, cx + dx, y + 0.2, z, 0.44, 0.4, 0.44, [0.72, 0.78, 0.82]);
+          for (let k = 0; k < 6; k += 1) {
+            const a = k * 1.05;
+            const c = PETALS[(i + row * 3 + side) % 6];
+            const fx = cx + dx + Math.cos(a) * 0.17;
+            const fz = z + Math.sin(a) * 0.17;
+            drawBox(fx, y + 0.5, fz, 0.03, 0.4, 0.03, [0.3, 0.58, 0.26]);
+            drawSphere(fx, y + 0.74 + (k % 2) * 0.08, fz, 0.22, 0.19, 0.22, c);
+            drawSphere(fx, y + 0.83 + (k % 2) * 0.08, fz, 0.09, 0.07, 0.09, [0.99, 0.85, 0.3]);
+          }
+        })));
+        drawTableAt(0, -2.2, 2.0, 0.8, 0.9, PALE_WOOD, [0.99, 0.99, 0.97]);
+        drawPotted(-3.7, 0.2, 1.3, PETALS[2]);
+        drawPotted(3.75, 0.2, 1.3, PETALS[1]);
+        [-0.6, 0.1].forEach((x, i) => drawBouquet(x, 0.9, -2.2, 0.9, i * 2));
+        drawMesh(meshes.cylinder, 0.7, 1.08, -2.2, 0.32, 0.34, 0.32, [0.4, 0.66, 0.85]);
+        drawBox(0.98, 1.18, -2.2, 0.34, 0.06, 0.06, [0.4, 0.66, 0.85]);
+        drawFrontCounter([0.48, 0.68, 0.45], [0.99, 0.97, 0.93]);
+      },
+      live(now) {
+        for (let i = 0; i < 3; i += 1) {
+          const t = now / 1300 + i * 2.1;
+          const flap = 0.07 + Math.abs(Math.sin(now / 70 + i)) * 0.13;
+          [-1, 1].forEach(side => drawSphere(Math.sin(t * 0.8) * 3 + side * flap * 0.6, 2.1 + Math.sin(t * 1.9) * 0.4, -1 + Math.cos(t) * 0.8, flap, 0.17, 0.12, PETALS[i + 1]));
+        }
+      }
+    },
+    burger: {
+      keeper: { shirt: [0.88, 0.22, 0.17], hat: [0.98, 0.8, 0.22] },
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.99, 0.84, 0.42], wallMaterial: MAT.tile, floor: [0.88, 0.86, 0.83], floorMaterial: MAT.tile, trim: [0.82, 0.2, 0.15], windows: [] },
+      build() {
+        drawBox(-2.4, 0.5, -2.15, 2.7, 1.0, 1.1, STEEL);
+        drawBox(-2.4, 1.03, -2.15, 2.6, 0.08, 1.0, [0.2, 0.2, 0.22]);
+        for (let i = 0; i < 9; i += 1) drawBox(-3.5 + i * 0.275, 1.08, -2.15, 0.06, 0.04, 0.95, [0.42, 0.42, 0.45]);
+        [-3.2, -2.6, -2.0, -1.5].forEach(x => drawMesh(meshes.cylinder, x, 1.13, -2.05, 0.4, 0.08, 0.4, [0.4, 0.21, 0.13]));
+        drawBox(-2.4, 2.5, -2.3, 2.7, 0.5, 1.0, STEEL);
+        drawBox(3.0, 0.5, -2.2, 2.1, 1.0, 1.0, [0.82, 0.2, 0.15]);
+        drawBox(3.0, 1.45, -2.35, 1.6, 0.9, 0.7, [0.9, 0.9, 0.93]);
+        [2.5, 3.0, 3.5].forEach((x, i) => { drawBox(x, 1.65, -1.98, 0.3, 0.3, 0.05, PETALS[i * 2 % 6]); drawMesh(meshes.cylinder, x, 1.12, -1.8, 0.2, 0.24, 0.2, [0.98, 0.96, 0.92]); });
+        [2.0, 2.6, 3.2, 3.8].forEach((x, i) => { drawBox(x, 2.6, -2.72, 0.5, 0.62, 0.06, [0.2, 0.16, 0.14]); drawSphere(x, 2.66, -2.68, 0.3, 0.22, 0.06, i % 2 ? [0.95, 0.72, 0.25] : [0.92, 0.6, 0.28]); });
+        drawFrontCounter([0.82, 0.2, 0.15], [0.98, 0.96, 0.92]);
+      },
+      live(now, busy) {
+        if (!busy) return;
+        drawSmoke(-3.0, 1.3, -2.05, now, 6, 0.42); drawSmoke(-1.8, 1.3, -2.05, now + 900, 6, 0.42);
+        setMaterial(MAT.glow);
+        for (let i = 0; i < 8; i += 1) drawMesh(meshes.pine, -3.45 + i * 0.3, 1.1, -1.72, 0.14, 0.2 + Math.sin(now / 70 + i * 2) * 0.07, 0.08, [1, 0.58, 0.16]);
+        setMaterial(MAT.plain);
+      }
+    },
+    hotel: {
+      keeper: { shirt: [0.15, 0.42, 0.44], hat: [0.86, 0.68, 0.3] },
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.74, 0.86, 0.84], wallMaterial: MAT.plain, floor: [0.58, 0.38, 0.26], floorMaterial: MAT.wood, trim: [0.93, 0.8, 0.52], windows: [-2.6] },
+      build() {
+        matBox(MAT.wool, 0, 0.02, 0.1, 6.4, 0.05, 2.0, [0.66, 0.2, 0.22]);
+        matBox(MAT.wood, -2.6, 0.35, -1.7, 2.2, 0.4, 2.0, WOOD);
+        drawBox(-2.6, 0.68, -1.65, 2.1, 0.3, 1.9, [0.99, 0.99, 0.98]);
+        matBox(MAT.wool, -2.6, 0.72, -1.2, 2.16, 0.3, 1.1, [0.9, 0.5, 0.38]);
+        [-3.1, -2.1].forEach(x => drawSphere(x, 0.9, -2.35, 0.8, 0.28, 0.42, [1, 1, 1]));
+        matBox(MAT.wood, -2.6, 0.75, -2.7, 2.3, 1.1, 0.14, DARK_WOOD);
+        matBox(MAT.wood, 0.6, 1.9, -2.7, 1.9, 1.2, 0.1, DARK_WOOD);
+        for (let r = 0; r < 3; r += 1) for (let c = 0; c < 5; c += 1) { drawSphere(-0.1 + c * 0.35, 2.32 - r * 0.38, -2.62, 0.07, 0.07, 0.05, [0.95, 0.78, 0.3]); drawBox(-0.1 + c * 0.35, 2.2 - r * 0.38, -2.62, 0.05, 0.18, 0.03, [0.95, 0.78, 0.3]); }
+        drawTableAt(3.1, -1.8, 1.6, 1.0, 0.85, PALE_WOOD, DARK_WOOD);
+        drawMesh(meshes.cylinder, 2.8, 0.88, -1.8, 0.6, 0.04, 0.6, [0.98, 0.98, 0.98]);
+        [[-0.12, 0], [0.12, 0.05]].forEach(([dx, dz]) => drawLoaf(2.8 + dx, 0.9, -1.8 + dz, 0.45, dx * 5));
+        drawMesh(meshes.cylinder, 3.45, 1.0, -1.7, 0.24, 0.26, 0.24, [0.98, 0.98, 0.98]);
+        drawPotted(3.75, 0.2, 1.2, PETALS[0]);
+        [3.1].forEach(x => { drawBox(x, 2.2, -2.72, 1.3, 0.95, 0.07, [0.93, 0.8, 0.52]); drawBox(x, 2.2, -2.68, 1.1, 0.75, 0.05, [0.55, 0.78, 0.9]); drawMesh(meshes.pyramid, x - 0.15, 2.05, -2.67, 0.7, 0.42, 0.04, [0.5, 0.62, 0.55]); });
+        drawFrontCounter([0.45, 0.28, 0.18], [0.93, 0.8, 0.52]);
+        drawSphere(2.5, 1.08, 1.5, 0.24, 0.2, 0.24, [0.95, 0.8, 0.35]);
+      },
+      live(now, busy) { if (busy) drawSmoke(3.45, 1.2, -1.7, now, 6, 0.42); }
+    },
+    helipad: {
+      keeper: { shirt: [0.2, 0.36, 0.6], hat: [0.98, 0.8, 0.22] },
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.66, 0.73, 0.8], wallMaterial: MAT.wall, floor: [0.62, 0.64, 0.67], floorMaterial: MAT.tile, trim: [0.98, 0.78, 0.22], windows: [2.6] },
+      build() {
+        [[-3.4, 0], [-2.4, 0], [-2.9, 0.82], [-1.5, 0]].forEach(([x, y]) => {
+          matBox(MAT.wood, x, y + 0.4, -2.1, 0.9, 0.78, 0.9, PALE_WOOD);
+          [0.12, 0.68].forEach(d => drawBox(x, y + d, -2.1, 0.94, 0.09, 0.94, DARK_WOOD));
+        });
+        drawBox(2.6, 0.55, -1.7, 3.0, 0.14, 0.9, [0.25, 0.26, 0.29]);
+        [1.4, 3.8].forEach(x => [-2.0, -1.4].forEach(z => drawBox(x, 0.25, z, 0.12, 0.5, 0.12, STEEL)));
+        drawBox(0.1, 2.0, -2.72, 2.2, 1.4, 0.07, [0.16, 0.36, 0.55]);
+        [[-0.4, 2.2, 0.6, 0.4], [-0.25, 1.75, 0.3, 0.5], [0.45, 2.2, 0.75, 0.45], [0.45, 1.8, 0.35, 0.45]].forEach(([x, y, w, h]) => drawSphere(x, y, -2.68, w, h, 0.05, [0.52, 0.74, 0.42]));
+        drawSack(-0.4, 0, -2.25, 1.0, [0.45, 0.7, 0.36]);
+        drawFrontCounter([0.32, 0.42, 0.55], [0.9, 0.92, 0.95]);
+      },
+      live(now, busy) {
+        for (let i = 0; i < 3; i += 1) {
+          const t = ((busy ? now / 5000 : 0.1) + i / 3) % 1;
+          matBox(MAT.wood, 1.35 + t * 2.5, 0.85, -1.7, 0.5, 0.45, 0.5, PALE_WOOD);
+        }
+        const blink = Math.sin(now / 250) > 0;
+        matBox(MAT.glow, 3.9, 0.95, -1.25, 0.16, 0.16, 0.16, busy && blink ? [0.3, 1, 0.4] : [0.5, 0.2, 0.15]);
+      }
+    },
+    mill: {
+      keeper: { shirt: [0.36, 0.58, 0.34], hat: [0.92, 0.78, 0.38] },
+      room: { width: 8.6, height: 3.7, depth: 5.6, wall: [0.78, 0.58, 0.38], wallMaterial: MAT.wood, floor: [0.66, 0.48, 0.32], floorMaterial: MAT.wood, trim: [0.45, 0.3, 0.19], windows: [3.3] },
+      build() {
+        // Tolva, muelas y salida de pienso
+        drawBox(-1.9, 0.45, -1.9, 2.3, 0.9, 1.5, [0.32, 0.5, 0.42]);
+        drawMesh(meshes.cylinder, -1.9, 1.05, -1.9, 1.7, 0.3, 1.4, [0.66, 0.64, 0.6]);
+        [-2.75, -1.05].forEach(x => drawBox(x, 1.7, -2.3, 0.12, 1.7, 0.12, DARK_WOOD));
+        [0, 1, 2, 3].forEach(i => drawMesh(meshes.cylinder, -1.9, 1.95 + i * 0.17, -1.9, 0.55 + i * 0.33, 0.18, 0.55 + i * 0.33, [0.86, 0.68, 0.3]));
+        setMaterial(MAT.wool); drawSphere(-1.9, 2.62, -1.9, 1.3, 0.3, 1.3, [0.95, 0.8, 0.36]); setMaterial(MAT.plain);
+        drawBox(-0.5, 0.62, -1.7, 0.7, 0.12, 0.5, STEEL);
+        drawBox(0.95, 0.36, -1.7, 2.2, 0.12, 0.8, [0.25, 0.26, 0.29]);
+        [0.05, 1.85].forEach(x => drawBox(x, 0.16, -1.7, 0.12, 0.32, 0.7, STEEL));
+        [[-3.7, 0, "hen"], [-3.7, 0.62, "cow"], [-3.75, 0, "sheep"]].forEach(([x, y, m], i) => drawSack(x, y, i === 2 ? -1.3 : -2.2, 1.1, FEED_MARKS[m], 0.3));
+        drawHayBale(3.4, -2.0);
+        [[2.7, [0.95, 0.5, 0.15]], [3.5, [0.96, 0.78, 0.2]]].forEach(([x, color]) => {
+          matBox(MAT.wood, x, 0.22, -0.75, 0.72, 0.42, 0.56, WOOD);
+          [[-0.18, 0.1], [0.05, -0.1], [0.2, 0.1], [0, 0.12]].forEach(([dx, dz]) => drawSphere(x + dx, 0.48, -0.75 + dz, 0.24, 0.2, 0.24, color));
+        });
+        drawFrontCounter([0.62, 0.42, 0.26], [0.88, 0.7, 0.48]);
+      },
+      live(now, busy) {
+        const turn = busy ? now / 260 : 0.4;
+        drawMesh(meshes.cylinder, -1.9, 1.33, -1.9, 1.35, 0.26, 1.1, [0.78, 0.76, 0.72], turn);
+        drawBox(-1.9 + Math.cos(turn) * 0.35, 1.5, -1.9 - Math.sin(turn) * 0.28, 0.7, 0.08, 0.1, DARK_WOOD, turn);
+        [0, Math.PI / 4].forEach(offset => drawRolled(meshes.box, 1.9, 2.55, -2.62, 1.05, 0.13, 0.12, DARK_WOOD, turn * 0.7 + offset));
+        [Math.PI / 2, Math.PI * 0.75].forEach(offset => drawRolled(meshes.box, 1.9, 2.55, -2.62, 1.05, 0.13, 0.12, WOOD, turn * 0.7 + offset));
+        if (busy) {
+          const t = (now / 2600) % 1;
+          drawSack(0.1 + t * 1.7, 0.42, -1.7, 0.95, FEED_MARKS[state.businesses.mill.queue[0].productKey]);
+          for (let i = 0; i < 5; i += 1) { const f = (now / 500 + i / 5) % 1; drawSphere(-1.9 + Math.sin(i * 9) * 0.1, 1.95 - f * 0.45, -1.9 + Math.cos(i * 5) * 0.1, 0.08, 0.08, 0.08, [0.95, 0.8, 0.36]); }
+        }
+      }
+    },
+    coop: { animal: "hen", room: { width: 6.4, height: 2.7, depth: 4.6, wall: [0.93, 0.74, 0.44], wallMaterial: MAT.wood, floor: [0.8, 0.62, 0.36], floorMaterial: MAT.dirt, trim: [0.5, 0.32, 0.2], windows: [0], windowY: 1.75 },
+      build() {
+        // Ponederos con paja y palo para dormir
+        [-2.2, 2.2].forEach(cx => [0, 1].forEach(row => [-0.42, 0.42].forEach(dx => {
+          const y = 0.3 + row * 0.72;
+          matBox(MAT.wood, cx + dx, y - 0.06, -1.85, 0.84, 0.08, 0.75, WOOD);
+          [-0.41, 0.41].forEach(side => matBox(MAT.wood, cx + dx + side, y + 0.28, -1.85, 0.06, 0.66, 0.75, WOOD));
+          matBox(MAT.wool, cx + dx, y + 0.06, -1.82, 0.7, 0.18, 0.62, [0.95, 0.82, 0.44]);
+        })));
+        [-2.2, 2.2].forEach(cx => drawMesh(meshes.gableRoof, cx, 1.85, -1.85, 1.9, 0.35, 1.0, [0.72, 0.28, 0.22]));
+        drawBox(0, 0.85, -1.7, 1.9, 0.08, 0.08, DARK_WOOD);
+        [-0.8, 0.8].forEach(x => drawBox(x, 0.42, -1.7, 0.08, 0.85, 0.08, DARK_WOOD));
+        drawGrassTufts({ left: -3, back: -1.2, width: 6, depth: 3 }, 91, 9);
+      }, live() {} },
+    cows: { animal: "cow", room: { width: 10, height: 3.8, depth: 6.6, wall: [0.7, 0.32, 0.24], wallMaterial: MAT.wood, floor: [0.76, 0.62, 0.38], floorMaterial: MAT.dirt, trim: [0.96, 0.93, 0.86], windows: [-2.6, 2.6], windowY: 2.4 },
+      build() {
+        [-1.7, 1.7].forEach(x => { matBox(MAT.wood, x, 0.6, -2.75, 0.14, 1.2, 1.0, WOOD); matBox(MAT.wood, x, 2.75, -2.3, 0.2, 5.5, 0.2, DARK_WOOD); });
+        matBox(MAT.wood, 0, 3.75, -2.3, 10, 0.22, 0.22, DARK_WOOD);
+        [-4.3, 4.35].forEach(x => drawHayBale(x, -2.6));
+        drawHayBale(0, -2.7);
+        [3.45].forEach(x => { drawMesh(meshes.cylinder, x, 0.35, -2.75, 0.42, 0.65, 0.42, STEEL); drawMesh(meshes.cylinder, x, 0.76, -2.75, 0.26, 0.2, 0.26, [0.62, 0.65, 0.7]); });
+        for (let i = 0; i < 16; i += 1) matBox(MAT.wool, ((i * 2.37) % 9) - 4.5, 0.02, ((i * 1.71) % 5) - 2.2, 0.6, 0.04, 0.1, [0.95, 0.82, 0.44], i);
+      }, live() {} },
+    sheep: { animal: "sheep", room: { width: 9, height: 3.4, depth: 6, wall: [0.82, 0.7, 0.5], wallMaterial: MAT.wood, floor: [0.72, 0.64, 0.4], floorMaterial: MAT.dirt, trim: [0.36, 0.52, 0.42], windows: [0], windowY: 2.1 },
+      build() {
+        [-2.9, 2.9].forEach(x => { matBox(MAT.wood, x, 0.35, -2.4, 2.2, 0.6, 0.8, WOOD); matBox(MAT.wool, x, 0.68, -2.4, 2.0, 0.24, 0.66, [0.94, 0.82, 0.46]); });
+        drawHayBale(0, -2.4);
+        matBox(MAT.wood, 3.9, 0.24, -1.2, 0.7, 0.46, 0.7, WOOD);
+        setMaterial(MAT.wool);
+        [[3.78, -1.3, [0.97, 0.95, 0.9]], [4.02, -1.1, [0.6, 0.76, 0.92]], [3.85, -1.0, [0.95, 0.7, 0.75]]].forEach(([x, z, c]) => drawSphere(x, 0.55, z, 0.34, 0.32, 0.34, c));
+        setMaterial(MAT.plain);
+        for (let i = 0; i < 14; i += 1) matBox(MAT.wool, ((i * 2.37) % 8) - 4, 0.02, ((i * 1.71) % 4.6) - 1.8, 0.55, 0.04, 0.1, [0.95, 0.84, 0.48], i);
+      }, live() {} }
+  };
+
+  let interiorKind = null;
+  let interiorPins = [];
+  let interiorProjection = null;
+  let interiorReturnFocus = null;
+  let interiorPointerDown = false;
+  let interiorPanelDirty = false;
+  let lastMapProjection = null;
+
+  const interiorUi = {
+    root: document.getElementById("interior-ui"),
+    title: document.getElementById("interior-title"),
+    wallet: document.getElementById("interior-wallet"),
+    body: document.getElementById("interior-body"),
+    panel: document.getElementById("interior-panel"),
+    pins: document.getElementById("interior-pins"),
+    close: document.getElementById("interior-close"),
+    spacer: document.getElementById("stage-spacer")
+  };
+
+  // Parte del lienzo que no tapa el panel, en píxeles CSS.
+  function interiorFreeArea() {
+    const stage = elements.canvas.getBoundingClientRect();
+    const panel = interiorUi.panel.getBoundingClientRect();
+    const side = panel.top - stage.top < stage.height * 0.3;
+    return side
+      ? { width: Math.max(80, panel.left - stage.left), height: stage.height, stage }
+      : { width: stage.width, height: Math.max(80, panel.top - stage.top), stage };
+  }
+
+  function interiorFxX() {
+    if (!interiorKind) return 50;
+    const area = interiorFreeArea();
+    return area.width / area.stage.width * 50;
+  }
+
+  function resetShadowCasters() {
+    if (!shadow) return;
+    shadow.casterMeshes.length = 0;
+    shadow.ready = false;
+  }
+
+  function openInterior(kind) {
+    if (!INTERIORS[kind] || !interiorUi.root || builder) return;
+    if (TOWN_BUILDINGS[kind] && !state.buildings[kind]) return;
+    const stage = document.getElementById("world-stage");
+    if (!interiorKind) {
+      interiorReturnFocus = document.activeElement;
+      interiorUi.spacer.style.height = `${stage.offsetHeight}px`;
+      interiorUi.spacer.hidden = false;
+    }
+    interiorKind = kind;
+    Object.keys(keys).forEach(key => { keys[key] = false; });
+    joystickVector.x = 0;
+    joystickVector.y = 0;
+    openPopoverZoneId = null;
+    autoOpenedZoneKey = null;
+    autoClosedZoneKey = kind;
+    elements.zonePopover.hidden = true;
+    stage.classList.add("inside");
+    document.body.classList.add("interior-open");
+    interiorUi.root.hidden = false;
+    interiorUi.root.dataset.kind = kind;
+    interiorUi.body.scrollTop = 0;
+    resetShadowCasters();
+    renderInteriorPanel();
+    interiorUi.close.focus({ preventScroll: true });
+    playSfx("harvest");
+  }
+
+  function closeInterior() {
+    if (!interiorKind) return;
+    interiorKind = null;
+    document.getElementById("world-stage").classList.remove("inside");
+    document.body.classList.remove("interior-open");
+    interiorUi.root.hidden = true;
+    interiorUi.spacer.hidden = true;
+    interiorUi.pins.replaceChildren();
+    interiorPins = [];
+    resetShadowCasters();
+    gl.viewport(0, 0, elements.canvas.width, elements.canvas.height);
+    if (interiorReturnFocus && interiorReturnFocus.isConnected) interiorReturnFocus.focus({ preventScroll: true });
+    updateInteractionUI();
+  }
+
+  // Recoge lo que esté listo o, si no hay nada, da de comer. Devuelve si hizo algo.
+  function attendAnimals(zone, sx, sy) {
+    const animal = ZONE_ANIMAL[zone];
+    const info = ANIMALS[animal];
+    let text = "";
+    if (state[info.stock] > 0) {
+      const stored = collectAnimalProduct(animal);
+      if (!stored) return true;
+      text = `+${stored} ${RESOURCE_ICONS[info.resource]}`;
+      announce(`Guardaste ${formatResourceCount(info.resource, stored)} en el granero.`);
+    } else {
+      const fed = feedAnimals(animal);
+      if (!fed) return false;
+      text = `🌾 ${fed} a comer`;
+      announce(`${fed} ${fed === 1 ? info.one : info.many} comiendo.`);
+    }
+    playSfx("harvest");
+    if (sx !== undefined) spawnHarvestFx(sx, sy, text);
+    else if (interiorKind) spawnHarvestFx(interiorFxX(), 35, text);
+    else showFloating(text, elements.interactButton);
+    updateHud();
+    updateInteractionUI();
+    if (openPopoverZoneId) renderZonePopover();
+    refreshShopZoneSignBubbles();
+    saveGame();
+    return true;
+  }
+
+  function makeNode(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function makeAction(label, className, disabled, onClick) {
+    const button = makeNode("button", className, label);
+    button.type = "button";
+    button.disabled = disabled;
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  const ingredientIcon = key => (key === "cow" ? "🐄" : RESOURCE_ICONS[key]);
+  const ingredientName = (key, amount) => (key === "cow" ? (amount === 1 ? "vaca" : "vacas") : (amount === 1 ? RESOURCE_SINGULAR[key] : RESOURCE_NAMES[key]));
+
+  function recipeCard(kind, recipe) {
+    const unlocked = state.township.level >= (recipe.unlockLevel || 1);
+    const ready = unlocked && hasIngredients(recipe);
+    const full = state.businesses[kind].queue.length >= 3;
+    const card = makeAction(undefined, `recipe-card${ready ? " can-make" : ""}${unlocked ? "" : " locked"}`, !ready || full, () => startShopProduction(kind, recipe));
+    card.append(makeNode("span", "recipe-card-icon", unlocked ? recipe.icon : "🔒"));
+    const copy = makeNode("span", "recipe-card-copy");
+    copy.append(makeNode("strong", "", recipe.name));
+    const list = makeNode("span", "recipe-card-items");
+    Object.entries(recipe.items).forEach(([key, qty]) => {
+      const have = haveForRecipeKey(key);
+      const chip = makeNode("span", have >= qty ? "ok" : "missing", `${ingredientIcon(key)} ${have}/${qty}`);
+      chip.title = ingredientName(key, qty);
+      list.append(chip);
+    });
+    copy.append(list);
+    const missing = Object.entries(recipe.items)
+      .filter(([key, qty]) => haveForRecipeKey(key) < qty)
+      .map(([key, qty]) => `${qty - haveForRecipeKey(key)} ${ingredientName(key, qty - haveForRecipeKey(key))}`);
+    const seconds = Math.round(BUSINESS_PRODUCTION_MS[kind] / 1000);
+    const gain = kind === "mill" ? `da ${recipe.yields} sacos` : `se vende por ${euro(comandaReward(recipe, kind))}`;
+    copy.append(makeNode("small", "", !unlocked
+      ? `Se desbloquea en el nivel ${recipe.unlockLevel}`
+      : missing.length ? `Te falta: ${missing.join(", ")}` : `⏱️ ${seconds} s · ${gain}`));
+    card.append(copy, makeNode("span", "recipe-card-go", !unlocked ? "" : ready ? (full ? "Cola llena" : "Fabricar") : ""));
+    return card;
+  }
+
+  function renderInteriorPanel() {
+    if (!interiorKind) return;
+    if (interiorPointerDown) {
+      interiorPanelDirty = true;
+      return;
+    }
+    const kind = interiorKind;
+    const animal = ZONE_ANIMAL[kind];
+    const body = interiorUi.body;
+    const scroll = body.scrollTop;
+    interiorUi.title.textContent = interiorTitle(kind);
+    interiorUi.wallet.textContent = `💶 ${euro(state.money)} · 🏠 ${inventoryCount()}/${state.township.barnCapacity || 150}`;
+    const content = [];
+
+    if (animal) {
+      const info = ANIMALS[animal];
+      const { count, ready, eating, hungry, feed } = animalStatus(animal);
+      const locked = state.township.level < ANIMAL_UNLOCK_LEVEL[animal];
+      const stats = makeNode("div", "animal-stats");
+      [["🍽️", hungry, "con hambre"], ["😋", eating, "comiendo"], [RESOURCE_ICONS[info.resource], ready, "listos"], ["🌾", feed, "sacos"]].forEach(([icon, amount, label]) => {
+        const cell = makeNode("div", "animal-stat");
+        cell.append(makeNode("span", "", icon), makeNode("strong", "", String(amount)), makeNode("small", "", label));
+        stats.append(cell);
+      });
+      content.push(stats);
+      if (eating > 0) {
+        const bar = makeNode("div", "interior-progress");
+        bar.dataset.animalProgress = animal;
+        bar.append(makeNode("span"));
+        content.push(bar);
+      }
+      const buttons = makeNode("div", "interior-actions");
+      const feeding = Math.min(hungry, feed);
+      buttons.append(
+        makeAction(ready > 0 ? `🧺 Recoger ${ready} ${RESOURCE_ICONS[info.resource]}` : "🧺 Nada que recoger", "interior-button collect", ready === 0, () => attendAnimals(kind)),
+        makeAction(feeding > 0 ? `🌾 Dar de comer a ${feeding}` : hungry > 0 ? "🌾 No queda pienso" : "🌾 Nadie tiene hambre", "interior-button", feeding === 0, () => {
+          const fed = feedAnimals(animal);
+          if (!fed) return;
+          playSfx("harvest");
+          spawnHarvestFx(interiorFxX(), 35, `🌾 -${fed}`);
+          updateHud();
+          saveGame();
+        })
+      );
+      content.push(buttons);
+      const bulk = getBulkCount(info.price);
+      const extra = makeNode("div", "interior-actions");
+      extra.append(
+        makeAction("🏭 Ir al molino de pienso", "interior-button plain", false, () => openInterior("mill")),
+        makeAction(locked ? `🔒 Nivel ${ANIMAL_UNLOCK_LEVEL[animal]}` : `➕ ${bulk} ${bulk === 1 ? info.one : info.many} · ${euro(bulk * info.price)}`, "interior-button plain", locked || state.money < bulk * info.price, { hen: buyHen, cow: buyCow, sheep: buySheep }[animal])
+      );
+      content.push(extra);
+      content.push(makeNode("p", "interior-note", count === 0
+        ? `Todavía no tienes ${info.many}.`
+        : `Cada saco alimenta a un animal, que te da ${formatResourceCount(info.resource, 1)} en ${info.ms / 1000} s. También puedes pulsar los globos de cada animal.`));
+    } else {
+      const queue = state.businesses[kind].queue;
+      const slots = makeNode("div", "interior-queue");
+      for (let i = 0; i < 3; i += 1) {
+        const item = queue[i];
+        const slot = makeNode("div", `queue-slot${item ? " busy" : ""}`);
+        const recipe = item && interiorRecipes(kind).find(candidate => candidate.name === item.name);
+        slot.append(makeNode("span", "queue-slot-icon", item ? (recipe ? recipe.icon : "📦") : "＋"));
+        if (item) {
+          slot.dataset.slot = String(i);
+          const bar = makeNode("div", "interior-progress");
+          bar.append(makeNode("span"));
+          slot.append(bar, makeNode("small", "", ""));
+        } else {
+          slot.append(makeNode("small", "", "Libre"));
+        }
+        slots.append(slot);
+      }
+      content.push(makeNode("h3", "", "Preparando"), slots);
+
+      const craftable = craftableRecipes(kind).length;
+      content.push(makeNode("h3", "", craftable > 0 ? `Puedes fabricar ${craftable} con lo que tienes` : "Te faltan ingredientes"));
+      const list = makeNode("div", "recipe-cards");
+      interiorRecipes(kind).forEach(recipe => list.append(recipeCard(kind, recipe)));
+      content.push(list);
+
+      if (kind === "mill") {
+        content.push(makeNode("h3", "", "Sacos guardados"));
+        const feedRow = makeNode("div", "interior-actions");
+        Object.entries(ANIMALS).forEach(([key, info]) => {
+          feedRow.append(makeAction(`${info.icon} ${state.feed[key]} sacos`, "interior-button plain", false, () => openInterior(info.zone)));
+        });
+        content.push(feedRow);
+      } else {
+        const shelf = shopShelf(kind);
+        content.push(makeNode("h3", "", shelf.length ? "En el mostrador" : "El mostrador está vacío"));
+        const goods = makeNode("div", "interior-actions");
+        [...new Set(shelf)].forEach(name => {
+          const recipe = recipeByName(kind, name);
+          goods.append(makeAction(`${recipe.icon} ${name} x${shelf.filter(item => item === name).length} · Vender ${euro(comandaReward(recipe, kind))}`, "interior-button sell", false, () => sellShopProduct(kind, name)));
+        });
+        content.push(goods);
+        if (shelf.length) content.push(makeNode("p", "interior-note", "También puedes guardarlos para el tablón de pedidos."));
+      }
+
+      const used = [...new Set(interiorRecipes(kind).flatMap(recipe => Object.keys(recipe.items)))];
+      content.push(makeNode("h3", "", "En tu granero"));
+      const pantry = makeNode("div", "interior-pantry");
+      used.forEach(key => pantry.append(makeNode("span", haveForRecipeKey(key) > 0 ? "" : "none", `${ingredientIcon(key)} ${haveForRecipeKey(key)}`)));
+      content.push(pantry);
+    }
+    // Mantiene el foco del teclado en el mismo botón al repintar.
+    const focusIndex = [...body.querySelectorAll("button")].indexOf(document.activeElement);
+    body.replaceChildren(...content);
+    body.scrollTop = scroll;
+    if (focusIndex >= 0) {
+      const next = body.querySelectorAll("button")[focusIndex];
+      if (next && !next.disabled) next.focus({ preventScroll: true });
+      else interiorUi.close.focus({ preventScroll: true });
+    }
+    updateInteriorTimers();
+  }
+
+  function updateInteriorTimers() {
+    if (!interiorKind) return;
+    const animalBar = interiorUi.body.querySelector("[data-animal-progress]");
+    if (animalBar) {
+      const info = ANIMALS[animalBar.dataset.animalProgress];
+      const best = Math.max(0, ...state[info.timers]);
+      animalBar.firstElementChild.style.width = `${Math.min(100, best / info.ms * 100)}%`;
+    }
+    interiorUi.body.querySelectorAll("[data-slot]").forEach(slot => {
+      const item = state.businesses[interiorKind].queue[Number(slot.dataset.slot)];
+      if (!item) return;
+      slot.querySelector(".interior-progress span").style.width = `${100 - item.remainingMs / item.durationMs * 100}%`;
+      slot.querySelector("small").textContent = `${Math.ceil(item.remainingMs / 1000)} s`;
+    });
+  }
+
+  // Estado de los animales que se ven en la sala (seis como máximo).
+  function visibleAnimalStates(animal) {
+    const { count, ready, eating } = animalStatus(animal);
+    const shown = Math.min(6, count);
+    return Array.from({ length: shown }, (_, index) => {
+      const position = Math.floor(index * count / Math.max(1, shown));
+      return position < ready ? "ready" : position < ready + eating ? "eating" : "hungry";
+    });
+  }
+
+  function drawInteriorAnimals(kind, now) {
+    const animal = ZONE_ANIMAL[kind];
+    const info = ANIMALS[animal];
+    const layout = {
+      hen: { rows: [[-1.35, 0.5, 2.2], [-2.3, -0.45, 1.4]], zs: [-0.75, 0.95], reach: 0.62, bowl: 0.42, pin: 1.35 },
+      cow: { rows: [[-1.9, 1.3, 3.7], [-3.6, -0.5, 2.5]], zs: [-1.0, 1.6], reach: 1.35, bowl: 0.8, pin: 2.15 },
+      sheep: { rows: [[-1.7, 0.9, 3.1], [-3.1, -0.6, 1.9]], zs: [-0.95, 1.35], reach: 1.0, bowl: 0.66, pin: 1.75 }
+    }[animal];
+    interiorPins = visibleAnimalStates(animal).map((status, index) => {
+      // Primero la fila de delante; la de atrás va desplazada para que no se tapen.
+      const row = index < 3 ? 1 : 0;
+      const x = layout.rows[row][index % 3];
+      const z = layout.zs[row];
+      const angle = -0.55 + Math.sin(index * 2.4) * 0.22;
+      const eating = status === "eating";
+      const look = eating ? 0 : Math.sin(now / 1500 + index * 1.7) * 0.12;
+      const pose = { x: 0, z: 0, angle: angle + look, walk: 0, graze: eating ? 0.78 + Math.sin(now / 420 + index) * 0.1 : 0 };
+      const bx = x + Math.cos(angle) * layout.reach;
+      const bz = z - Math.sin(angle) * layout.reach;
+      drawMesh(meshes.cylinder, bx, 0.09, bz, layout.bowl, 0.18, layout.bowl, [0.5, 0.35, 0.24]);
+      drawMesh(meshes.cylinder, bx, 0.18, bz, layout.bowl * 0.84, 0.03, layout.bowl * 0.84, eating ? [0.93, 0.76, 0.35] : [0.3, 0.2, 0.14]);
+      if (animal === "hen") drawChicken(x, z, pose, index, now);
+      else if (animal === "cow") drawCow(x, z, pose, index, now);
+      else drawSheep(x, z, pose, index, now);
+      if (status === "ready") {
+        const px = x - layout.reach * 0.75;
+        const pz = z + layout.reach * 0.6;
+        if (animal === "hen") {
+          matBox(MAT.wool, px, 0.05, pz, 0.42, 0.1, 0.36, [0.94, 0.8, 0.44]);
+          drawSphere(px, 0.18, pz, 0.2, 0.25, 0.2, [0.99, 0.94, 0.84]);
+        } else if (animal === "cow") {
+          drawMesh(meshes.cylinder, px, 0.28, pz, 0.42, 0.56, 0.42, STEEL);
+          drawMesh(meshes.cylinder, px, 0.57, pz, 0.36, 0.03, 0.36, [0.99, 0.99, 0.97]);
+        } else {
+          setMaterial(MAT.wool);
+          [[0, 0], [0.24, 0.05], [0.12, 0.14]].forEach(([dx, dz], i) => drawSphere(px + dx, i === 2 ? 0.42 : 0.18, pz + dz, 0.38, 0.36, 0.38, [0.98, 0.96, 0.9]));
+          setMaterial(MAT.plain);
+        }
+      }
+      return { x, y: layout.pin, z, status, icon: status === "ready" ? RESOURCE_ICONS[info.resource] : status === "eating" ? "😋" : "🍽️" };
+    });
+  }
+
+  function renderInteriorPins(area) {
+    const holder = interiorUi.pins;
+    while (holder.children.length > interiorPins.length) holder.lastElementChild.remove();
+    interiorPins.forEach((pin, index) => {
+      let button = holder.children[index];
+      if (!button) {
+        button = makeAction("", "interior-pin", false, () => {
+          const animal = ZONE_ANIMAL[interiorKind];
+          const current = interiorPins[index];
+          if (!animal || !current || current.status === "eating") return;
+          const done = current.status === "ready" ? collectAnimalProduct(animal, 1) : feedAnimals(animal, 1);
+          if (!done) {
+            if (current.status === "hungry") announce("No queda pienso. Fabrica más en el molino.");
+            spawnHarvestFx(parseFloat(button.style.left), parseFloat(button.style.top), current.status === "hungry" ? "🌾 Falta pienso" : "🏠 ¡Granero lleno!");
+            return;
+          }
+          playSfx("harvest");
+          spawnHarvestFx(parseFloat(button.style.left), parseFloat(button.style.top), current.status === "ready" ? `+1 ${current.icon}` : "🌾");
+          updateHud();
+          saveGame();
+        });
+        holder.append(button);
+      }
+      const m = interiorProjection;
+      const w = m[3] * pin.x + m[7] * pin.y + m[11] * pin.z + m[15];
+      const px = ((m[0] * pin.x + m[4] * pin.y + m[8] * pin.z + m[12]) / w * 0.5 + 0.5) * area.width;
+      const py = (0.5 - (m[1] * pin.x + m[5] * pin.y + m[9] * pin.z + m[13]) / w * 0.5) * area.height;
+      button.style.left = `${(px / area.stage.width * 100).toFixed(2)}%`;
+      button.style.top = `${(py / area.stage.height * 100).toFixed(2)}%`;
+      if (button.textContent !== pin.icon) button.textContent = pin.icon;
+      if (button.dataset.status !== pin.status) {
+        button.dataset.status = pin.status;
+        button.setAttribute("aria-label", { ready: "Recoger producto", eating: "Comiendo", hungry: "Dar de comer" }[pin.status]);
+      }
+    });
+  }
+
+  function renderInterior(now, width, height) {
+    const kind = interiorKind;
+    const scene = INTERIORS[kind];
+    const { room } = scene;
+    const area = interiorFreeArea();
+    const ratio = width / area.stage.width;
+    const viewWidth = Math.floor(area.width * ratio);
+    const viewHeight = Math.floor(area.height * ratio);
+    const aspect = viewWidth / viewHeight;
+    monitorFrameRate(now);
+    renderShadowMap(0, 0, 8);
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(0.16, 0.12, 0.1, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.viewport(0, height - viewHeight, viewWidth, viewHeight);
+    // La cámara se aleja lo justo para que quepa la sala en cualquier pantalla.
+    const fov = 0.72;
+    const tangent = Math.tan(fov / 2);
+    const distance = Math.max((room.width / 2 + 0.15) / (tangent * aspect), (room.height / 2 + 0.75) / tangent);
+    const centerY = room.height / 2 - 0.35;
+    const front = 1.4;
+    const sway = Math.sin(now / 5200) * 0.25;
+    const eye = [sway, centerY + distance * 0.3, front + distance * 0.95];
+    gl.useProgram(program);
+    gl.uniform3f(locations.fogColor, 0.8, 0.72, 0.6);
+    gl.uniform3fv(locations.lightTint, nightLights ? [1.12, 0.97, 0.78] : [1.2, 1.17, 1.1]);
+    gl.uniform3f(locations.eye, eye[0], eye[1], eye[2]);
+    gl.uniform1f(locations.sun, nightLights ? 0.75 : 0.95);
+    gl.uniform1f(locations.time, (now / 1000) % 3600);
+    gl.uniform1i(locations.shadowMap, 0);
+    gl.uniform1i(locations.signMap, 1);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, signTexture);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1f(locations.shadowOn, shadow && shadow.ready ? 1 : 0);
+    if (shadow) {
+      gl.bindTexture(gl.TEXTURE_2D, shadow.texture);
+      gl.uniformMatrix4fv(locations.shadowMatrix, false, shadow.matrix);
+    }
+    interiorProjection = Float32Array.from(computeViewProjection(fov, aspect, 0.5, 120, eye, [0, centerY, 0]));
+    gl.uniformMatrix4fv(locations.viewProjection, false, interiorProjection);
+
+    shadowless = true;
+    drawBaked(`room-${kind}-${nightLights}`, 0, 0, () => drawRoomShell(room));
+    const signKey = { coop: "hen", cows: "cow" }[kind] || kind;
+    const signX = { burger: 0.55, restaurant: 0.95, clothing: -1.7, hotel: 0.6, helipad: -2.9, mill: 0.6, cows: 0, sheep: -2.9, coop: -2.2 }[kind] || (kind === "florist" ? 0 : -1.05);
+    const signSize = kind === "coop" ? 0.6 : 0.95;
+    const signY = room.height - signSize / 2 - (kind === "cows" ? 0.3 : 0.12);
+    drawSign(signKey, signX, signY, -room.depth / 2 + 0.05, signSize, 0);
+    shadowless = false;
+    drawBaked(`furniture-${kind}`, 0, 0, () => scene.build());
+    if (scene.animal) {
+      drawInteriorAnimals(kind, now);
+    } else {
+      const busy = state.businesses[kind].queue.length > 0;
+      scene.live(now, busy);
+      drawPerson(-0.4 + Math.sin(now / 2600) * 0.25, 0.45, Math.sin(now / 2600) * 0.2, {
+        ...scene.keeper, pants: [0.22, 0.28, 0.38], hair: [0.36, 0.23, 0.15], apron: [0.98, 0.97, 0.93], bob: Math.sin(now / 320) * 0.02
+      }, 0, busy ? Math.abs(Math.sin(now / 190)) * 0.16 : Math.max(0, Math.sin(now / 700)) * 0.1);
+      if (kind === "mill") {
+        Object.keys(ANIMALS).forEach((animal, index) => {
+          for (let i = 0; i < Math.min(3, Math.ceil(state.feed[animal] / 6)); i += 1) {
+            drawBaked(`sack-${animal}`, -2.3 + index * 1.75 + i * 0.5, 1.55, () => drawSack(0, 1.02, 0, 0.8, FEED_MARKS[animal]));
+          }
+        });
+      } else {
+        shopShelf(kind).slice(0, 7).forEach((name, index) => {
+          drawBaked(`product-${kind}-${name}`, -2.4 + index * 0.8, 1.55, () => drawProduct(kind, name, 1.02));
+        });
+      }
+    }
+    renderInteriorPins(area);
+  }
+
+  // --- Colocar y mover edificios ---
+  // `builder.id` es el edificio elegido; `purchase` solo existe si aún no está pagado.
+  let builder = null;
+  const buildUi = {
+    bar: document.getElementById("build-bar"),
+    text: document.getElementById("build-text"),
+    ok: document.getElementById("build-ok"),
+    cancel: document.getElementById("build-cancel"),
+    toggle: document.getElementById("build-mode-btn")
+  };
+
+  function itemPlace(id) {
+    return id.startsWith("house-") ? houseSpots[Number(id.slice(6))] : MOVABLE[id];
+  }
+
+  function itemName(id) {
+    if (id.startsWith("house-")) return "la vivienda";
+    if (CITY_SHOPS[id]) return `la ${CITY_SHOPS[id].name}`.replace("la restaurante", "el restaurante");
+    return {
+      library: "la biblioteca", burger: "la hamburguesería", hotel: "el hotel", helipad: "el helipuerto",
+      mill: "el molino", coop: "el gallinero", cows: "el establo de vacas", sheep: "el refugio de ovejas"
+    }[id];
+  }
+
+  // Los edificios comprables solo están en el mapa si se han construido o se están colocando.
+  function isOnMap(id) {
+    return !(id in TOWN_BUILDINGS) || state.buildings[id] || Boolean(builder && builder.id === id);
+  }
+
+  function placedItems() {
+    const items = Object.keys(MOVABLE).filter(isOnMap);
+    for (let i = 0; i < visibleHouses(); i += 1) items.push(`house-${i}`);
+    if (builder && builder.id && !items.includes(builder.id)) items.push(builder.id);
+    return items;
+  }
+
+  function itemArea(id, place = itemPlace(id)) {
+    const shape = id.startsWith("house-") ? "house" : id === "cows" || id === "sheep" ? "pen" : FOOTPRINTS[id] ? id : "shop";
+    const [left, right, back, front] = FOOTPRINTS[shape];
+    return { left: place.x + left, right: place.x + right, back: place.z + back, front: place.z + front };
+  }
+
+  function isFreeSpot(id, place = itemPlace(id)) {
+    const area = itemArea(id, place);
+    if (area.left < BUILD_BOUNDS.left || area.right > BUILD_BOUNDS.right || area.back < BUILD_BOUNDS.back || area.front > BUILD_BOUNDS.front) return false;
+    const touches = other => area.left < other.right && area.right > other.left && area.back < other.front && area.front > other.back;
+    return !FIXED_AREAS.some(touches) && !state.plots.slice(CORE_PLOTS).some(plot => touches(itemArea("plot", plot))) && !placedItems().some(other => other !== id && touches(itemArea(other)));
+  }
+
+  function nearestFreeSpot(id, start) {
+    let best = null;
+    for (let x = BUILD_BOUNDS.left; x <= BUILD_BOUNDS.right; x += 1) {
+      for (let z = BUILD_BOUNDS.back; z <= BUILD_BOUNDS.front; z += 1) {
+        const spot = { x: Math.round(x), z: Math.round(z) };
+        const distance = Math.hypot(spot.x - start.x, spot.z - start.z);
+        if ((!best || distance < best.distance) && isFreeSpot(id, spot)) best = { ...spot, distance };
+      }
+    }
+    return best;
+  }
+
+  // Punto del suelo que hay bajo el dedo o el ratón.
+  function groundAtPoint(clientX, clientY) {
+    if (!lastMapProjection) return null;
+    const rect = elements.canvas.getBoundingClientRect();
+    const m = lastMapProjection;
+    const nx = (clientX - rect.left) / rect.width * 2 - 1;
+    const ny = 1 - (clientY - rect.top) / rect.height * 2;
+    const a1 = m[0] - nx * m[3], b1 = m[8] - nx * m[11], c1 = nx * m[15] - m[12];
+    const a2 = m[1] - ny * m[3], b2 = m[9] - ny * m[11], c2 = ny * m[15] - m[13];
+    const det = a1 * b2 - a2 * b1;
+    if (Math.abs(det) < 1e-6) return null;
+    return { x: (c1 * b2 - c2 * b1) / det, z: (a1 * c2 - a2 * c1) / det };
+  }
+
+  function itemAtPoint(clientX, clientY) {
+    const point = groundAtPoint(clientX, clientY);
+    const inside = point && placedItems().find(id => {
+      const area = itemArea(id);
+      return point.x > area.left && point.x < area.right && point.z > area.back && point.z < area.front;
+    });
+    return inside || buildingAtPoint(clientX, clientY);
+  }
+
+  function renderBuildBar() {
+    const active = Boolean(builder);
+    document.getElementById("world-stage").classList.toggle("building", active);
+    buildUi.bar.hidden = !active;
+    buildUi.toggle.setAttribute("aria-pressed", String(active));
+    if (!active) return;
+    const { id, purchase } = builder;
+    const free = id && isFreeSpot(id);
+    const text = !id
+      ? "Toca el edificio, corral o casa que quieras mover."
+      : free
+        ? `Arrastra ${itemName(id)} o toca el sitio donde la quieres.`.replace(/(el [^.]*? o toca el sitio donde) la/, "$1 lo")
+        : "Aquí no cabe: hay una calle, el río, un cultivo u otro edificio.";
+    if (buildUi.text.textContent !== text) buildUi.text.textContent = text;
+    buildUi.text.classList.toggle("bad", Boolean(id) && !free);
+    buildUi.ok.hidden = !id;
+    buildUi.ok.disabled = !free;
+    buildUi.ok.textContent = purchase ? "Construir aquí" : "Colocar aquí";
+    buildUi.cancel.textContent = id ? "Cancelar" : "Terminar";
+  }
+
+  function showOnMap(place) {
+    // Centra la cámara en el punto, vaya donde vaya el granjero.
+    camPanX = place.x - (aerialView ? 14 : state.player.x * 0.55 + 2);
+    camPanZ = place.z + 2 - (aerialView ? 6 : state.player.z * 0.55);
+  }
+
+  function enterBuildMode() {
+    if (interiorKind) closeInterior();
+    openPopoverZoneId = null;
+    elements.zonePopover.hidden = true;
+    Object.keys(keys).forEach(key => { keys[key] = false; });
+    joystickVector.x = 0;
+    joystickVector.y = 0;
+    builder = { id: null, origin: null, purchase: null, grab: null, mapOnly: true };
+  }
+
+  // Edificio nuevo: se enseña en un sitio libre y no se cobra hasta confirmar.
+  function startPlacement(id, purchase) {
+    if (builder) cancelPlacement();
+    enterBuildMode();
+    const place = itemPlace(id);
+    builder.id = id;
+    builder.purchase = purchase;
+    builder.origin = { x: place.x, z: place.z };
+    builder.mapOnly = false;
+    if (!isFreeSpot(id)) {
+      const spot = nearestFreeSpot(id, place);
+      if (spot) Object.assign(place, { x: spot.x, z: spot.z });
+    }
+    showOnMap(place);
+    renderBuildBar();
+    document.getElementById("world-stage").scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function selectForMoving(id) {
+    if (builder.id) releaseSelection();
+    const place = itemPlace(id);
+    builder.id = id;
+    builder.origin = { x: place.x, z: place.z };
+    renderBuildBar();
+  }
+
+  function releaseSelection() {
+    if (builder.id && builder.origin) Object.assign(itemPlace(builder.id), builder.origin);
+    builder.id = null;
+    builder.origin = null;
+  }
+
+  function moveSelection(x, z) {
+    const place = itemPlace(builder.id);
+    place.x = Math.max(BUILD_BOUNDS.left, Math.min(BUILD_BOUNDS.right, Math.round(x * 2) / 2));
+    place.z = Math.max(BUILD_BOUNDS.back, Math.min(BUILD_BOUNDS.front, Math.round(z * 2) / 2));
+    renderBuildBar();
+  }
+
+  function confirmPlacement() {
+    if (!builder || !builder.id || !isFreeSpot(builder.id)) return;
+    const { id, purchase, mapOnly } = builder;
+    if (purchase && !purchase()) {
+      cancelPlacement();
+      return;
+    }
+    builder.id = null;
+    builder.origin = null;
+    layoutVersion += 1;
+    townVisitors.length = 0;
+    if (!mapOnly) builder = null;
+    else {
+      playSfx("harvest");
+      announce(`Has colocado ${itemName(id)}.`);
+    }
+    renderBuildBar();
+    updateInteractionUI();
+    saveGame();
+  }
+
+  function cancelPlacement() {
+    if (!builder) return;
+    const keepOpen = builder.id && builder.mapOnly;
+    releaseSelection();
+    if (!keepOpen) builder = null;
+    renderBuildBar();
+  }
+
+  function grabBuilding(clientX, clientY) {
+    if (!builder.id || itemAtPoint(clientX, clientY) !== builder.id) return false;
+    const point = groundAtPoint(clientX, clientY);
+    const place = itemPlace(builder.id);
+    if (!point) return false;
+    builder.grab = { x: place.x - point.x, z: place.z - point.z };
+    return true;
+  }
+
+  function dragBuilding(clientX, clientY) {
+    const point = groundAtPoint(clientX, clientY);
+    if (builder && builder.id && builder.grab && point) moveSelection(point.x + builder.grab.x, point.z + builder.grab.z);
+  }
+
+  function tapWhileBuilding(clientX, clientY) {
+    const id = itemAtPoint(clientX, clientY);
+    if (!builder.id) {
+      if (id) selectForMoving(id);
+      return;
+    }
+    const point = groundAtPoint(clientX, clientY);
+    if (point) moveSelection(point.x, point.z);
+  }
+
+  function handleBuilderKey(event) {
+    if (event.key === "Escape") {
+      cancelPlacement();
+      return true;
+    }
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    if (!step || !builder.id) return false;
+    event.preventDefault();
+    const place = itemPlace(builder.id);
+    moveSelection(place.x + step[0], place.z + step[1]);
+    return true;
+  }
+
+  function drawBuilderGuides(now) {
+    setMaterial(MAT.glow);
+    placedItems().forEach(id => {
+      const area = itemArea(id);
+      const selected = id === builder.id;
+      const color = !selected ? [0.98, 0.93, 0.7] : isFreeSpot(id) ? [0.36, 0.86, 0.36] : [0.95, 0.27, 0.22];
+      const cx = (area.left + area.right) / 2;
+      const cz = (area.back + area.front) / 2;
+      const width = area.right - area.left;
+      const depth = area.front - area.back;
+      const line = selected ? 0.24 : 0.12;
+      [area.back, area.front].forEach(z => drawBox(cx, 0.02, z, width, 0.06, line, color));
+      [area.left, area.right].forEach(x => drawBox(x, 0.02, cz, line, 0.06, depth, color));
+      if (selected) {
+        const y = 5.6 + Math.sin(now / 220) * 0.3;
+        drawBox(cx, y, cz, 0.5, 0.9, 0.5, color, 0.78);
+        drawMesh(meshes.cone, cx, y - 0.8, cz, 1.2, -0.8, 1.2, color);
+      }
+    });
+    setMaterial(MAT.plain);
+  }
+
+  if (buildUi.bar) {
+    buildUi.ok.addEventListener("click", confirmPlacement);
+    buildUi.cancel.addEventListener("click", cancelPlacement);
+    buildUi.toggle.addEventListener("click", () => {
+      if (builder) {
+        cancelPlacement();
+        if (builder) cancelPlacement();
+        return;
+      }
+      enterBuildMode();
+      renderBuildBar();
+    });
+  }
+
+  // Edificio que hay bajo un toque en el mapa.
+  function buildingAtPoint(clientX, clientY) {
+    if (!lastMapProjection) return null;
+    const rect = elements.canvas.getBoundingClientRect();
+    const m = lastMapProjection;
+    const coop = getCoopLayout();
+    const targets = [
+      ...Object.entries(CITY_SHOPS).map(([id, shop]) => [id, shop.x, shop.z, 1.4, 2.1]),
+      ...["burger", "hotel", "helipad"].filter(id => state.buildings[id]).map(id => [id, TOWN_BUILDINGS[id].x, TOWN_BUILDINGS[id].z, 1.4, 2.1]),
+      ["mill", FEED_MILL.x, FEED_MILL.z, 1.6, 2.1],
+      ["coop", coop.x, coop.z + 0.8, 1.2, 2.2],
+      ["cows", COW_PEN.x + 0.4, COW_PEN.z - 1, 0.8, 2.6],
+      ["sheep", SHEEP_PEN.x + 0.4, SHEEP_PEN.z - 1, 0.8, 2.6]
+    ];
+    let best = null;
+    targets.forEach(([id, x, z, y, radius]) => {
+      const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+      if (w <= 0.1) return;
+      const px = rect.left + ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * rect.width;
+      const py = rect.top + (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * rect.height;
+      const reach = radius * rect.height / (w * 2 * Math.tan(Math.PI / 5.6));
+      const distance = Math.hypot(clientX - px, clientY - py) / reach;
+      if (distance < 1 && (!best || distance < best.distance)) best = { id, distance };
+    });
+    return best && best.id;
+  }
+
+  if (interiorUi.root) {
+    interiorUi.close.addEventListener("click", closeInterior);
+    interiorUi.root.addEventListener("pointerdown", () => { interiorPointerDown = true; });
+    const release = () => {
+      if (!interiorPointerDown) return;
+      // Espera a que llegue el clic antes de repintar los botones.
+      window.setTimeout(() => {
+        interiorPointerDown = false;
+        if (interiorPanelDirty) {
+          interiorPanelDirty = false;
+          renderInteriorPanel();
+        }
+      }, 0);
+    };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+  }
+
+  // Molino de pienso visto desde fuera.
+  function drawFeedMill(now) {
+    const { x, z } = FEED_MILL;
+    drawBaked(`mill-${nightLights}`, x, z, () => {
+      drawBuildingShell(0, 0, 3.4, 2.5, 3.0, [0.93, 0.8, 0.55], [0.5, 0.3, 0.2], 1.4, meshes.gableRoof, false);
+      drawBox(0, 0.25, 0, 3.5, 0.5, 3.1, [0.6, 0.58, 0.55]);
+      drawBox(1.74, 0.95, 0, 0.08, 1.7, 1.2, [0.98, 0.96, 0.9]);
+      matBox(MAT.wood, 1.78, 0.92, 0, 0.08, 1.55, 1.05, DARK_WOOD);
+      drawWindow(-0.85, 1.2, 1.52, 0.75, 0.75, "south");
+      drawWindow(0.85, 1.2, 1.52, 0.75, 0.75, "south");
+      // Silo metálico y tubo de carga
+      drawMesh(meshes.cylinder, -2.75, 1.75, -0.2, 1.7, 3.5, 1.7, [0.78, 0.81, 0.85]);
+      [0.5, 1.4, 2.3, 3.2].forEach(y => drawMesh(meshes.cylinder, -2.75, y, -0.2, 1.76, 0.08, 1.76, [0.6, 0.64, 0.69]));
+      drawMesh(meshes.pine, -2.75, 3.95, -0.2, 1.95, 0.9, 1.95, [0.78, 0.3, 0.22]);
+      drawBox(-1.75, 3.05, -0.2, 1.6, 0.24, 0.24, [0.6, 0.64, 0.69]);
+      [[2.35, 1.1, "hen"], [2.4, 1.6, "cow"], [2.0, 1.75, "sheep"]].forEach(([sx, sz, mark], i) => drawSack(sx, 0, sz, 0.95, FEED_MARKS[mark], i * 0.5));
+      drawHayBale(-1.1, 2.1);
+    });
+    drawSign("mill", x, 3.15, z + 1.72, 1.5, -0.16);
+    const turn = state.businesses.mill.queue.length ? now / 300 : now / 2400;
+    [0, Math.PI / 4, Math.PI / 2, Math.PI * 0.75].forEach(offset => {
+      drawRolled(meshes.box, x + 0.95, 4.15, z + 0.9, 1.5, 0.16, 0.06, [0.98, 0.95, 0.88], turn + offset);
+    });
+    drawSphere(x + 0.95, 4.15, z + 0.97, 0.26, 0.26, 0.16, [0.8, 0.26, 0.2]);
+    drawMesh(meshes.cylinder, x + 0.95, 3.6, z + 0.78, 0.13, 1.2, 0.13, DARK_WOOD);
+    if (state.businesses.mill.queue.length) drawSmoke(x - 0.9, 3.7, z - 0.6, now, 3);
+  }
+
   function updateZoneSigns(vp, now) {
     if (!elements.zoneSignsLayer) return;
     const invTotal = inventoryCount();
@@ -5641,10 +7156,25 @@
     const trainReadyToSend = !trainTraveling && !trainArrived && hasShipment(trainCargo);
 
     const defs = [
-      { id: "coop", x: coop.x, y: 3.0, z: coop.z, cls: "ts-bubble round-pin", html: `🥚${state.eggs > 0 ? `<span class="ts-count-pill">${state.eggs}</span>` : ""}`, show: state.hens > 0, ready: state.eggs > 0, sx: 50, sy: 50, onClick: (sx, sy) => { if (state.eggs > 0) { const n = state.eggs; handleZoneSignAction("coop"); spawnHarvestFx(sx, sy, `+${n} 🥚`); } else { openPopoverZoneId = "coop"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
-      { id: "cows", x: COW_PEN.x + 1.15, y: 3.1, z: COW_PEN.z - 2.3, cls: "ts-bubble round-pin", html: `🥛${state.milk > 0 ? `<span class="ts-count-pill">${state.milk}</span>` : ""}`, show: state.cows > 0, ready: state.milk > 0, onClick: (sx, sy) => { if (state.milk > 0) { const n = state.milk; handleZoneSignAction("cows"); spawnHarvestFx(sx, sy, `+${n} 🥛`); } else { openPopoverZoneId = "cows"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
-      { id: "sheep", x: SHEEP_PEN.x + 1.15, y: 2.6, z: SHEEP_PEN.z - 2.3, cls: "ts-bubble round-pin", html: `🧶${state.wool > 0 ? `<span class="ts-count-pill">${state.wool}</span>` : ""}`, show: state.sheep > 0, ready: state.wool > 0, onClick: (sx, sy) => { if (state.wool > 0) { const n = state.wool; handleZoneSignAction("sheep"); spawnHarvestFx(sx, sy, `+${n} 🧶`); } else { openPopoverZoneId = "sheep"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
-      { id: "market", x: 18, y: 3.2, z: 0, cls: `ts-bubble round-pin${invTotal > 0 ? " ready-craft" : ""}`, html: `💰${invTotal > 0 ? `<span class="ts-count-pill">${invTotal}</span>` : ""}`, show: true, ready: invTotal > 0, onClick: (sx, sy) => { if (invTotal > 0) { handleZoneSignAction("market"); spawnHarvestFx(sx, sy, "💰 ¡Vendido!"); } else { openPopoverZoneId = "market"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
+      ...[
+        ["coop", coop.x, 3.0, coop.z],
+        ["cows", COW_PEN.x + 1.15, 3.1, COW_PEN.z - 2.3],
+        ["sheep", SHEEP_PEN.x + 1.15, 2.6, SHEEP_PEN.z - 2.3]
+      ].map(([id, x, y, z]) => ({
+        id, x, y, z,
+        cls: "ts-bubble round-pin",
+        html: animalBubbleHtml(ZONE_ANIMAL[id]),
+        show: true,
+        onClick: (sx, sy) => { if (!attendAnimals(id, sx, sy)) openInterior(id); }
+      })),
+      {
+        id: "mill", x: FEED_MILL.x - 0.4, y: 4.7, z: FEED_MILL.z,
+        cls: "ts-bubble shop-need-pin",
+        html: shopNeedBubbleHtml("mill"),
+        show: true,
+        onClick: () => openInterior("mill")
+      },
+      { id: "market", x: MARKET.x, y: 3.2, z: MARKET.z, cls: `ts-bubble round-pin${invTotal > 0 ? " ready-craft" : ""}`, html: `💰${invTotal > 0 ? `<span class="ts-count-pill">${invTotal}</span>` : ""}`, show: true, ready: invTotal > 0, onClick: (sx, sy) => { if (invTotal > 0) { handleZoneSignAction("market"); spawnHarvestFx(sx, sy, "💰 ¡Vendido!"); } else { openPopoverZoneId = "market"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
       {
         id: "train",
         x: 20,
@@ -5668,54 +7198,34 @@
 
     ["bakery", "restaurant", "clothing", "florist"].forEach(kind => {
       const s = CITY_SHOPS[kind];
-      const ready = canFulfillComanda(kind);
+      const ready = shopShelf(kind).length > 0;
       defs.push({
         id: kind,
-        x: s.x - 5,
-        y: 0.2,
+        x: s.x - 4.6,
+        y: 0.4,
         z: s.z + 0.2,
         cls: `ts-bubble shop-need-pin${ready ? " ready-craft" : ""}`,
         html: shopNeedBubbleHtml(kind),
         show: true,
         ready,
-        onClick: (sx, sy) => {
-          if (canFulfillComanda(kind)) {
-            const r = comandaReward(activeShopComandas[kind], kind);
-            fulfillShopComanda(kind);
-            spawnHarvestFx(sx, sy, `💰 +${euro(r)}`);
-          } else {
-            openPopoverZoneId = kind;
-            elements.zonePopover.hidden = false;
-            renderZonePopover();
-          }
-        }
+        onClick: () => openInterior(kind)
       });
     });
 
     ["burger", "hotel", "helipad"].forEach(kind => {
       if (!state.buildings[kind]) return;
       const b = TOWN_BUILDINGS[kind];
-      const ready = canFulfillComanda(kind);
+      const ready = shopShelf(kind).length > 0;
       defs.push({
         id: kind,
-        x: b.x + 5,
+        x: b.x - 4.6,
         y: 0.4,
         z: b.z + 0.4,
         cls: `ts-bubble shop-need-pin${ready ? " ready-craft" : ""}`,
         html: shopNeedBubbleHtml(kind),
         show: true,
         ready,
-        onClick: (sx, sy) => {
-          if (canFulfillComanda(kind)) {
-            const r = comandaReward(activeShopComandas[kind], kind);
-            fulfillShopComanda(kind);
-            spawnHarvestFx(sx, sy, `💰 +${euro(r)}`);
-          } else {
-            openPopoverZoneId = kind;
-            elements.zonePopover.hidden = false;
-            renderZonePopover();
-          }
-        }
+        onClick: () => openInterior(kind)
       });
     });
 
@@ -5839,9 +7349,9 @@
     const worldDirZ = dirX * sinYaw + dirZ * cosYaw;
 
     const stepDist = 6.6 * deltaSeconds;
-    const maxZ = 28 + Math.max(0, Math.ceil(state.plots.length / 12) - 2) * 4;
-    state.player.x = Math.max(-45, Math.min(45, state.player.x + worldDirX * stepDist));
-    state.player.z = Math.max(-maxZ, Math.min(maxZ, state.player.z + worldDirZ * stepDist));
+    const maxZ = 41;
+    state.player.x = Math.max(-45, Math.min(72, state.player.x + worldDirX * stepDist));
+    state.player.z = Math.max(-28, Math.min(maxZ, state.player.z + worldDirZ * stepDist));
 
     const targetAngle = Math.atan2(worldDirX, worldDirZ);
     const currentAngle = Number.isFinite(state.player.angle) ? state.player.angle : 0;
@@ -5858,43 +7368,8 @@
     state.lastTick = now;
     let changed = false;
 
-    state.henTimers.forEach((timer, index) => {
-      state.henTimers[index] += elapsed;
-      const produced = Math.floor(state.henTimers[index] / ANIMAL_PRODUCTION_MS.eggs);
-      if (produced > 0) {
-        state.henTimers[index] %= ANIMAL_PRODUCTION_MS.eggs;
-        const newEggs = Math.min(produced, Math.max(0, ANIMAL_PICKUP_LIMITS.eggs - state.eggs));
-        if (newEggs > 0) {
-          state.eggs += newEggs;
-          changed = true;
-        }
-      }
-    });
-
-    state.cowTimers.forEach((timer, index) => {
-      state.cowTimers[index] += elapsed;
-      const produced = Math.floor(state.cowTimers[index] / ANIMAL_PRODUCTION_MS.milk);
-      if (produced > 0) {
-        state.cowTimers[index] %= ANIMAL_PRODUCTION_MS.milk;
-        const newMilk = Math.min(produced, Math.max(0, ANIMAL_PICKUP_LIMITS.milk - state.milk));
-        if (newMilk > 0) {
-          state.milk += newMilk;
-          changed = true;
-        }
-      }
-    });
-
-    state.sheepTimers.forEach((timer, index) => {
-      state.sheepTimers[index] += elapsed;
-      const produced = Math.floor(state.sheepTimers[index] / ANIMAL_PRODUCTION_MS.wool);
-      if (produced > 0) {
-        state.sheepTimers[index] %= ANIMAL_PRODUCTION_MS.wool;
-        const newWool = Math.min(produced, Math.max(0, ANIMAL_PICKUP_LIMITS.wool - state.wool));
-        if (newWool > 0) {
-          state.wool += newWool;
-          changed = true;
-        }
-      }
+    Object.keys(ANIMALS).forEach(animal => {
+      if (state[ANIMALS[animal].timers].length && advanceAnimals(animal, elapsed) > 0) changed = true;
     });
 
     const businessChanged = processBusinessQueues(elapsed);
@@ -5909,6 +7384,7 @@
     } else if (hasActiveQueue) {
       updateBusinessProductionTimers();
     }
+    if (interiorKind) updateInteriorTimers();
   }
 
   function gameLoop(timestamp) {
@@ -5916,11 +7392,12 @@
     gameLoop.lastFrame = timestamp;
     const nowMs = Date.now();
     updateEvents(nowMs);
-    autoInteractNearby(nowMs);
-    const moving = updateMovement(deltaSeconds);
+    if (!interiorKind && !builder) autoInteractNearby(nowMs);
+    const moving = !interiorKind && !builder && updateMovement(deltaSeconds);
     const tractorMoving = updateTractor(deltaSeconds);
     updateTownVisitors(deltaSeconds);
     updateVisitors(deltaSeconds);
+    updateCitizens(deltaSeconds);
     if (moving || tractorMoving) {
       updateInteractionUI();
       if (Math.floor(timestamp / 250) !== Math.floor((timestamp - deltaSeconds * 1000) / 250)) {
@@ -6015,21 +7492,13 @@
     if (isValidShipment(pendingSaveData.planeCargo, 3)) planeCargo = pendingSaveData.planeCargo;
     else planeCargo = makeShipment(3, 3, 6);
     planeShipmentType = restoreShipmentType("plane", pendingSaveData.planeShipmentType);
-    if (pendingSaveData.activeShopComandas) {
-      Object.entries(pendingSaveData.activeShopComandas).forEach(([k, rec]) => {
-        const matched = SHOP_RECIPES[k] && SHOP_RECIPES[k].find(recipe =>
-          rec && rec.name === recipe.name &&
-          JSON.stringify(rec.items) === JSON.stringify(recipe.items)
-        );
-        if (matched) activeShopComandas[k] = matched;
-      });
-    }
     lastOrdersSig = "";
     lastMissionsSig = "";
     pendingSaveData = null;
   }
 
   function resetStateToFresh() {
+    restoreLayout(null);
     state.money = 500;
     state.totalEarned = 0;
     state.nextMilestone = MILESTONE_STEP;
@@ -6040,6 +7509,7 @@
     state.hens = 0; state.henTimers = []; state.eggs = 0;
     state.cows = 0; state.cowTimers = []; state.milk = 0;
     state.sheep = 0; state.sheepTimers = []; state.wool = 0;
+    state.feed = createFeedState();
     state.businesses = createBusinessState();
     state.businessTick = 0; state.businessElapsed = 0;
     state.watering = false;
@@ -6049,9 +7519,6 @@
     state.township = createTownshipState();
     state.missions = createMissionsState();
     state.lastTick = Date.now();
-    Object.keys(SHOP_RECIPES).forEach(kind => {
-      activeShopComandas[kind] = availableShopRecipes(kind)[0] || SHOP_RECIPES[kind][0];
-    });
     villageOrders[0] = createOrder();
     villageOrders[1] = createOrder();
     villageOrders[2] = createOrder();
@@ -6414,7 +7881,12 @@
   }
 
   document.addEventListener("keydown", event => {
+    if (builder && handleBuilderKey(event)) return;
     if (authModal && !authModal.hidden) return;
+    if (interiorKind) {
+      if (event.key === "Escape") closeInterior();
+      return;
+    }
     const direction = directionForKey(event.key.toLowerCase());
     if (direction) {
       event.preventDefault();
@@ -6736,13 +8208,19 @@
     elements.buyHouse.addEventListener("click", () => {
       const cost = 400 * state.township.houses;
       if (state.money < cost) return;
-      state.money -= cost;
-      state.township.houses += 1;
-      addXp(25);
-      updateHud();
-      announce(`🏡 ¡Nueva vivienda construida! Población: ${state.township.houses * 10}.`);
-      updateHud();
-      saveGame();
+      const build = () => {
+        if (state.money < cost || cost !== 400 * state.township.houses) return false;
+        state.money -= cost;
+        state.township.houses += 1;
+        addXp(25);
+        announce(`🏡 ¡Nueva vivienda construida! Población: ${state.township.houses * 10}.`);
+        updateHud();
+        saveGame();
+        return true;
+      };
+      // En el mapa se ven hasta 16 casas; a partir de ahí solo suma población.
+      if (state.township.houses < MAX_VISIBLE_HOUSES) startPlacement(`house-${state.township.houses}`, build);
+      else build();
     });
   }
 
@@ -7198,6 +8676,7 @@
     let dragLastX = 0;
     let dragLastY = 0;
     let lastRotateAngle = 0;
+    let pressedAt = 0;
 
     function resetSinglePointer(pointer) {
       gestureMode = "pan";
@@ -7211,8 +8690,10 @@
       activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       elements.canvas.classList.add("dragging");
       if (elements.canvas.setPointerCapture) elements.canvas.setPointerCapture(event.pointerId);
+      pressedAt = activePointers.size === 1 ? performance.now() : 0;
       if (activePointers.size === 1) {
         resetSinglePointer(activePointers.get(event.pointerId));
+        if (builder && grabBuilding(event.clientX, event.clientY)) gestureMode = "place";
       } else if (activePointers.size === 2) {
         const [first, second] = [...activePointers.values()];
         gestureMode = "rotate";
@@ -7233,6 +8714,10 @@
         gestureMode = "rotate";
         return;
       }
+      if (gestureMode === "place") {
+        dragBuilding(event.clientX, event.clientY);
+        return;
+      }
       if (gestureMode !== "pan") return;
       const dx = event.clientX - dragLastX;
       const dy = event.clientY - dragLastY;
@@ -7240,14 +8725,21 @@
       dragLastY = event.clientY;
       if (Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) > 6) {
         const scale = 0.08 * cameraZoom;
-        camPanX = Math.max(-45, Math.min(55, camPanX - dx * scale));
-        camPanZ = Math.max(-35, Math.min(35, camPanZ - dy * scale));
+        camPanX = Math.max(-60, Math.min(80, camPanX - dx * scale));
+        camPanZ = Math.max(-45, Math.min(55, camPanZ - dy * scale));
       }
     });
     function endPointer(event) {
       const pointer = activePointers.get(event.pointerId);
       if (!pointer) return;
       activePointers.delete(event.pointerId);
+      const tapped = event.type === "pointerup" && !interiorKind && performance.now() - pressedAt < 450 &&
+        Math.hypot(event.clientX - dragStartX, event.clientY - dragStartY) <= 6;
+      if (tapped) {
+        const building = builder ? null : buildingAtPoint(event.clientX, event.clientY);
+        if (builder && gestureMode !== "place") tapWhileBuilding(event.clientX, event.clientY);
+        else if (building) openInterior(building);
+      }
       if (activePointers.size === 1) {
         resetSinglePointer([...activePointers.values()][0]);
       } else if (activePointers.size === 0) {

@@ -30,7 +30,7 @@
   <title>La granjita feliz</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=35">
+  <link rel="stylesheet" href="style.css?v=36">
 </head>
 <body>
   <header class="topbar">
@@ -98,6 +98,7 @@
           </div>
           <span class="count-badge" id="plot-count">2 parcelas</span>
         </div>
+        <div id="stage-spacer" hidden></div>
         <div class="world-stage" id="world-stage">
           <canvas id="farm-canvas" role="img" aria-label="Granja tridimensional. Muévete con WASD o las flechas y pulsa E para interactuar."></canvas>
           <div class="tutorial-context" id="tutorial-context" hidden>
@@ -117,6 +118,7 @@
             <button type="button" id="zoom-out" title="Alejar cámara">➖</button>
             <button type="button" id="cam-aerial" title="Vista aérea">🗺️</button>
             <button type="button" id="cam-center" title="Centrar en tu granjero">🎯</button>
+            <button type="button" id="build-mode-btn" title="Mover edificios" aria-label="Mover edificios">🏗️</button>
             <button type="button" id="time-cycle-btn" title="Ciclo Día / Atardecer / Noche">☀️</button>
             <button type="button" id="fullscreen-toggle" title="Pantalla completa" aria-label="Activar pantalla completa">⛶</button>
           </div>
@@ -143,6 +145,26 @@
             <div class="zone-popover-body" id="zone-popover-body"></div>
             <div class="zone-popover-actions" id="zone-popover-actions"></div>
           </div>
+          <div class="build-bar" id="build-bar" role="group" aria-label="Colocar edificios" hidden>
+            <p id="build-text" aria-live="polite"></p>
+            <div>
+              <button type="button" class="build-cancel" id="build-cancel">Cancelar</button>
+              <button type="button" class="build-ok" id="build-ok">Colocar aquí</button>
+            </div>
+          </div>
+          <div class="interior-ui" id="interior-ui" role="dialog" aria-modal="true" aria-labelledby="interior-title" hidden>
+            <div class="interior-pins" id="interior-pins"></div>
+            <section class="interior-panel" id="interior-panel">
+              <header class="interior-head">
+                <div>
+                  <h2 id="interior-title">Tienda</h2>
+                  <span id="interior-wallet"></span>
+                </div>
+                <button type="button" class="interior-close" id="interior-close">🚪 Salir</button>
+              </header>
+              <div class="interior-body" id="interior-body"></div>
+            </section>
+          </div>
           <div class="webgl-message" id="webgl-message" hidden>Tu navegador no puede mostrar la escena 3D.</div>
         </div>
         <div class="interaction-panel" id="interaction-panel" aria-live="polite">
@@ -161,7 +183,7 @@
           </div>
           <div class="seed-picker" id="seed-picker" aria-label="Elegir semilla"></div>
         </div>
-        <p class="tiny-note game-instructions">Acércate a las parcelas para sembrar o cosechar; los animales se recogen por tandas con E o desde su cartel. Vende tus productos en el puesto.</p>
+        <p class="tiny-note game-instructions">Acércate a las parcelas para sembrar o cosechar; pulsa un edificio o un corral para entrar, fabricar y dar de comer a los animales. Vende tus productos en el puesto.</p>
         <button class="buy-plot-button" id="buy-plot">
           <span class="button-icon" aria-hidden="true">➕</span>
           <span><strong>Comprar parcela</strong><small id="plot-price">50 €</small></span>
@@ -197,7 +219,7 @@
           <button class="action-button chicken-button" id="buy-hen" aria-label="Comprar gallinas">
             <span aria-hidden="true">🐣</span> Comprar 1 gallina <strong>30 €</strong>
           </button>
-          <p class="tiny-note">Elige arriba x1, x5, x10 o MAX (30 € cada gallina). Cada gallina pone un huevo cada 8 segundos y cada huevo vale 20 €.</p>
+          <p class="tiny-note">Elige arriba x1, x5, x10 o MAX (30 € cada gallina). Cada gallina pone un huevo 8 segundos después de comer un saco de pienso. Cada huevo vale 20 €.</p>
         </section>
 
         <section class="panel livestock-panel" id="livestock-panel">
@@ -223,7 +245,7 @@
             </div>
             <button class="upgrade-button" id="buy-sheep" aria-label="Comprar una oveja por 130 euros">130 €</button>
           </article>
-          <p class="tiny-note">El selector x1, x5, x10 o MAX de arriba también sirve para vacas y ovejas. Cada vaca produce leche cada 10 segundos y cada oveja lana cada 10 segundos. En el restaurante puedes cambiar una vaca por carne.</p>
+          <p class="tiny-note">El selector x1, x5, x10 o MAX de arriba también sirve para vacas y ovejas. Cada vaca da leche y cada oveja lana 10 segundos después de comer. El pienso se fabrica en el molino. En el restaurante puedes cambiar una vaca por carne.</p>
         </section>
 
         <section class="panel orders-panel" id="orders-panel">
@@ -243,7 +265,7 @@
               <h2>Tiendas del pueblo <span aria-hidden="true">🏘️</span></h2>
             </div>
           </div>
-          <p class="town-instructions">Recoge tus productos y usa los pedidos de cada tienda para transformarlos en artículos y cobrar la recompensa.</p>
+          <p class="town-instructions">Entra en una tienda para ver qué puedes fabricar con lo que tienes en el granero.</p>
           <div class="business-production-list" id="business-production-list"></div>
           <article class="business-row business-bakery">
             <span class="business-icon" aria-hidden="true">🥖</span>
@@ -584,8 +606,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/api/config.js"></script>
   <script src="js/supabase.js"></script>
-  <script src="js/data.js?v=23"></script>
+  <script src="js/data.js?v=24"></script>
   <script src="js/math3d.js?v=22"></script>
-  <script src="script.js?v=50"></script>
+  <script src="script.js?v=51"></script>
 </body>
 </html>
