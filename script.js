@@ -43,17 +43,6 @@
     return userId ? `granjita-feliz-save-user-${userId}` : SAVE_KEY;
   }
 
-<<<<<<< HEAD
-  function resolveDisplayName(user, dbName) {
-    if (dbName) return dbName;
-    const meta = (user && user.user_metadata) || {};
-    const raw = meta.username || meta.full_name || meta.name || (user && user.email ? user.email.split("@")[0] : "");
-    return String(raw || "Granjero").trim().slice(0, 24) || "Granjero";
-  }
-
-  async function loadProfileName(userId) {
-    if (!supabaseClient) return null;
-=======
   function getActiveSaveKey() {
     return getSaveKeyForUser(currentUser);
   }
@@ -74,7 +63,7 @@
     const level = obj.township && Number.isInteger(obj.township.level) ? obj.township.level : 1;
     const xp = obj.township && Number.isFinite(obj.township.xp) ? obj.township.xp : 0;
     const plotsExtra = Array.isArray(obj.plots) ? Math.max(0, obj.plots.length - 2) : 0;
-    const hasCrops = Array.isArray(obj.plots) && obj.plots.some(p => p && p.crop);
+    const hasCrops = Array.isArray(obj.plots) && Array.isArray(obj.plots) && obj.plots.some(p => p && p.crop);
     const animals = (Number(obj.hens) || 0) + (Number(obj.cows) || 0) + (Number(obj.sheep) || 0);
     const invSum = obj.inventory && typeof obj.inventory === "object"
       ? Object.values(obj.inventory).reduce((s, n) => s + (Number(n) > 0 ? Number(n) : 0), 0)
@@ -138,7 +127,6 @@
 
   async function loadProfileName(userId, fallbackMetaName = null) {
     if (!supabaseClient) return fallbackMetaName;
->>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
     const { data, error } = await supabaseClient
       .from("profiles")
       .select("username")
@@ -160,16 +148,11 @@
     return fallbackMetaName;
   }
 
-<<<<<<< HEAD
-  async function loadRemoteSave(userId) {
-    if (!supabaseClient) return false;
-=======
   async function syncRemoteAndLocalSave(userId) {
     const localSave = readLocalSaveForUser(userId);
     if (!supabaseClient) {
       return { status: localSave ? "local_only" : "empty", hasSave: Boolean(localSave), needsCloudUpload: false };
     }
->>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
     const { data, error } = await supabaseClient
       .from("game_saves")
       .select("save_data, updated_at")
@@ -177,52 +160,6 @@
       .maybeSingle();
     if (error) {
       console.error("No se pudo cargar la partida desde Supabase.", error);
-<<<<<<< HEAD
-      saveErrorMessage = "No se pudo cargar la partida desde la nube.";
-      return false;
-    }
-    if (data && data.save_data && Object.keys(data.save_data).length > 0) {
-      window.localStorage.setItem(getActiveSaveKey(), JSON.stringify(data.save_data));
-      return true;
-    }
-    const guestRaw = window.localStorage.getItem(SAVE_KEY);
-    if (guestRaw && !window.localStorage.getItem(getActiveSaveKey())) {
-      window.localStorage.setItem(getActiveSaveKey(), guestRaw);
-    }
-    return false;
-  }
-
-  function cleanOAuthParamsFromUrl() {
-    try {
-      const url = new URL(window.location.href);
-      const hadAuthParams = url.searchParams.has("code") || url.searchParams.has("error") || url.searchParams.has("error_description")
-        || url.hash.includes("access_token=") || url.hash.includes("error=");
-      if (hadAuthParams) {
-        url.searchParams.delete("code");
-        url.searchParams.delete("error");
-        url.searchParams.delete("error_code");
-        url.searchParams.delete("error_description");
-        window.history.replaceState({}, document.title, url.pathname + url.search);
-      }
-    } catch (e) { }
-  }
-
-  async function restoreSession() {
-    if (supabaseClient) {
-      const { data, error } = await supabaseClient.auth.getSession();
-      if (error) {
-        console.error("No se pudo recuperar la sesión de Supabase.", error);
-      } else if (data.session) {
-        supabaseUser = data.session.user;
-        currentUser = supabaseUser.id;
-        const dbName = await loadProfileName(currentUser);
-        currentProfileName = resolveDisplayName(supabaseUser, dbName);
-        await loadRemoteSave(currentUser);
-        cleanOAuthParamsFromUrl();
-        return;
-      }
-    }
-=======
       return { status: "error", error, hasSave: Boolean(localSave), needsCloudUpload: false };
     }
     const remoteRaw = data && isValidSavePayload(data.save_data) ? data.save_data : null;
@@ -246,7 +183,6 @@
 
   async function restoreSession() {
     authSyncInProgress = true;
->>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
     try {
       const urlObj = new URL(window.location.href);
       const hashParams = new URLSearchParams(urlObj.hash.replace(/^#/, ""));
@@ -4500,9 +4436,6 @@
   const authSubmit = document.getElementById("auth-submit");
   const authLogout = document.getElementById("auth-logout");
   const authGoogleBtn = document.getElementById("auth-google-btn");
-<<<<<<< HEAD
-=======
-
   function applyPendingSaveData() {
     if (!pendingSaveData) return;
     if (pendingSaveData.villageOrders && pendingSaveData.villageOrders.length === 3) {
@@ -4530,7 +4463,6 @@
     lastMissionsSig = "";
     pendingSaveData = null;
   }
->>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
 
   function resetStateToFresh() {
     state.money = 500;
@@ -4614,22 +4546,12 @@
       if (authOperationPending) return;
       if (!supabaseClient) {
         if (authError) {
-<<<<<<< HEAD
-          authError.textContent = "Supabase no está configurado. Completa supabase-config.js o las variables en Vercel.";
-=======
           authError.textContent = "Supabase no está configurado en este entorno.";
->>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
           authError.hidden = false;
         }
         return;
       }
       authOperationPending = true;
-<<<<<<< HEAD
-      authGoogleBtn.disabled = true;
-      flushSave();
-      try {
-        const redirectTo = window.location.origin + window.location.pathname;
-=======
       authSyncInProgress = true;
       authGoogleBtn.disabled = true;
       if (authError) authError.hidden = true;
@@ -4657,56 +4579,12 @@
         }
         skipNextUnloadSave = true;
         const redirectTo = `${window.location.origin}${window.location.pathname}`;
->>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
         const { error } = await supabaseClient.auth.signInWithOAuth({
           provider: "google",
           options: { redirectTo }
         });
         if (error) throw error;
       } catch (error) {
-<<<<<<< HEAD
-        console.error("No se pudo iniciar sesión con Google.", error);
-        if (authError) {
-          authError.textContent = error.message || "No se pudo iniciar sesión con Google.";
-          authError.hidden = false;
-        }
-        authOperationPending = false;
-        authGoogleBtn.disabled = false;
-      }
-    });
-  }
-  if (supabaseClient) {
-    supabaseClient.auth.onAuthStateChange(async (eventName, session) => {
-      if ((eventName === "SIGNED_IN" || eventName === "TOKEN_REFRESHED") && session && session.user) {
-        if (currentUser === session.user.id) return;
-        supabaseUser = session.user;
-        currentUser = supabaseUser.id;
-        const dbName = await loadProfileName(currentUser);
-        currentProfileName = resolveDisplayName(supabaseUser, dbName);
-        const hadRemote = await loadRemoteSave(currentUser);
-        resetStateToFresh();
-        loadGame();
-        if (!hadRemote) flushSave();
-        updateAccountUI();
-        updateHud();
-        updateInteractionUI();
-        cleanOAuthParamsFromUrl();
-        if (authModal) authModal.hidden = true;
-        announce(`¡Sesión iniciada con Google como ${currentProfileName}!`);
-      }
-    });
-  }
-  try {
-    const params = new URLSearchParams(window.location.search || window.location.hash.replace(/^#/, "?"));
-    const oauthErr = params.get("error_description") || params.get("error");
-    if (oauthErr && authModal && authError) {
-      authModal.hidden = false;
-      authError.textContent = `Error de acceso con Google: ${oauthErr}`;
-      authError.hidden = false;
-      cleanOAuthParamsFromUrl();
-    }
-  } catch (e) { }
-=======
         skipNextUnloadSave = false;
         authSyncInProgress = false;
         authOperationPending = false;
@@ -4719,7 +4597,36 @@
       }
     });
   }
->>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
+  if (supabaseClient) {
+    supabaseClient.auth.onAuthStateChange(async (eventName, session) => {
+      if ((eventName === "SIGNED_IN" || eventName === "TOKEN_REFRESHED") && session && session.user) {
+        if (currentUser === session.user.id || authSyncInProgress) return;
+        authSyncInProgress = true;
+        try {
+          const authedUser = session.user;
+          const metaName = deriveDisplayNameFromUser(authedUser);
+          const [profileName, syncResult] = await Promise.all([
+            loadProfileName(authedUser.id, metaName),
+            syncRemoteAndLocalSave(authedUser.id)
+          ]);
+          supabaseUser = authedUser;
+          currentUser = authedUser.id;
+          currentProfileName = profileName;
+          resetStateToFresh();
+          loadGame();
+          applyPendingSaveData();
+          if (syncResult.needsCloudUpload) flushSave({ forceCloud: true });
+          updateAccountUI();
+          updateHud();
+          updateInteractionUI();
+          if (authModal) authModal.hidden = true;
+          announce(`¡Sesión iniciada con Google como ${currentProfileName || "granjero"}!`);
+        } finally {
+          authSyncInProgress = false;
+        }
+      }
+    });
+  }
   if (authLogout) {
     authLogout.addEventListener("click", async () => {
       if (authOperationPending) return;

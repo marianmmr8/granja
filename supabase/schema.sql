@@ -117,24 +117,6 @@ set search_path = ''
 as $$
 declare
   raw_name text;
-<<<<<<< HEAD
-  clean_name text;
-begin
-  raw_name := coalesce(
-    nullif(btrim(new.raw_user_meta_data->>'username'), ''),
-    nullif(btrim(new.raw_user_meta_data->>'full_name'), ''),
-    nullif(btrim(new.raw_user_meta_data->>'name'), ''),
-    nullif(btrim(split_part(coalesce(new.email, ''), '@', 1)), ''),
-    'Granjero'
-  );
-  clean_name := left(raw_name, 24);
-  if char_length(clean_name) < 2 then
-    clean_name := 'Granjero';
-  end if;
-
-  insert into public.profiles (id, username)
-  values (new.id, clean_name)
-=======
   safe_name text;
 begin
   raw_name := trim(coalesce(
@@ -151,7 +133,6 @@ begin
 
   insert into public.profiles (id, username)
   values (new.id, safe_name)
->>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
   on conflict (id) do update
   set username = excluded.username;
   return new;
