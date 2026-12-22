@@ -12,6 +12,7 @@
   let cloudLoadFailedLock = false;
   let skipNextUnloadSave = false;
   let pendingCloudUploadAfterBoot = false;
+  let oauthErrorMessage = "";
   const supabaseClient = window.GranjaSupabase && window.GranjaSupabase.configured
     ? window.GranjaSupabase.client
     : null;
@@ -193,7 +194,7 @@
         || hashParams.has("error");
 
       if (oauthError) {
-        saveErrorMessage = `No se pudo iniciar sesión con Google: ${oauthError}`;
+        oauthErrorMessage = `No se pudo iniciar sesión con Google: ${oauthError}`;
       }
 
       if (supabaseClient) {
@@ -4597,6 +4598,15 @@
       }
     });
   }
+  // Al volver atrás desde Google el navegador puede restaurar la página congelada
+  // con el guardado bloqueado y el botón desactivado.
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted || !skipNextUnloadSave) return;
+    skipNextUnloadSave = false;
+    authSyncInProgress = false;
+    authOperationPending = false;
+    if (authGoogleBtn) authGoogleBtn.disabled = false;
+  });
   if (supabaseClient) {
     supabaseClient.auth.onAuthStateChange(async (eventName, session) => {
       if ((eventName === "SIGNED_IN" || eventName === "TOKEN_REFRESHED") && session && session.user) {
@@ -4612,10 +4622,12 @@
           supabaseUser = authedUser;
           currentUser = authedUser.id;
           currentProfileName = profileName;
+          // Si falla la descarga, no subir nada que pueda sobrescribir la nube.
+          cloudLoadFailedLock = syncResult.status === "error";
           resetStateToFresh();
           loadGame();
           applyPendingSaveData();
-          if (syncResult.needsCloudUpload) flushSave({ forceCloud: true });
+          if (syncResult.needsCloudUpload) flushSave({ forceCloud: true, allowDuringAuth: true });
           updateAccountUI();
           updateHud();
           updateInteractionUI();
@@ -4723,7 +4735,7 @@
         if (authMode === "register") {
           const { data, error } = await supabaseClient.auth.signUp({
             email,
-            password,
+            password: pass,
             options: { data: { username: rawName } }
           });
           if (error) throw error;
@@ -5740,6 +5752,11 @@
   applyPendingSaveData();
   updateAccountUI();
   initializeTutorial();
+  if (oauthErrorMessage && !supabaseUser && authModal && authError) {
+    authError.textContent = oauthErrorMessage;
+    authError.hidden = false;
+    authModal.hidden = false;
+  }
   if (!saveErrorMessage) {
     elements.saveStatus.textContent = supabaseUser
       ? "☁️ Partida sincronizada con la nube."
