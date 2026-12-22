@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 const CACHE_NAME = "granjita-feliz-v6";
 const CORE_ASSETS = [
   "./",
@@ -5,6 +6,15 @@ const CORE_ASSETS = [
   "./style.css?v=27",
   "./script.js?v=25",
   "./js/data.js?v=22",
+=======
+const CACHE_NAME = "granjita-feliz-v27";
+const CORE_ASSETS = [
+  "./",
+  "./index.html",
+  "./style.css?v=32",
+  "./script.js?v=46",
+  "./js/data.js?v=23",
+>>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
   "./js/math3d.js?v=22",
   "./js/supabase.js",
   "./manifest.webmanifest",
@@ -40,7 +50,7 @@ self.addEventListener("fetch", event => {
 
   if (event.request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: "no-cache" })
         .then(response => {
           if (response.ok) {
             const copy = response.clone();
@@ -52,6 +62,22 @@ self.addEventListener("fetch", event => {
           const cached = await caches.match(event.request);
           return cached || caches.match("./index.html");
         })
+    );
+    return;
+  }
+
+  const isCodeOrStyle = /\.(js|css|html)$/i.test(requestUrl.pathname);
+  if (isCodeOrStyle) {
+    event.respondWith(
+      fetch(event.request, { cache: "no-cache" })
+        .then(response => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request))
     );
     return;
   }

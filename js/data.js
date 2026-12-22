@@ -6,6 +6,7 @@
     lechugas:   { name: "Lechugas",   icon: "🥬", cost: 8,  growMs: 5000, value: 22, color: [0.35, 0.68, 0.28], category: "food",   unlockLevel: 2 },
     tomates:    { name: "Tomates",    icon: "🍅", cost: 12, growMs: 6500, value: 30, color: [0.88, 0.22, 0.16], category: "food",   unlockLevel: 3 },
     papas:      { name: "Papas",      icon: "🥔", cost: 10, growMs: 7000, value: 28, color: [0.66, 0.48, 0.27], category: "food",   unlockLevel: 3 },
+    algodon:    { name: "Algodón",    icon: "🌱", cost: 16, growMs: 8500, value: 48, color: [0.90, 0.93, 0.86], category: "food",   unlockLevel: 4 },
     rosas:      { name: "Rosas",      icon: "🌹", cost: 15, growMs: 8000, value: 45, color: [0.91, 0.20, 0.36], category: "flower", unlockLevel: 1 },
     margaritas: { name: "Margaritas", icon: "🌼", cost: 10, growMs: 5500, value: 30, color: [0.99, 0.96, 0.82], category: "flower", unlockLevel: 1 },
     claveles:   { name: "Claveles",   icon: "🌺", cost: 12, growMs: 6500, value: 36, color: [0.95, 0.32, 0.55], category: "flower", unlockLevel: 2 },
@@ -72,25 +73,26 @@
 
   const SHOP_RECIPES = {
     bakery: [
-      { name: "Pan campesino",         items: { cereales: 3, eggs: 2 } },
-      { name: "Tarta de la abuela",    items: { cereales: 3, eggs: 3, leche: 2 } },
-      { name: "Pan de maíz artesanal", items: { maiz: 3, cereales: 2, leche: 1 } }
+      { name: "Pan campesino",         items: { cereales: 3, eggs: 2 }, unlockLevel: 1 },
+      { name: "Tarta de la abuela",    items: { cereales: 3, eggs: 3, leche: 2 }, unlockLevel: 2 },
+      { name: "Pan de maíz artesanal", items: { maiz: 3, cereales: 2, leche: 1 }, unlockLevel: 3 }
     ],
     restaurant: [
-      { name: "Tortilla y verduras",        items: { verduras: 3, eggs: 3 } },
-      { name: "Ensalada campera",           items: { lechugas: 3, tomates: 2, eggs: 2 } },
-      { name: "Hamburguesa con papas",      items: { cow: 1, papas: 3, tomates: 2 } },
-      { name: "Estofado de la granja",      items: { cow: 1, verduras: 2, papas: 3 } }
+      { name: "Tortilla y verduras",        items: { verduras: 3, eggs: 3 }, unlockLevel: 1 },
+      { name: "Ensalada campera",           items: { lechugas: 3, tomates: 2, eggs: 2 }, unlockLevel: 2 },
+      { name: "Hamburguesa con papas",      items: { cow: 1, papas: 3, tomates: 2 }, unlockLevel: 3 },
+      { name: "Estofado de la granja",      items: { cow: 1, verduras: 2, papas: 3 }, unlockLevel: 4 }
     ],
     clothing: [
-      { name: "Bufanda y gorro", items: { lana: 2 } },
-      { name: "Abrigo de lana",  items: { lana: 4 } }
+      { name: "Abrigo de lana", items: { lana: 3 }, unlockLevel: 1 },
+      { name: "Manta de lana",  items: { lana: 6 }, unlockLevel: 2 },
+      { name: "Bufanda de algodón", items: { lana: 3, algodon: 2 }, unlockLevel: 4 }
     ],
     florist: [
-      { name: "Ramo Silvestre",  items: { rosas: 2, margaritas: 3 } },
-      { name: "Ramo Primaveral", items: { rosas: 3, tulipanes: 3, claveles: 2 } },
-      { name: "Ramo del Sol",    items: { girasoles: 3, margaritas: 2, amapolas: 2 } },
-      { name: "Ramo Real",       items: { orquideas: 2, lirios: 2, lavanda: 2 } }
+      { name: "Ramo Silvestre",  items: { rosas: 2, margaritas: 3 }, unlockLevel: 1 },
+      { name: "Ramo Primaveral", items: { rosas: 3, tulipanes: 3, claveles: 2 }, unlockLevel: 3 },
+      { name: "Ramo del Sol",    items: { girasoles: 3, margaritas: 2, amapolas: 2 }, unlockLevel: 4 },
+      { name: "Ramo Real",       items: { orquideas: 2, lirios: 2, lavanda: 2 }, unlockLevel: 5 }
     ],
     burger: [
       { name: "Doble Burger con queso", items: { cow: 1, papas: 3, tomates: 2, leche: 1 } },

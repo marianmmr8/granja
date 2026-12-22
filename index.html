@@ -7,13 +7,34 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="La Granjita">
+  <meta name="description" content="Cultiva, cria animales, fabrica productos y haz crecer tu granja 3D gratis.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="La Granjita Feliz">
+  <meta property="og:title" content="La Granjita Feliz - Granja 3D">
+  <meta property="og:description" content="Cultiva, cria animales, fabrica productos y haz crecer tu granja 3D gratis.">
+  <meta property="og:url" content="https://granja-silk.vercel.app/">
+  <meta property="og:image" content="https://granja-silk.vercel.app/assets/granja-mapa.jpg">
+  <meta property="og:image:secure_url" content="https://granja-silk.vercel.app/assets/granja-mapa.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1846">
+  <meta property="og:image:height" content="937">
+  <meta property="og:image:alt" content="Vista de la granja 3D La Granjita Feliz">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="La Granjita Feliz - Granja 3D">
+  <meta name="twitter:description" content="Cultiva, cria animales, fabrica productos y haz crecer tu granja 3D gratis.">
+  <meta name="twitter:image" content="https://granja-silk.vercel.app/assets/granja-mapa.jpg">
+  <meta name="twitter:image:alt" content="Vista de la granja 3D La Granjita Feliz">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; media-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'; upgrade-insecure-requests">
   <meta http-equiv="X-Content-Type-Options" content="nosniff">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>La granjita feliz</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<<<<<<< HEAD
   <link rel="stylesheet" href="style.css?v=27">
+=======
+  <link rel="stylesheet" href="style.css?v=32">
+>>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
 </head>
 <body>
   <header class="topbar">
@@ -43,19 +64,15 @@
       </div>
       <div class="stat-pill cash-pill">
         <span aria-hidden="true">💵</span>
-        <span id="city-cash">10 Billetes</span>
+        <span id="city-cash" title="Los Billetes sirven para acelerar el tren">10 Billetes</span>
       </div>
       <div class="stat-pill goal-pill">
         <span aria-hidden="true">🎁</span>
         <span id="goal">Premio: 0 / 50.000 €</span>
       </div>
-      <div class="stat-pill production-pill">
-        <span aria-hidden="true">📈</span>
-        <span id="production">0 €/s</span>
-      </div>
       <div class="stat-pill inventory-pill" id="barn-pill">
         <span aria-hidden="true">🏠</span>
-        <span id="inventory-total">Granero: 0 / 60</span>
+        <span id="inventory-total">Granero: 0 / 150</span>
       </div>
       <div class="stat-pill event-pill" id="event-pill" hidden>
         <span aria-hidden="true">⚡</span>
@@ -71,6 +88,7 @@
       <a href="#interaction-panel">🧺 Recoger</a>
       <a href="#animals-panel">🐔 Animales</a>
       <a href="#town-panel">🏘️ Tiendas</a>
+      <a href="#missions-panel" id="nav-missions-link">🎯 Misiones <span class="nav-badge" id="nav-missions-badge" hidden>0</span></a>
       <a href="#upgrades-panel">🧑‍🌾 Mejoras</a>
       <a href="#buy-plot">➕ Parcelas</a>
     </nav>
@@ -86,9 +104,12 @@
         </div>
         <div class="world-stage" id="world-stage">
           <canvas id="farm-canvas" role="img" aria-label="Granja tridimensional. Muévete con WASD o las flechas y pulsa E para interactuar."></canvas>
+          <div class="tutorial-context" id="tutorial-context" hidden>
+            <strong>💡 Consejo</strong>
+            <span id="tutorial-context-text"></span>
+          </div>
           <div class="world-label world-label-player">TÚ 🧑‍🌾</div>
           <div class="world-label world-label-market">VENTA 💰</div>
-          <div class="world-label world-label-worker" id="worker-label" hidden>OPERARIOS 1 🧑‍🌾</div>
           <div class="world-label world-label-tractor" id="tractor-label" hidden>TRACTOR DORADO 🚜</div>
           <div class="world-label world-label-customers" id="visitor-label" hidden>CLIENTES 🛍️</div>
           <div class="world-label world-label-town">PUEBLO → 🏘️</div>
@@ -111,6 +132,7 @@
             <a href="#interaction-panel" data-scroll-target="interaction-panel">🧺 Recoger</a>
             <a href="#animals-panel" data-scroll-target="animals-panel">🐔 Animales</a>
             <a href="#town-panel" data-scroll-target="town-panel">🏘️ Tiendas</a>
+            <a href="#missions-panel" data-scroll-target="missions-panel">🎯 Misiones</a>
             <a href="#upgrades-panel" data-scroll-target="upgrades-panel">🧑‍🌾 Mejoras</a>
             <a href="#buy-plot" data-scroll-target="buy-plot">➕ Comprar parcela</a>
           </nav>
@@ -143,7 +165,7 @@
           </div>
           <div class="seed-picker" id="seed-picker" aria-label="Elegir semilla"></div>
         </div>
-        <p class="tiny-note game-instructions">Estilo Farm Valley: camina cerca de parcelas, animales o tiendas para sembrar, recoger y vender automáticamente (o haz clic en los carteles / pulsa E).</p>
+        <p class="tiny-note game-instructions">Acércate a las parcelas para sembrar o cosechar; los animales se recogen por tandas con E o desde su cartel. Vende tus productos en el puesto.</p>
         <button class="buy-plot-button" id="buy-plot">
           <span class="button-icon" aria-hidden="true">➕</span>
           <span><strong>Comprar parcela</strong><small id="plot-price">50 €</small></span>
@@ -158,7 +180,7 @@
               <p class="eyebrow">Cacareo y alegría</p>
               <h2>Gallinero <span aria-hidden="true">🐔</span></h2>
             </div>
-            <div class="bulk-buy-bar" role="group" aria-label="Cantidad de compra">
+            <div class="bulk-buy-bar" role="group" aria-label="Cantidad de compra de animales">
               <button type="button" class="bulk-btn selected" data-bulk="1">x1</button>
               <button type="button" class="bulk-btn" data-bulk="5">x5</button>
               <button type="button" class="bulk-btn" data-bulk="10">x10</button>
@@ -179,7 +201,7 @@
           <button class="action-button chicken-button" id="buy-hen" aria-label="Comprar gallinas">
             <span aria-hidden="true">🐣</span> Comprar 1 gallina <strong>30 €</strong>
           </button>
-          <p class="tiny-note">Elige arriba x1, x5, x10 o MAX (30 € cada gallina). Cada gallina pone un huevo cada 5 segundos y cada huevo vale 20 €.</p>
+          <p class="tiny-note">Elige arriba x1, x5, x10 o MAX (30 € cada gallina). Cada gallina pone un huevo cada 8 segundos y cada huevo vale 20 €.</p>
         </section>
 
         <section class="panel livestock-panel" id="livestock-panel">
@@ -205,7 +227,7 @@
             </div>
             <button class="upgrade-button" id="buy-sheep" aria-label="Comprar una oveja por 130 euros">130 €</button>
           </article>
-          <p class="tiny-note">Cada vaca da leche cada 8 segundos y cada oveja produce lana cada 10 segundos. En el restaurante puedes cambiar una vaca por carne.</p>
+          <p class="tiny-note">El selector x1, x5, x10 o MAX de arriba también sirve para vacas y ovejas. Cada vaca produce leche cada 10 segundos y cada oveja lana cada 10 segundos. En el restaurante puedes cambiar una vaca por carne.</p>
         </section>
 
         <section class="panel orders-panel" id="orders-panel">
@@ -225,7 +247,8 @@
               <h2>Tiendas del pueblo <span aria-hidden="true">🏘️</span></h2>
             </div>
           </div>
-          <p class="town-instructions">Los operarios abastecen automáticamente las tiendas con sus productos. También puedes ir por el camino de la derecha y pulsar E para entregar productos a mano.</p>
+          <p class="town-instructions">Recoge tus productos y usa los pedidos de cada tienda para transformarlos en artículos y cobrar la recompensa.</p>
+          <div class="business-production-list" id="business-production-list"></div>
           <article class="business-row business-bakery">
             <span class="business-icon" aria-hidden="true">🥖</span>
             <div><strong>Panadería</strong><span id="bakery-status">Harina, pan y tartas: 0</span></div>
@@ -242,7 +265,7 @@
             <span class="business-icon" aria-hidden="true">💐</span>
             <div><strong>Floristería</strong><span id="florist-status">Ramos preparados: 0</span></div>
           </article>
-          <p class="tiny-note">Cereales, leche y huevos abastecen la panadería · alimentos y carne, el restaurante · lana, la tienda de ropa · las 9 flores (rosas, claveles, tulipanes, girasoles, lavanda, margaritas, orquídeas, lirios y amapolas), la floristería.</p>
+          <p class="tiny-note">Cereales, leche y huevos abastecen la panadería · alimentos y carne, el restaurante · lana y algodón, la tienda de ropa · las 9 flores (rosas, claveles, tulipanes, girasoles, lavanda, margaritas, orquídeas, lirios y amapolas), la floristería.</p>
         </section>
 
         <section class="panel missions-panel" id="missions-panel">
@@ -268,11 +291,12 @@
             <span>🛠️ <strong id="mat-tools">0</strong></span>
             <span>🪙 <strong id="mat-ingots">0</strong> lingotes</span>
           </div>
+          <p class="inventory-breakdown" id="inventory-breakdown" aria-live="polite">Granero vacío</p>
           <div class="township-grid">
             <article class="upgrade-card">
               <div class="upgrade-icon" aria-hidden="true">🏠</div>
               <div class="upgrade-info">
-                <strong>Granero (<span id="barn-cap-label">60</span> cap.)</strong>
+                <strong>Granero (<span id="barn-cap-label">150</span> cap.)</strong>
                 <span id="barn-upgrade-desc">Amplía +30 espacios con materiales del tren.</span>
               </div>
               <button class="upgrade-button" id="upgrade-barn-btn">2🧱 2🪟 3🛠️</button>
@@ -281,7 +305,7 @@
               <div class="upgrade-icon" aria-hidden="true">🚂</div>
               <div class="upgrade-info">
                 <strong>Estación de Tren</strong>
-                <span id="train-status">Carga mercancía para traer materiales de construcción.</span>
+                <span id="train-status">Completa la carga indicada y envía el tren. Los Billetes sirven para acelerar su regreso (2 por aceleración).</span>
               </div>
               <button class="upgrade-button" id="train-button">Enviar tren</button>
             </article>
@@ -298,6 +322,7 @@
               <div class="upgrade-info">
                 <strong>Viviendas (<span id="houses-count">1</span>)</strong>
                 <span>Cada vivienda suma +10 población y +10% valor de pedidos.</span>
+                <span id="demand-status">Demanda actual: Baja</span>
               </div>
               <button class="upgrade-button" id="buy-house">400 €</button>
             </article>
@@ -407,14 +432,6 @@
           </div>
           <div class="upgrade-list">
             <article class="upgrade-card">
-              <div class="upgrade-icon worker-icon" aria-hidden="true">🧑‍🌾</div>
-              <div class="upgrade-info">
-                <strong>Operarios</strong>
-                <span id="worker-description">Recogen cosechas, huevos, leche y lana, y abastecen las tiendas.</span>
-              </div>
-              <button class="upgrade-button" id="buy-workers" aria-label="Contratar un operario por 80 euros">80 €</button>
-            </article>
-            <article class="upgrade-card">
               <div class="upgrade-icon water-icon" aria-hidden="true">💧</div>
               <div class="upgrade-info">
                 <strong>Regador automático</strong>
@@ -439,7 +456,7 @@
               <button class="upgrade-button gold-button" id="prestige-button" disabled>Renacer</button>
             </article>
           </div>
-          <p class="tiny-note">Contrata hasta 10 operarios. Siembran el cultivo seleccionado en parcelas libres cuando hay dinero para semillas; el precio de cada contrato aumenta. No hay pagos reales.</p>
+          <p class="tiny-note">Tú decides qué sembrar, cuándo recoger y qué productos reservar para pedidos o para el tren. No hay pagos reales.</p>
         </section>
       </aside>
     </div>
@@ -458,12 +475,29 @@
     <footer>
       Hecho con <span aria-label="amor">💚</span> y un poquito de tierra.
       <span class="save-status" id="save-status" role="status">Progreso guardado en este dispositivo.</span>
-      <button type="button" class="bulk-btn" id="export-save-btn" style="margin-left:0.5rem;border:1px solid #3d7d34;">💾 Exportar</button>
+      <button type="button" class="bulk-btn" id="cloud-save-btn" hidden style="margin-left:0.5rem;border:1px solid #2563eb;">☁️ Guardar nube</button>
+      <button type="button" class="bulk-btn" id="export-save-btn" style="margin-left:0.35rem;border:1px solid #3d7d34;">💾 Exportar</button>
       <button type="button" class="bulk-btn" id="import-save-btn" style="margin-left:0.35rem;border:1px solid #3d7d34;">📂 Importar</button>
       <input type="file" id="import-save-file" accept=".json" hidden>
       <button type="button" class="bulk-btn" id="reset-save-btn" style="margin-left:0.35rem;border:1px solid #8a5a2b;">🔄 Reiniciar (500 €)</button>
+      <button type="button" class="bulk-btn" id="tutorial-help-btn" style="margin-left:0.35rem;border:1px solid #4f7d45;">❓ Cómo jugar</button>
     </footer>
   </main>
+
+  <div class="modal-backdrop" id="tutorial-modal" hidden>
+    <section class="auth-modal tutorial-modal" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+      <div class="auth-header">
+        <h2 id="tutorial-title">🌱 Bienvenido a La Granjita Feliz</h2>
+        <button type="button" class="auth-close" id="tutorial-close" aria-label="Cerrar tutorial">✕</button>
+      </div>
+      <div class="tutorial-progress" id="tutorial-progress" aria-label="Progreso del tutorial"></div>
+      <p class="tutorial-step-text" id="tutorial-step-text"></p>
+      <div class="tutorial-actions">
+        <button type="button" class="bulk-btn" id="tutorial-skip">Saltar tutorial</button>
+        <button type="button" class="action-button" id="tutorial-next">Siguiente</button>
+      </div>
+    </section>
+  </div>
 
   <div class="modal-backdrop" id="auth-modal" hidden>
     <section class="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
@@ -481,7 +515,11 @@
         </svg>
         <span>Continuar con Google</span>
       </button>
+<<<<<<< HEAD
       <div class="auth-divider" aria-hidden="true"><span>o con correo</span></div>
+=======
+      <div class="auth-divider" aria-hidden="true"><span>o con correo electrónico</span></div>
+>>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
       <div class="auth-tabs" role="tablist">
         <button type="button" class="auth-tab selected" id="tab-login" role="tab" aria-selected="true">Entrar a perfil</button>
         <button type="button" class="auth-tab" id="tab-register" role="tab" aria-selected="false">Nuevo perfil</button>
@@ -519,6 +557,7 @@
         <span>⚪ Plata: <strong id="ore-silver">0</strong></span>
         <span>🟡 Oro: <strong id="ore-gold">0</strong></span>
       </div>
+      <p class="tiny-note" id="mine-purpose">Pica rocas para conseguir cobre, plata y oro. Usa cobre + plata o 1 oro para fundir lingotes; cada lingote aumenta permanentemente la velocidad de los cultivos un 15%.</p>
       <div class="mine-grid" id="mine-grid"></div>
       <div class="auth-actions">
         <button type="button" class="action-button" id="smelt-ingot-btn">🔥 Fundir lingote (+15% velocidad)</button>
@@ -538,9 +577,11 @@
         <span>Puntos: <strong id="m3-score">0</strong> / 120</span>
         <span>Movimientos: <strong id="m3-moves">12</strong></span>
       </div>
+      <p class="tiny-note" id="m3-reward-info">Objetivo: consigue 120 puntos. La victoria recompensa 1.500 €, 2 ladrillos, 2 cristales, 5 Billetes y 60 XP para subir de nivel.</p>
       <div class="match3-board" id="match3-board"></div>
       <div class="auth-actions">
         <button type="button" class="action-button" id="m3-restart-btn">🔄 Nueva partida</button>
+        <button type="button" class="bulk-btn" id="m3-speed-btn">⚡ Rápido</button>
         <span class="tiny-note" id="m3-status">Intercambia 2 fichas vecinas para alinear 3 iguales.</span>
       </div>
     </section>
@@ -551,8 +592,12 @@
   <script src="supabase-config.js"></script>
   <script src="/api/config.js"></script>
   <script src="js/supabase.js"></script>
-  <script src="js/data.js?v=22"></script>
+  <script src="js/data.js?v=23"></script>
   <script src="js/math3d.js?v=22"></script>
+<<<<<<< HEAD
   <script src="script.js?v=25"></script>
+=======
+  <script src="script.js?v=46"></script>
+>>>>>>> bf3f46996588b5aa161452f499471aa51feb7b05
 </body>
 </html>
