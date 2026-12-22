@@ -1505,8 +1505,24 @@
     return Math.max(0, state.township.houses - 1);
   }
 
+  // Un ingrediente solo se puede pedir si el jugador ya puede producirlo.
+  function isIngredientUnlocked(key) {
+    if (CROPS[key]) return isCropUnlocked(key);
+    const animal = { eggs: "hen", lana: "sheep", leche: "cow", carne: "cow", cow: "cow" }[key];
+    return Boolean(animal) && state.township.level >= ANIMAL_UNLOCK_LEVEL[animal];
+  }
+
+  function canProduceOrderProduct(productKey) {
+    const { kind } = ORDER_PRODUCT_META[productKey];
+    return SHOP_RECIPES[kind].some(recipe =>
+      state.township.level >= (recipe.unlockLevel || 1) &&
+      productionProductKey(kind, recipe) === productKey &&
+      Object.keys(recipe.items).every(isIngredientUnlocked)
+    );
+  }
+
   function createOrder() {
-    const unlockedPool = ORDER_KEYS.filter(k => !CROPS[k] || isCropUnlocked(k));
+    const unlockedPool = ORDER_KEYS.filter(isIngredientUnlocked);
     const pool = unlockedPool.length ? unlockedPool : ["verduras", "eggs"];
     const customer = ORDER_CUSTOMERS[Math.floor(Math.random() * ORDER_CUSTOMERS.length)];
     const demand = populationDemand();
@@ -1518,7 +1534,7 @@
     const items = [];
     const includeProduct = state.township.level >= 2 && Math.random() < 0.35;
     if (includeProduct) {
-      const productKeys = Object.keys(ORDER_PRODUCT_META);
+      const productKeys = Object.keys(ORDER_PRODUCT_META).filter(canProduceOrderProduct);
       const key = productKeys[Math.floor(Math.random() * productKeys.length)];
       items.push({
         key,
@@ -2134,59 +2150,193 @@
     saveGame();
   }
 
+  // Materiales del sombreador principal
+  const MAT = { plain: 0, grass: 1, river: 2, sea: 3, mountain: 4, cloud: 5, glow: 6, dirt: 7, waterfall: 8, roof: 9, wall: 10 };
+  const LIGHT_DIR = normalize([-0.45, 0.85, 0.5]);
+  const SHADOW_HALF_SIZE = 44;
+  const MAX_SHADOW_CASTERS = 4000;
+  let currentMaterial = 0;
+  let boundMesh = null;
+  let shadow = null;
+  let skyProgram = null;
+  let slowFrameScore = 0;
+  let lastRenderAt = 0;
+  let nightLights = false;
+
+  function linkProgram(vertexSource, fragmentSource) {
+    const linked = gl.createProgram();
+    gl.attachShader(linked, compileShader(gl.VERTEX_SHADER, vertexSource));
+    gl.attachShader(linked, compileShader(gl.FRAGMENT_SHADER, fragmentSource));
+    gl.bindAttribLocation(linked, 0, "aPosition");
+    gl.bindAttribLocation(linked, 1, "aNormal");
+    gl.linkProgram(linked);
+    if (!gl.getProgramParameter(linked, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(linked) || "No se pudo iniciar el programa gráfico.");
+    }
+    return linked;
+  }
+
   function initializeWebGL() {
     const context = elements.canvas.getContext("webgl", { antialias: true, alpha: false });
     if (!context) throw new Error("WebGL no está disponible.");
     gl = context;
+    const highp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+    const hasHighp = Boolean(highp && highp.precision > 0);
+    const isTouch = window.matchMedia("(pointer: coarse)").matches;
+    const shadowSize = Math.min(isTouch ? 1024 : 2048, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_TEXTURE_SIZE));
+    const precision = `precision ${hasHighp ? "highp" : "mediump"} float;`;
     const vertexSource = `
       attribute vec3 aPosition;
       attribute vec3 aNormal;
       uniform mat4 uViewProjection;
       uniform mat4 uModel;
+      uniform mat4 uShadowMatrix;
       varying vec3 vNormal;
+      varying vec3 vWorld;
+      varying vec3 vLocal;
+      varying vec2 vScale;
+      varying vec3 vShadow;
       varying float vDist;
       void main() {
         vec4 worldPos = uModel * vec4(aPosition, 1.0);
-        vec4 clipPos = uViewProjection * worldPos;
-        gl_Position = clipPos;
-        vNormal = normalize(mat3(uModel) * aNormal);
-        vDist = clipPos.w;
+        gl_Position = uViewProjection * worldPos;
+        vec3 scale2 = vec3(dot(uModel[0], uModel[0]), dot(uModel[1], uModel[1]), dot(uModel[2], uModel[2]));
+        vNormal = normalize(mat3(uModel) * (aNormal / scale2));
+        vWorld = worldPos.xyz;
+        vLocal = aPosition;
+        vScale = sqrt(scale2.xz);
+        vShadow = (uShadowMatrix * vec4(worldPos.xyz + vNormal * 0.06, 1.0)).xyz * 0.5 + 0.5;
+        vDist = gl_Position.w;
       }
     `;
     const fragmentSource = `
-      precision mediump float;
+      ${precision}
       uniform vec3 uColor;
       uniform vec3 uFogColor;
       uniform vec3 uLightTint;
+      uniform vec3 uEye;
+      uniform float uSun;
+      uniform float uTime;
+      uniform float uMaterial;
+      uniform float uShadowOn;
+      uniform sampler2D uShadowMap;
       varying vec3 vNormal;
+      varying vec3 vWorld;
+      varying vec3 vLocal;
+      varying vec2 vScale;
+      varying vec3 vShadow;
       varying float vDist;
+      const vec3 SUN = vec3(${LIGHT_DIR.map(n => n.toFixed(5)).join(", ")});
+
+      float hash(vec2 p) {
+        vec3 q = fract(vec3(p.xyx) * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      float shadowTap(vec2 uv) {
+        float depth = dot(texture2D(uShadowMap, uv), vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
+        return step(vShadow.z - 0.0016, depth);
+      }
+      float sunlight() {
+        if (uShadowOn < 0.5) return 1.0;
+        vec2 edge = min(vShadow.xy, 1.0 - vShadow.xy);
+        float inside = smoothstep(0.0, 0.04, min(edge.x, edge.y));
+        if (inside <= 0.0) return 1.0;
+        float t = ${(1 / shadowSize).toFixed(8)};
+        float sum = 0.0;
+        ${isTouch
+          ? "sum = (shadowTap(vShadow.xy + vec2(-t, -t) * 0.6) + shadowTap(vShadow.xy + vec2(t, -t) * 0.6) + shadowTap(vShadow.xy + vec2(-t, t) * 0.6) + shadowTap(vShadow.xy + vec2(t, t) * 0.6)) / 4.0;"
+          : "for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) sum += shadowTap(vShadow.xy + vec2(float(x), float(y)) * t); sum /= 9.0;"}
+        return mix(1.0, sum, inside);
+      }
       void main() {
-        vec3 lightDirection = normalize(vec3(-0.45, 0.85, 0.5));
-        float light = 0.58 + 0.42 * max(dot(normalize(vNormal), lightDirection), 0.0);
-        vec3 lit = uColor * light * uLightTint;
-        float fog = clamp((vDist - 58.0) / 115.0, 0.0, 0.62);
+        vec3 normal = normalize(vNormal);
+        vec3 base = uColor;
+        vec2 p = vWorld.xz;
+        float far = smoothstep(45.0, 110.0, vDist);
+        float shade = sunlight();
+        vec3 lit;
+
+        if (uMaterial > 4.5 && uMaterial < 5.5) {
+          lit = base * mix(vec3(0.8, 0.86, 0.95), vec3(1.04), smoothstep(-0.7, 0.5, normal.y)) * uLightTint;
+        } else if (uMaterial > 5.5 && uMaterial < 6.5) {
+          lit = base;
+        } else if (uMaterial > 1.5 && uMaterial < 3.5) {
+          bool sea = uMaterial > 2.5;
+          vec2 flow = sea ? vec2(uTime * 0.25, -uTime * 0.35) : vec2(0.0, -uTime * 1.1);
+          vec2 q = p + flow;
+          float w1 = noise(q * vec2(1.3, 0.8));
+          float w2 = noise(q * vec2(2.9, 2.1) + 7.0 - flow * 0.6);
+          float waves = w1 * 0.6 + w2 * 0.4;
+          vec3 wn = normalize(vec3((w1 - 0.5) * 0.55, 1.0, (w2 - 0.5) * 0.55));
+          vec3 view = normalize(uEye - vWorld);
+          float shore = sea ? (vLocal.z + 0.5) * vScale.y : (0.5 - abs(vLocal.x)) * vScale.x;
+          float depth = smoothstep(0.0, sea ? 9.0 : 1.2, shore);
+          vec3 water = mix(base * 1.25 + vec3(0.1, 0.14, 0.04), base * 0.82, depth);
+          water *= 0.88 + waves * 0.26;
+          water = mix(water, uFogColor, 0.12 + 0.4 * pow(1.0 - max(dot(wn, view), 0.0), 3.0));
+          water *= (0.72 + 0.28 * shade);
+          float glint = pow(max(dot(wn, normalize(SUN + view)), 0.0), 90.0) * uSun * shade;
+          float foamLine = (sea ? 0.55 : 0.2) + 0.3 * w2 + (sea ? 0.35 * sin(uTime * 0.9 + p.x * 0.25) : 0.0);
+          float foam = (1.0 - smoothstep(foamLine - 0.18, foamLine + 0.08, shore)) * 0.75;
+          foam = max(foam, smoothstep(0.74, 0.86, waves) * 0.35 * (1.0 - far));
+          lit = mix(water, vec3(0.94, 0.98, 1.0), foam) * uLightTint + glint * vec3(0.55, 0.52, 0.42);
+        } else {
+          if (uMaterial > 9.5) {
+            float plank = smoothstep(0.84, 0.95, fract(vWorld.y * 3.4)) * (1.0 - abs(normal.y)) * (1.0 - far);
+            base *= 1.0 - plank * 0.13;
+          } else if (uMaterial > 8.5) {
+            float row = vWorld.y * 5.5;
+            float column = (abs(normal.x) > abs(normal.z) ? vWorld.z : vWorld.x) * 2.4 + floor(row) * 0.5;
+            float gap = smoothstep(0.7, 1.0, fract(row)) * 0.24 + smoothstep(0.88, 1.0, fract(column)) * 0.12;
+            float tone = hash(vec2(floor(column), floor(row))) * 0.14;
+            base *= 1.0 + (tone - gap) * (1.0 - far);
+          } else if (uMaterial > 7.5) {
+            float fall = noise(vec2(vWorld.x * 3.2, vWorld.y * 0.9 + uTime * 5.0));
+            base = mix(base, vec3(0.95, 0.99, 1.0), smoothstep(0.35, 0.75, fall));
+          } else if (uMaterial > 6.5) {
+            float grain = noise(p * 1.4) * 0.6 + noise(p * 6.0) * 0.4 * (1.0 - far);
+            base *= 0.88 + grain * 0.24;
+          } else if (uMaterial > 3.5) {
+            float n = noise(vWorld.xy * 0.55 + vWorld.z * 0.37);
+            float h = vLocal.y;
+            vec3 rock = base * (0.82 + 0.36 * n);
+            vec3 meadow = vec3(0.33, 0.53, 0.29) * (0.88 + 0.24 * n);
+            base = mix(meadow, rock, smoothstep(0.1, 0.34, h + (n - 0.5) * 0.16));
+            base = mix(base, vec3(0.96, 0.98, 1.0), smoothstep(0.56, 0.62, h + (n - 0.5) * 0.2 + normal.y * 0.06));
+          } else if (uMaterial > 0.5) {
+            float broad = noise(p * 0.11) * 0.6 + noise(p * 0.37 + 11.0) * 0.4;
+            float blades = noise(p * vec2(5.5, 3.6)) * 0.6 + noise(p * vec2(13.0, 8.0)) * 0.4;
+            base = mix(base * vec3(0.84, 0.92, 0.82), base * vec3(1.16, 1.06, 0.96), broad);
+            base *= 1.0 + (blades - 0.5) * 0.26 * (1.0 - far);
+            float cloudShade = smoothstep(0.55, 0.8, noise(p * 0.045 + vec2(uTime * 0.035, 0.0)));
+            shade *= 1.0 - 0.28 * cloudShade;
+          }
+          float sun = max(dot(normal, SUN), 0.0) * shade * uSun;
+          vec3 ambient = mix(vec3(0.5, 0.48, 0.45), vec3(0.58, 0.64, 0.72), normal.y * 0.5 + 0.5);
+          lit = base * (ambient + sun * vec3(0.56, 0.52, 0.43)) * uLightTint;
+        }
+        float fog = clamp((vDist - 60.0) / 125.0, 0.0, 0.94);
         gl_FragColor = vec4(mix(lit, uFogColor, fog), 1.0);
       }
     `;
-    const vertexShader = compileShader(gl.VERTEX_SHADER, vertexSource);
-    const fragmentShader = compileShader(gl.FRAGMENT_SHADER, fragmentSource);
-    program = gl.createProgram();
-    gl.attachShader(program, vertexShader);
-    gl.attachShader(program, fragmentShader);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(program) || "No se pudo iniciar el programa gráfico.");
-    }
-    gl.useProgram(program);
-    locations = {
-      position: gl.getAttribLocation(program, "aPosition"),
-      normal: gl.getAttribLocation(program, "aNormal"),
-      viewProjection: gl.getUniformLocation(program, "uViewProjection"),
-      model: gl.getUniformLocation(program, "uModel"),
-      color: gl.getUniformLocation(program, "uColor"),
-      fogColor: gl.getUniformLocation(program, "uFogColor"),
-      lightTint: gl.getUniformLocation(program, "uLightTint")
-    };
+    program = linkProgram(vertexSource, fragmentSource);
+    locations = { position: 0, normal: 1 };
+    [
+      ["viewProjection", "uViewProjection"], ["model", "uModel"], ["color", "uColor"],
+      ["fogColor", "uFogColor"], ["lightTint", "uLightTint"], ["eye", "uEye"], ["sun", "uSun"],
+      ["time", "uTime"], ["material", "uMaterial"], ["shadowOn", "uShadowOn"],
+      ["shadowMap", "uShadowMap"], ["shadowMatrix", "uShadowMatrix"]
+    ].forEach(([key, name]) => { locations[key] = gl.getUniformLocation(program, name); });
+    gl.enableVertexAttribArray(0);
+    gl.enableVertexAttribArray(1);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
@@ -2194,8 +2344,151 @@
     meshes = {
       box: createBoxMesh(),
       sphere: createSphereMesh(12, 16),
-      cone: createConeMesh(6)
+      cone: createConeMesh(6),
+      mountains: [1, 2, 3].map(createMountainMesh),
+      hipRoof: createRoofMesh(0.24),
+      gableRoof: createRoofMesh(0.5),
+      pyramid: createRoofMesh(0),
+      pine: createConeMesh(10),
+      cylinder: createCylinderMesh(12, false),
+      wheel: createCylinderMesh(14, true)
     };
+    meshes.scenery = createScenery();
+    initializeSky();
+    shadow = hasHighp ? createShadowMap(shadowSize) : null;
+  }
+
+  function initializeSky() {
+    const linked = linkProgram(`
+      attribute vec3 aPosition;
+      varying float vHeight;
+      void main() {
+        vHeight = aPosition.y;
+        gl_Position = vec4(aPosition.xy * 2.0, 0.0, 1.0);
+      }
+    `, `
+      precision mediump float;
+      uniform vec3 uHorizon;
+      uniform vec3 uZenith;
+      varying float vHeight;
+      void main() {
+        gl_FragColor = vec4(mix(uHorizon, uZenith, smoothstep(0.18, 0.55, vHeight)), 1.0);
+      }
+    `);
+    skyProgram = {
+      program: linked,
+      horizon: gl.getUniformLocation(linked, "uHorizon"),
+      zenith: gl.getUniformLocation(linked, "uZenith"),
+      quad: createMesh([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2, 0, 2, 3])
+    };
+  }
+
+  function drawSky(horizon, zenith) {
+    gl.useProgram(skyProgram.program);
+    gl.uniform3fv(skyProgram.horizon, horizon);
+    gl.uniform3fv(skyProgram.zenith, zenith);
+    gl.disable(gl.DEPTH_TEST);
+    bindMesh(skyProgram.quad);
+    gl.drawElements(gl.TRIANGLES, skyProgram.quad.count, gl.UNSIGNED_SHORT, 0);
+    gl.enable(gl.DEPTH_TEST);
+  }
+
+  function createShadowMap(size) {
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const depthBuffer = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depthBuffer);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, size, size);
+    const framebuffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthBuffer);
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!complete) return null;
+    const linked = linkProgram(`
+      attribute vec3 aPosition;
+      uniform mat4 uShadowMatrix;
+      uniform mat4 uModel;
+      void main() { gl_Position = uShadowMatrix * uModel * vec4(aPosition, 1.0); }
+    `, `
+      precision highp float;
+      void main() {
+        vec4 encoded = fract(gl_FragCoord.z * vec4(1.0, 255.0, 65025.0, 16581375.0));
+        encoded -= encoded.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
+        gl_FragColor = encoded;
+      }
+    `);
+    return {
+      size, texture, framebuffer,
+      program: linked,
+      matrixLocation: gl.getUniformLocation(linked, "uShadowMatrix"),
+      modelLocation: gl.getUniformLocation(linked, "uModel"),
+      matrix: new Float32Array(16),
+      casterMeshes: [],
+      casterModels: new Float32Array(MAX_SHADOW_CASTERS * 16),
+      frame: 0,
+      ready: false
+    };
+  }
+
+  // Dibuja el mapa de sombras con los objetos del fotograma anterior.
+  function renderShadowMap(focusX, focusZ) {
+    if (!shadow) return;
+    const casterCount = shadow.casterMeshes.length;
+    shadow.frame += 1;
+    if (casterCount && (!shadow.ready || shadow.frame % 2 === 0)) {
+      const step = 4;
+      const cx = Math.round(focusX / step) * step;
+      const cz = Math.round(focusZ / step) * step;
+      const view = lookAtMatrix([cx + LIGHT_DIR[0] * 80, LIGHT_DIR[1] * 80, cz + LIGHT_DIR[2] * 80], [cx, 0, cz]);
+      const ortho = new Float32Array(16);
+      ortho[0] = 1 / SHADOW_HALF_SIZE;
+      ortho[5] = 1 / SHADOW_HALF_SIZE;
+      ortho[10] = -2 / 150;
+      ortho[14] = -(155 + 5) / 150;
+      ortho[15] = 1;
+      shadow.matrix = multiplyMatrices(ortho, view);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shadow.framebuffer);
+      gl.viewport(0, 0, shadow.size, shadow.size);
+      gl.clearColor(1, 1, 1, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(shadow.program);
+      gl.uniformMatrix4fv(shadow.matrixLocation, false, shadow.matrix);
+      for (let i = 0; i < casterCount; i += 1) {
+        const mesh = shadow.casterMeshes[i];
+        bindMesh(mesh);
+        gl.uniformMatrix4fv(shadow.modelLocation, false, shadow.casterModels.subarray(i * 16, i * 16 + 16));
+        gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, elements.canvas.width, elements.canvas.height);
+      shadow.ready = true;
+    }
+    shadow.casterMeshes.length = 0;
+  }
+
+  // En equipos lentos se quitan las sombras para mantener la fluidez.
+  function monitorFrameRate(now) {
+    const delta = now - lastRenderAt;
+    lastRenderAt = now;
+    if (!shadow || now < 6000 || delta <= 0 || delta > 1000) return;
+    slowFrameScore = Math.max(0, slowFrameScore + (delta > 38 ? delta / 38 : -1));
+    if (slowFrameScore > 90) {
+      gl.deleteFramebuffer(shadow.framebuffer);
+      gl.deleteTexture(shadow.texture);
+      shadow = null;
+    }
+  }
+
+  function setMaterial(material) {
+    currentMaterial = material;
+    gl.uniform1f(locations.material, material);
   }
 
   function compileShader(type, source) {
@@ -2218,7 +2511,8 @@
     const indexBuffer = gl.createBuffer();
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
-    return { positionBuffer, normalBuffer, indexBuffer, count: indices.length };
+    boundMesh = null;
+    return { positionBuffer, normalBuffer, indexBuffer, count: indices.length, source: { vertices, normals, indices } };
   }
 
   function createBoxMesh() {
@@ -2263,7 +2557,7 @@
       for (let segment = 0; segment < segments; segment += 1) {
         const first = ring * (segments + 1) + segment;
         const second = first + segments + 1;
-        indices.push(first, second, first + 1, second, second + 1, first + 1);
+        indices.push(first, first + 1, second, second, first + 1, second + 1);
       }
     }
     return createMesh(vertices, normals, indices);
@@ -2291,6 +2585,205 @@
       indices.push(baseStart, baseStart + 2, baseStart + 1);
     }
     return createMesh(vertices, normals, indices);
+  }
+
+  // Montaña de base circular (radio 0.5) y altura 1, con crestas irregulares.
+  function createMountainMesh(seed) {
+    const rings = 7;
+    const segments = 22;
+    const random = (a, b) => {
+      const value = Math.sin(a * 127.1 + b * 311.7 + seed * 74.7) * 43758.5453;
+      return value - Math.floor(value);
+    };
+    const point = (ring, segment) => {
+      const index = segment % segments;
+      const t = ring / rings;
+      if (ring === 0) return [0, 1, 0];
+      const angle = index * Math.PI * 2 / segments;
+      const ridge = Math.sin(angle * 5 + seed * 2) * 0.5 + (random(ring, index) - 0.5);
+      const radius = 0.5 * t * (1 + (random(index, ring + 9) - 0.5) * 0.18);
+      const height = ring === rings ? 0 : Math.pow(1 - t, 1.2) + ridge * 0.13 * Math.sin(t * Math.PI);
+      return [Math.cos(angle) * radius, Math.max(0, height), Math.sin(angle) * radius];
+    };
+    const vertices = [];
+    const normals = [];
+    const indices = [];
+    const addTriangle = (a, b, c) => {
+      const normal = normalize(cross(
+        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+        [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
+      ));
+      const start = vertices.length / 3;
+      vertices.push(...a, ...b, ...c);
+      normals.push(...normal, ...normal, ...normal);
+      indices.push(start, start + 1, start + 2);
+    };
+    for (let ring = 0; ring < rings; ring += 1) {
+      for (let segment = 0; segment < segments; segment += 1) {
+        const a = point(ring, segment);
+        const b = point(ring, segment + 1);
+        const c = point(ring + 1, segment);
+        const d = point(ring + 1, segment + 1);
+        if (ring > 0) addTriangle(a, b, c);
+        addTriangle(b, d, c);
+      }
+    }
+    return createMesh(vertices, normals, indices);
+  }
+
+  // Tejado de base cuadrada; ridge es la mitad del largo de la cumbrera.
+  function createRoofMesh(ridge) {
+    const a = [-0.5, -0.5, -0.5], b = [0.5, -0.5, -0.5], c = [0.5, -0.5, 0.5], d = [-0.5, -0.5, 0.5];
+    const back = [0, 0.5, -ridge], front = [0, 0.5, ridge];
+    const triangles = [[a, c, b], [a, d, c], [d, front, c], [b, back, a], [c, front, b], [front, back, b], [a, back, d], [back, front, d]];
+    const vertices = [];
+    const normals = [];
+    const indices = [];
+    triangles.forEach(points => {
+      const [p, q, r] = points;
+      let normal = cross([q[0] - p[0], q[1] - p[1], q[2] - p[2]], [r[0] - p[0], r[1] - p[1], r[2] - p[2]]);
+      if (Math.hypot(...normal) < 0.0001) return;
+      normal = normalize(normal);
+      const center = [(p[0] + q[0] + r[0]) / 3, (p[1] + q[1] + r[1]) / 3 + 0.3, (p[2] + q[2] + r[2]) / 3];
+      const outward = dot(normal, center) >= 0;
+      const ordered = outward ? points : [p, r, q];
+      if (!outward) normal = normal.map(n => -n);
+      const start = vertices.length / 3;
+      ordered.forEach(point => {
+        vertices.push(...point);
+        normals.push(...normal);
+      });
+      indices.push(start, start + 1, start + 2);
+    });
+    return createMesh(vertices, normals, indices);
+  }
+
+  // Cilindro vertical, o rueda con el eje en Z.
+  function createCylinderMesh(segments, axisZ) {
+    const vertices = [];
+    const normals = [];
+    const indices = [];
+    const orient = ([px, py, pz]) => (axisZ ? [px, -pz, py] : [px, py, pz]);
+    const add = (position, normal) => {
+      vertices.push(...orient(position));
+      normals.push(...orient(normal));
+      return vertices.length / 3 - 1;
+    };
+    for (let segment = 0; segment < segments; segment += 1) {
+      const from = segment * Math.PI * 2 / segments;
+      const to = (segment + 1) * Math.PI * 2 / segments;
+      const a = [Math.cos(from), 0, Math.sin(from)];
+      const b = [Math.cos(to), 0, Math.sin(to)];
+      const lowA = add([a[0] / 2, -0.5, a[2] / 2], a);
+      const lowB = add([b[0] / 2, -0.5, b[2] / 2], b);
+      const highA = add([a[0] / 2, 0.5, a[2] / 2], a);
+      const highB = add([b[0] / 2, 0.5, b[2] / 2], b);
+      indices.push(lowA, highA, lowB, highA, highB, lowB);
+      [1, -1].forEach(side => {
+        const center = add([0, side / 2, 0], [0, side, 0]);
+        const first = add([a[0] / 2, side / 2, a[2] / 2], [0, side, 0]);
+        const second = add([b[0] / 2, side / 2, b[2] / 2], [0, side, 0]);
+        if (side > 0) indices.push(center, second, first);
+        else indices.push(center, first, second);
+      });
+    }
+    return createMesh(vertices, normals, indices);
+  }
+
+  // Une muchas piezas del mismo color en una sola malla para dibujarlas de una vez.
+  function mergeParts(parts) {
+    const vertices = [];
+    const normals = [];
+    const indices = [];
+    parts.forEach(([mesh, x, y, z, sx, sy, sz, angle = 0]) => {
+      const { vertices: v, normals: n, indices: idx } = mesh.source;
+      const c = Math.cos(angle);
+      const s = Math.sin(angle);
+      const start = vertices.length / 3;
+      for (let i = 0; i < v.length; i += 3) {
+        const px = v[i] * sx, pz = v[i + 2] * sz;
+        vertices.push(px * c + pz * s + x, v[i + 1] * sy + y, -px * s + pz * c + z);
+        const normal = normalize([n[i] / sx, n[i + 1] / sy, n[i + 2] / sz]);
+        normals.push(normal[0] * c + normal[2] * s, normal[1], -normal[0] * s + normal[2] * c);
+      }
+      idx.forEach(i => indices.push(i + start));
+    });
+    return createMesh(vertices, normals, indices);
+  }
+
+  // Bosque, arbustos, flores y rocas decorativas fuera de las zonas de juego.
+  function createScenery() {
+    const leaf = createSphereMesh(6, 8);
+    const pebble = createSphereMesh(4, 6);
+    const buildGroup = (seed, zones) => {
+      let value = seed;
+      const random = () => {
+        value = (value * 16807) % 2147483647;
+        return value / 2147483647;
+      };
+      const layers = new Map();
+      const add = (color, ...part) => {
+        const key = color.join(",");
+        if (!layers.has(key)) layers.set(key, { color, parts: [] });
+        layers.get(key).parts.push(part);
+      };
+      zones.forEach(({ x0, x1, z0, z1, trees = 0, bushes = 0, flowers = 0, rocks = 0 }) => {
+        const spot = () => [x0 + random() * (x1 - x0), z0 + random() * (z1 - z0)];
+        for (let i = 0; i < trees; i += 1) {
+          const [x, z] = spot();
+          const s = 0.95 + random() * 0.65;
+          const turn = random() * 3;
+          add([0.42, 0.27, 0.16], meshes.cylinder, x, 0.45 * s, z, 0.26 * s, 1.1 * s, 0.26 * s);
+          if (random() < 0.62) {
+            add([0.13, 0.42, 0.24], meshes.pine, x, 1.2 * s, z, 1.7 * s, 1.3 * s, 1.7 * s, turn);
+            add([0.17, 0.5, 0.27], meshes.pine, x, 1.95 * s, z, 1.3 * s, 1.15 * s, 1.3 * s, turn + 0.4);
+            add([0.22, 0.58, 0.3], meshes.pine, x, 2.65 * s, z, 0.88 * s, 1.05 * s, 0.88 * s, turn + 0.8);
+          } else {
+            add([0.22, 0.54, 0.24], leaf, x, 1.55 * s, z, 1.5 * s, 1.35 * s, 1.5 * s, turn);
+            add([0.32, 0.65, 0.28], leaf, x - 0.35 * s, 1.95 * s, z + 0.2 * s, 1.0 * s, 0.9 * s, 1.0 * s, turn);
+          }
+        }
+        for (let i = 0; i < bushes; i += 1) {
+          const [x, z] = spot();
+          const s = 0.6 + random() * 0.5;
+          add([0.32, 0.65, 0.28], leaf, x, 0.18 * s, z, 1.0 * s, 0.75 * s, 0.9 * s);
+          add([0.22, 0.54, 0.24], leaf, x + 0.42 * s, 0.12 * s, z + 0.12 * s, 0.7 * s, 0.55 * s, 0.7 * s);
+        }
+        for (let i = 0; i < flowers; i += 1) {
+          const [x, z] = spot();
+          const petal = [[0.98, 0.82, 0.25], [0.96, 0.96, 0.98], [0.94, 0.45, 0.62], [0.62, 0.5, 0.9]][Math.floor(random() * 4)];
+          for (let k = 0; k < 4; k += 1) {
+            add(petal, pebble, x + (random() - 0.5) * 1.1, 0.06 + random() * 0.08, z + (random() - 0.5) * 1.1, 0.2, 0.14, 0.2);
+          }
+        }
+        for (let i = 0; i < rocks; i += 1) {
+          const [x, z] = spot();
+          const s = 0.3 + random() * 0.4;
+          add([0.6, 0.6, 0.58], pebble, x, 0, z, 1.1 * s, 0.75 * s, 0.9 * s, random() * 3);
+        }
+      });
+      return [...layers.values()].map(layer => ({ color: layer.color, mesh: mergeParts(layer.parts) }));
+    };
+    return {
+      north: buildGroup(41, [
+        { x0: -52, x1: -36, z0: -25, z1: -20, trees: 13, bushes: 4 },
+        { x0: -19, x1: -14.5, z0: -25, z1: -22, trees: 4, bushes: 2 },
+        { x0: -7, x1: 14, z0: -24.5, z1: -21, trees: 15, bushes: 6, rocks: 4 },
+        { x0: 26, x1: 64, z0: -25, z1: -20.5, trees: 26, bushes: 8, rocks: 5 }
+      ]),
+      fixed: buildGroup(97, [
+        { x0: -50, x1: -18, z0: 18, z1: 25.5, trees: 17, bushes: 8, flowers: 14, rocks: 4 },
+        { x0: -46, x1: -34, z0: -13, z1: 15, trees: 7, bushes: 6, flowers: 9 },
+        { x0: 35, x1: 64, z0: 17.5, z1: 25.5, trees: 17, bushes: 7, flowers: 10 },
+        { x0: 61, x1: 72, z0: -17, z1: 17, trees: 14, bushes: 6 },
+        { x0: -13.2, x1: -12.7, z0: -11, z1: -1.8, rocks: 5 },
+        { x0: -9.2, x1: -8.7, z0: -11, z1: -1.8, rocks: 5, flowers: 3 },
+        { x0: -9.2, x1: -8.5, z0: 2.2, z1: 10.4, rocks: 5, flowers: 4 },
+        { x0: -13.2, x1: -12.7, z0: 20.5, z1: 26, rocks: 4 },
+        { x0: 16.2, x1: 19.8, z0: 2.8, z1: 14.5, bushes: 4, flowers: 9 },
+        { x0: 16.2, x1: 19.8, z0: -14.5, z1: -2.8, bushes: 4, flowers: 9 }
+      ])
+    };
   }
 
   function multiplyMatrices(a, b) {
@@ -2361,21 +2854,148 @@
     ]);
   }
 
+  function bindMesh(mesh) {
+    if (boundMesh === mesh) return;
+    boundMesh = mesh;
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positionBuffer);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normalBuffer);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
+  }
+
   function drawMesh(mesh, x, y, z, sx, sy, sz, color, angle) {
     if (!gl || !mesh) return;
-    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positionBuffer);
-    gl.enableVertexAttribArray(locations.position);
-    gl.vertexAttribPointer(locations.position, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normalBuffer);
-    gl.enableVertexAttribArray(locations.normal);
-    gl.vertexAttribPointer(locations.normal, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indexBuffer);
-    gl.uniformMatrix4fv(locations.model, false, writeModelMatrix(x, y, z, sx, sy, sz, angle || 0));
+    drawModel(mesh, writeModelMatrix(x, y, z, sx, sy, sz, angle || 0), color, y + sy * 0.5 > 0.14);
+  }
+
+  function drawModel(mesh, model, color, tall) {
+    bindMesh(mesh);
+    gl.uniformMatrix4fv(locations.model, false, model);
     gl.uniform3fv(locations.color, color);
     gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+    // Los objetos planos pegados al suelo no proyectan sombra.
+    const casts = currentMaterial === MAT.plain || currentMaterial >= MAT.roof;
+    if (shadow && casts && tall && shadow.casterMeshes.length < MAX_SHADOW_CASTERS) {
+      shadow.casterModels.set(model, shadow.casterMeshes.length * 16);
+      shadow.casterMeshes.push(mesh);
+    }
+  }
+
+  // Pieza que gira alrededor de un eje horizontal, como un aspa.
+  function drawRolled(mesh, x, y, z, sx, sy, sz, color, roll, offset = 0) {
+    const c = Math.cos(roll);
+    const s = Math.sin(roll);
+    drawModel(mesh, new Float32Array([
+      c * sx, s * sx, 0, 0,
+      -s * sy, c * sy, 0, 0,
+      0, 0, sz, 0,
+      x - s * offset, y + c * offset, z, 1
+    ]), color, true);
+  }
+
+  function drawGlass(x, y, z, sx, sy, sz) {
+    if (nightLights) {
+      setMaterial(MAT.glow);
+      drawBox(x, y, z, sx, sy, sz, [1, 0.84, 0.46]);
+      setMaterial(MAT.plain);
+    } else {
+      drawBox(x, y, z, sx, sy, sz, [0.5, 0.77, 0.88]);
+    }
+  }
+
+  function drawWindow(x, y, z, width, height, side, frame = [0.98, 0.97, 0.93]) {
+    if (side === "west") {
+      drawBox(x, y, z, 0.1, height + 0.16, width + 0.16, frame);
+      drawGlass(x - 0.04, y, z, 0.08, height, width);
+      drawBox(x - 0.07, y, z, 0.05, height, 0.05, frame);
+      drawBox(x - 0.09, y - height / 2 - 0.09, z, 0.2, 0.07, width + 0.26, frame);
+    } else {
+      drawBox(x, y, z, width + 0.16, height + 0.16, 0.1, frame);
+      drawGlass(x, y, z + 0.04, width, height, 0.08);
+      drawBox(x, y, z + 0.07, 0.05, height, 0.05, frame);
+      drawBox(x, y - height / 2 - 0.09, z + 0.09, width + 0.26, 0.07, 0.2, frame);
+    }
+  }
+
+  // Cuerpo común de los edificios: zócalo, paredes, alero, tejado y chimenea.
+  function drawBuildingShell(x, z, width, height, depth, wall, roof, roofHeight, roofMesh = meshes.hipRoof, chimney = true) {
+    drawBox(x, 0.08, z, width + 0.16, 0.34, depth + 0.16, [0.62, 0.59, 0.55]);
+    setMaterial(MAT.wall);
+    drawBox(x, height / 2, z, width, height, depth, wall);
+    setMaterial(MAT.plain);
+    drawBox(x, height + 0.02, z, width + 0.42, 0.1, depth + 0.42, [0.97, 0.95, 0.9]);
+    if (chimney) {
+      drawBox(x + width * 0.24, height + roofHeight * 0.72, z - depth * 0.2, 0.36, roofHeight * 0.95, 0.36, [0.66, 0.38, 0.3]);
+      drawBox(x + width * 0.24, height + roofHeight * 1.2, z - depth * 0.2, 0.46, 0.09, 0.46, [0.5, 0.3, 0.25]);
+    }
+    setMaterial(MAT.roof);
+    drawMesh(roofMesh, x, height + 0.07 + roofHeight / 2, z, width + 0.6, roofHeight, depth + 0.6, roof);
+    setMaterial(MAT.plain);
+  }
+
+  function drawDoor(x, z, color, height = 1.1) {
+    drawBox(x, height / 2 + 0.1, z, 0.1, height + 0.14, 0.78, [0.98, 0.97, 0.93]);
+    drawBox(x - 0.04, height / 2 + 0.08, z, 0.1, height, 0.62, color);
+    drawSphere(x - 0.11, height / 2 + 0.06, z + 0.2, 0.08, 0.08, 0.08, [0.96, 0.8, 0.3]);
+    drawBox(x - 0.3, 0.05, z, 0.5, 0.14, 0.95, [0.72, 0.69, 0.64]);
+  }
+
+  // Toldo de rayas sobre la fachada de las tiendas
+  function drawAwning(x, y, z, length, color) {
+    const stripes = 7;
+    const width = length / stripes;
+    for (let i = 0; i < stripes; i += 1) {
+      const stripeZ = z - length / 2 + width * (i + 0.5);
+      const stripe = i % 2 ? [0.99, 0.97, 0.93] : color;
+      drawBox(x, y, stripeZ, 0.72, 0.09, width, stripe);
+      drawBox(x - 0.36, y - 0.1, stripeZ, 0.06, 0.2, width, stripe);
+    }
+  }
+
+  function drawFlowerBox(x, y, z, length, side) {
+    const west = side === "west";
+    drawBox(x, y, z, west ? 0.24 : length, 0.17, west ? length : 0.24, [0.55, 0.34, 0.2]);
+    [[0.92, 0.28, 0.4], [0.99, 0.82, 0.25], [0.95, 0.55, 0.75]].forEach((color, i) => {
+      const offset = (i - 1) * length * 0.32;
+      drawSphere(x + (west ? 0 : offset), y + 0.15, z + (west ? offset : 0), 0.24, 0.22, 0.24, color);
+    });
+  }
+
+  // Persona con cara, pelo y brazos; mira hacia el ángulo indicado.
+  function drawPerson(x, z, angle, look, stride = 0, wave = 0) {
+    const cosine = Math.cos(angle);
+    const sine = Math.sin(angle);
+    const part = (mesh, lx, ly, lz, sx, sy, sz, color) => {
+      drawMesh(mesh, x + lx * cosine + lz * sine, ly, z - lx * sine + lz * cosine, sx, sy, sz, color, angle);
+    };
+    const skin = look.skin || [0.95, 0.74, 0.57];
+    const swing = stride * 0.18;
+    const bob = Math.abs(stride) * 0.04 + (look.bob || 0);
+    [-1, 1].forEach(side => {
+      const step = swing * side;
+      part(meshes.cylinder, side * 0.14, 0.28, step, 0.2, 0.5, 0.2, look.pants);
+      part(meshes.sphere, side * 0.14, 0.07, step + 0.06, 0.2, 0.16, 0.34, [0.3, 0.2, 0.15]);
+      const raised = side < 0 ? wave : 0;
+      part(meshes.cylinder, side * 0.33, 0.87 + bob + raised, -step * 0.9, 0.15, 0.48, 0.15, look.shirt);
+      part(meshes.sphere, side * 0.33, 0.61 + bob + raised * 1.6, -step, 0.16, 0.16, 0.16, skin);
+    });
+    part(meshes.cylinder, 0, 0.84 + bob, 0, 0.52, 0.66, 0.36, look.shirt);
+    part(meshes.sphere, 0, 1.15 + bob, 0, 0.54, 0.24, 0.37, look.shirt);
+    if (look.apron) part(meshes.box, 0, 0.76 + bob, 0.17, 0.34, 0.5, 0.05, look.apron);
+    part(meshes.sphere, 0, 1.45 + bob, 0, 0.47, 0.5, 0.45, skin);
+    part(meshes.sphere, 0, 1.53 + bob, -0.06, 0.51, 0.46, 0.44, look.hair);
+    part(meshes.sphere, -0.1, 1.47 + bob, 0.2, 0.07, 0.09, 0.06, [0.13, 0.11, 0.1]);
+    part(meshes.sphere, 0.1, 1.47 + bob, 0.2, 0.07, 0.09, 0.06, [0.13, 0.11, 0.1]);
+    part(meshes.sphere, 0, 1.4 + bob, 0.23, 0.07, 0.07, 0.07, [0.9, 0.6, 0.45]);
+    if (look.hat) {
+      part(meshes.cylinder, 0, 1.68 + bob, 0, 0.62, 0.06, 0.62, look.hat);
+      part(meshes.cylinder, 0, 1.79 + bob, 0, 0.4, 0.2, 0.4, look.hat);
+    }
   }
 
   function drawShadow(x, z, rx, rz) {
+    if (shadow) return;
     drawMesh(meshes.sphere, x + 0.18, -0.07, z - 0.12, rx, 0.03, rz, [0.19, 0.36, 0.17]);
   }
 
@@ -2393,10 +3013,15 @@
 
   function drawTree(x, z, size) {
     drawShadow(x, z, 1.35 * size, 1.15 * size);
-    drawBox(x, 0.55 * size, z, 0.28 * size, 1.1 * size, 0.28 * size, [0.43, 0.27, 0.14]);
-    drawSphere(x, 1.45 * size, z, 1.2 * size, 1.35 * size, 1.2 * size, [0.2, 0.57, 0.24]);
-    drawSphere(x - 0.35 * size, 1.28 * size, z + 0.17 * size, 0.72 * size, 0.78 * size, 0.72 * size, [0.31, 0.69, 0.28]);
-    drawSphere(x + 0.34 * size, 1.4 * size, z - 0.12 * size, 0.7 * size, 0.76 * size, 0.7 * size, [0.25, 0.62, 0.25]);
+    const turn = x * 0.7 + z;
+    drawMesh(meshes.cylinder, x, 0.55 * size, z, 0.3 * size, 1.2 * size, 0.3 * size, [0.43, 0.27, 0.14]);
+    drawSphere(x, 1.5 * size, z, 1.45 * size, 1.25 * size, 1.4 * size, [0.2, 0.55, 0.24]);
+    [[0, 0.95, 0.44], [2.1, 0.88, 0.46], [4.2, 0.92, 0.42]].forEach(([offset, scale, distance], i) => {
+      const angle = turn + offset;
+      drawSphere(x + Math.cos(angle) * distance * size, (1.4 + i * 0.16) * size, z + Math.sin(angle) * distance * size,
+        scale * size, scale * 0.88 * size, scale * size, i % 2 ? [0.25, 0.62, 0.26] : [0.29, 0.67, 0.28]);
+    });
+    drawSphere(x - 0.12 * size, 2.05 * size, z + 0.1 * size, 0.9 * size, 0.72 * size, 0.86 * size, [0.36, 0.73, 0.32]);
   }
 
   function drawChicken(x, z, scale) {
@@ -2404,7 +3029,10 @@
     drawSphere(x, 0.36 * size, z, 0.68 * size, 0.5 * size, 0.55 * size, [0.97, 0.94, 0.83]);
     drawSphere(x + 0.25 * size, 0.64 * size, z - 0.05 * size, 0.35 * size, 0.34 * size, 0.34 * size, [0.98, 0.96, 0.87]);
     drawCone(x + 0.42 * size, 0.61 * size, z - 0.05 * size, 0.2 * size, 0.17 * size, 0.2 * size, [0.95, 0.58, 0.13]);
-    drawSphere(x + 0.29 * size, 0.74 * size, z - 0.19 * size, 0.055 * size, 0.055 * size, 0.055 * size, [0.15, 0.13, 0.1]);
+    [-0.17, 0.11].forEach(dz => drawSphere(x + 0.36 * size, 0.7 * size, z + dz * size, 0.06 * size, 0.07 * size, 0.06 * size, [0.12, 0.1, 0.08]));
+    [0.16, 0.26, 0.35].forEach(dx => drawSphere(x + dx * size, 0.84 * size, z - 0.05 * size, 0.12 * size, 0.15 * size, 0.08 * size, [0.88, 0.2, 0.17]));
+    drawSphere(x - 0.32 * size, 0.52 * size, z, 0.3 * size, 0.4 * size, 0.2 * size, [0.9, 0.84, 0.7]);
+    [-0.1, 0.1].forEach(dz => drawBox(x, 0.09 * size, z + dz * size, 0.05 * size, 0.2 * size, 0.05 * size, [0.95, 0.6, 0.18]));
   }
 
   function getAnimalPenLayout(anchor, count) {
@@ -2433,7 +3061,11 @@
     [-0.38, 0.38].forEach(dx => [-0.26, 0.26].forEach(dz => {
       drawBox(x + dx, 0.27, z + dz, 0.16, 0.52, 0.16, [0.45, 0.38, 0.31]);
     }));
-    drawSphere(x + 0.61, 1.08, z + 0.37, 0.055, 0.055, 0.055, [0.15, 0.13, 0.1]);
+    drawSphere(x + 0.68, 1.1, z + 0.34, 0.08, 0.09, 0.08, [0.12, 0.1, 0.09]);
+    drawSphere(x + 0.42, 1.1, z + 0.36, 0.08, 0.09, 0.08, [0.12, 0.1, 0.09]);
+    [0.24, 0.88].forEach(dx => drawSphere(x + dx, 1.14, z + 0.08, 0.24, 0.13, 0.12, [0.42, 0.36, 0.32]));
+    drawBox(x - 0.6, 0.62, z, 0.06, 0.55, 0.06, [0.86, 0.82, 0.74]);
+    drawSphere(x - 0.05, 0.36, z, 0.36, 0.24, 0.3, [0.95, 0.68, 0.66]);
   }
 
   function drawSheep(x, z) {
@@ -2443,7 +3075,10 @@
     [-0.28, 0.28].forEach(dx => [-0.23, 0.23].forEach(dz => {
       drawBox(x + dx, 0.25, z + dz, 0.13, 0.46, 0.13, [0.42, 0.37, 0.34]);
     }));
-    drawSphere(x + 0.59, 0.83, z + 0.25, 0.05, 0.05, 0.05, [0.1, 0.09, 0.08]);
+    drawSphere(x + 0.6, 0.86, z + 0.22, 0.09, 0.1, 0.08, [0.98, 0.98, 0.96]);
+    drawSphere(x + 0.62, 0.86, z + 0.25, 0.05, 0.06, 0.05, [0.08, 0.07, 0.06]);
+    [-0.16, 0.3].forEach(dz => drawSphere(x + 0.42, 0.95, z + dz, 0.16, 0.1, 0.2, [0.34, 0.29, 0.27]));
+    drawSphere(x + 0.38, 1.05, z + 0.07, 0.34, 0.24, 0.34, [0.98, 0.96, 0.9]);
   }
 
   function drawAnimalPen(anchor, count, animalType) {
@@ -2476,10 +3111,12 @@
     });
 
     if (animalType === "cow") {
-      drawBox(anchor.x + 1.55, 0.7, anchor.z - 1.1, 1.6, 1.4, 1.8, [0.68, 0.42, 0.26]);
-      drawCone(anchor.x + 1.55, 1.52, anchor.z - 1.1, 1.95, 0.66, 2.2, [0.55, 0.29, 0.2]);
+      drawBuildingShell(anchor.x + 1.55, anchor.z - 1.1, 1.6, 1.4, 1.8, [0.74, 0.26, 0.2], [0.42, 0.3, 0.27], 0.9, meshes.gableRoof, false);
+      drawBox(anchor.x + 1.55, 0.62, anchor.z - 0.17, 0.86, 1.1, 0.08, [0.98, 0.96, 0.9]);
+      drawBox(anchor.x + 1.55, 0.6, anchor.z - 0.14, 0.68, 0.96, 0.08, [0.5, 0.2, 0.16]);
     } else {
-      drawBox(anchor.x - 1.15, 0.45, anchor.z - 1.25, 1.4, 0.9, 1.35, [0.75, 0.68, 0.45]);
+      drawBuildingShell(anchor.x + 1.55, anchor.z - 1.15, 1.5, 0.95, 1.5, [0.82, 0.72, 0.5], [0.45, 0.6, 0.42], 0.7, meshes.gableRoof, false);
+      drawBox(anchor.x + 1.55, 0.42, anchor.z - 0.38, 0.7, 0.72, 0.08, [0.3, 0.22, 0.16]);
     }
 
     const animalCount = animalType === "cow" ? state.cows : state.sheep;
@@ -2494,16 +3131,14 @@
   }
 
   function drawShopkeeper(x, z, shirtColor, hatColor, now, phase) {
-    const bob = Math.sin(now / 320 + phase) * 0.04;
-    const wave = Math.sin(now / 260 + phase) * 0.14;
-    drawBox(x - 0.12, 0.28, z, 0.14, 0.54, 0.14, [0.22, 0.28, 0.38]);
-    drawBox(x + 0.12, 0.28, z, 0.14, 0.54, 0.14, [0.22, 0.28, 0.38]);
-    drawBox(x, 0.84 + bob, z, 0.48, 0.62, 0.32, shirtColor);
-    drawBox(x - 0.32, 0.86 + bob + wave, z, 0.13, 0.44, 0.13, shirtColor);
-    drawBox(x + 0.32, 0.86 + bob, z, 0.13, 0.44, 0.13, shirtColor);
-    drawSphere(x, 1.34 + bob, z, 0.34, 0.36, 0.34, [0.96, 0.8, 0.66]);
-    drawBox(x, 1.56 + bob, z, 0.42, 0.14, 0.42, hatColor);
-    drawBox(x, 1.66 + bob, z, 0.28, 0.16, 0.28, hatColor);
+    drawPerson(x, z, -Math.PI / 2 + 0.55, {
+      shirt: shirtColor,
+      pants: [0.22, 0.28, 0.38],
+      hair: [0.36, 0.23, 0.15],
+      hat: hatColor,
+      apron: [0.98, 0.97, 0.93],
+      bob: Math.sin(now / 320 + phase) * 0.02
+    }, 0, Math.max(0, Math.sin(now / 260 + phase)) * 0.14);
   }
 
   function drawTownShop(kind, now = 0) {
@@ -2517,25 +3152,37 @@
     const x = shop.x;
     const z = shop.z;
     drawShadow(x, z, 4.3, 3.6);
-    drawBox(x, 0.82, z, 3.8, 1.64, 3.2, palette.wall);
-    drawCone(x, 1.92, z, 4.35, 0.8, 3.75, palette.roof);
-    drawBox(x - 1.86, 0.66, z, 0.12, 1.25, 0.56, [0.4, 0.24, 0.16]);
-    drawBox(x - 1.88, 1.13, z - 0.92, 0.12, 0.82, 0.68, [0.55, 0.79, 0.82]);
-    drawBox(x - 1.88, 1.13, z + 0.92, 0.12, 0.82, 0.68, [0.55, 0.79, 0.82]);
-    drawBox(x - 1.98, 1.95, z, 0.2, 0.42, 1.65, palette.sign);
-    drawBox(x - 2.35, 0.48, z - 0.85, 0.65, 0.96, 1.25, [0.64, 0.44, 0.24]);
+    drawBuildingShell(x, z, 3.8, 1.9, 3.2, palette.wall, palette.roof, 1.15);
+    drawDoor(x - 1.92, z, [0.45, 0.27, 0.17]);
+    drawWindow(x - 1.92, 0.95, z - 1.02, 0.62, 0.66, "west");
+    drawWindow(x - 1.92, 0.95, z + 1.02, 0.62, 0.66, "west");
+    [-1.0, 1.0].forEach(dx => {
+      drawWindow(x + dx, 1.05, z + 1.62, 0.8, 0.72, "south");
+      drawFlowerBox(x + dx, 0.55, z + 1.78, 0.9, "south");
+    });
+    drawAwning(x - 2.22, 1.62, z, 3.0, palette.roof);
+    drawBox(x - 2.28, 2.02, z, 0.14, 0.46, 1.7, [0.45, 0.28, 0.18]);
+    drawBox(x - 2.34, 2.02, z, 0.12, 0.36, 1.56, palette.sign);
+    drawBox(x - 2.35, 0.42, z - 0.85, 0.6, 0.84, 1.2, [0.64, 0.44, 0.24]);
+    drawBox(x - 2.35, 0.87, z - 0.85, 0.72, 0.08, 1.32, [0.82, 0.62, 0.38]);
     drawShopkeeper(x - 2.25, z + 0.55, palette.shirt, palette.hat, now, palette.phase);
     if (kind === "bakery") {
-      drawSphere(x - 1.98, 2.02, z, 0.38, 0.22, 0.55, [0.75, 0.43, 0.18]);
+      drawSphere(x - 2.42, 2.03, z, 0.16, 0.26, 0.7, [0.75, 0.43, 0.18]);
+      [-0.3, 0, 0.3].forEach(dz => drawSphere(x - 2.35, 0.99, z - 0.85 + dz, 0.4, 0.2, 0.24, [0.84, 0.55, 0.25]));
     } else if (kind === "restaurant") {
-      drawSphere(x - 1.98, 2.02, z - 0.35, 0.22, 0.2, 0.22, [0.88, 0.23, 0.18]);
-      drawSphere(x - 1.98, 2.02, z + 0.35, 0.22, 0.2, 0.22, [0.36, 0.68, 0.29]);
+      drawSphere(x - 2.42, 2.02, z - 0.35, 0.14, 0.24, 0.24, [0.88, 0.23, 0.18]);
+      drawSphere(x - 2.42, 2.02, z + 0.35, 0.14, 0.24, 0.24, [0.36, 0.68, 0.29]);
+      drawMesh(meshes.cylinder, x - 2.35, 0.99, z - 0.85, 0.42, 0.16, 0.42, [0.9, 0.9, 0.92]);
+      drawSphere(x - 2.35, 1.06, z - 0.85, 0.34, 0.14, 0.34, [0.86, 0.42, 0.2]);
     } else if (kind === "florist") {
-      drawSphere(x - 1.98, 2.04, z - 0.4, 0.22, 0.22, 0.22, [0.91, 0.2, 0.36]);
-      drawSphere(x - 1.98, 2.08, z, 0.24, 0.24, 0.24, [0.99, 0.82, 0.14]);
-      drawSphere(x - 1.98, 2.04, z + 0.4, 0.22, 0.22, 0.22, [0.62, 0.42, 0.88]);
+      drawSphere(x - 2.42, 2.02, z - 0.4, 0.14, 0.26, 0.26, [0.91, 0.2, 0.36]);
+      drawFlowerBox(x - 2.35, 0.98, z - 0.85, 1.05, "west");
+      drawSphere(x - 2.42, 2.04, z, 0.14, 0.28, 0.28, [0.95, 0.55, 0.12]);
+      drawSphere(x - 2.42, 2.02, z + 0.4, 0.14, 0.26, 0.26, [0.62, 0.42, 0.88]);
     } else {
-      drawBox(x - 1.98, 2.02, z, 0.17, 0.3, 0.7, [0.62, 0.4, 0.72]);
+      drawBox(x - 2.4, 2.02, z, 0.12, 0.24, 0.34, [0.62, 0.4, 0.72]);
+      drawBox(x - 2.4, 2.09, z, 0.12, 0.1, 0.66, [0.62, 0.4, 0.72]);
+      [[-0.3, [0.4, 0.6, 0.88]], [0, [0.95, 0.75, 0.35]], [0.3, [0.85, 0.42, 0.55]]].forEach(([dz, color]) => drawBox(x - 2.35, 0.98, z - 0.85 + dz, 0.42, 0.16, 0.24, color));
     }
   }
 
@@ -2547,7 +3194,10 @@
     [-1, 1].forEach(dx => [-0.72, 0.72].forEach(dz => {
       drawBox(x + dx, 1.05, z + dz, 0.12, 2.0, 0.12, [0.7, 0.43, 0.2]);
     }));
-    drawCone(x, 2.06, z, 3.0, 1.0, 2.6, [0.91, 0.31, 0.29], 4);
+    setMaterial(MAT.roof);
+    drawMesh(meshes.pyramid, x, 2.5, z, 3.1, 0.95, 2.6, [0.91, 0.31, 0.29]);
+    setMaterial(MAT.plain);
+    drawBox(x, 2.02, z, 2.9, 0.09, 2.4, [0.99, 0.95, 0.86]);
     drawBox(x, 0.98, z - 0.82, 0.72, 0.4, 0.42, [0.96, 0.73, 0.2]);
     drawSphere(x - 0.58, 0.93, z - 0.4, 0.36, 0.34, 0.36, CROPS.verduras.color);
     drawSphere(x + 0.53, 0.95, z - 0.4, 0.35, 0.32, 0.35, CROPS.rosas.color);
@@ -2561,8 +3211,8 @@
     const fenceColor = [0.76, 0.61, 0.39];
     const centerX = (coop.left + coop.right) / 2;
     drawBox(centerX, -0.07, (coop.back + coop.front) / 2, coop.width, 0.08, coop.depth, [0.7, 0.55, 0.35]);
-    drawBox(x, 0.65, z, 3.25, 1.3, 2.7, [0.82, 0.62, 0.35]);
-    drawCone(x, 1.63, z, 3.8, 1.05, 3.15, [0.73, 0.3, 0.24], 4);
+    drawBuildingShell(x, z, 3.0, 1.35, 2.5, [0.86, 0.66, 0.4], [0.73, 0.3, 0.24], 1.0, meshes.gableRoof, false);
+    [-0.95, 0.95].forEach(dx => drawWindow(x + dx, 0.85, z + 1.27, 0.42, 0.42, "south"));
     drawBox(x, 0.42, z + 1.39, 0.64, 0.84, 0.08, [0.35, 0.22, 0.13]);
 
     const centerZ = (coop.back + coop.front) / 2;
@@ -2607,17 +3257,22 @@
   }
 
   function drawPineTree(x, z, s = 1) {
-    drawBox(x, 0.45 * s, z, 0.26 * s, 0.9 * s, 0.26 * s, [0.42, 0.26, 0.14]);
-    drawCone(x, 1.2 * s, z, 1.55 * s, 1.15 * s, 1.55 * s, [0.13, 0.45, 0.22], 7);
-    drawCone(x, 1.85 * s, z, 1.2 * s, 1.05 * s, 1.2 * s, [0.16, 0.53, 0.25], 7);
-    drawCone(x, 2.4 * s, z, 0.82 * s, 0.9 * s, 0.82 * s, [0.2, 0.6, 0.28], 7);
+    drawMesh(meshes.cylinder, x, 0.4 * s, z, 0.28 * s, 0.95 * s, 0.28 * s, [0.42, 0.26, 0.14]);
+    [[1.1, 1.8, 1.1, [0.12, 0.41, 0.22]], [1.65, 1.48, 1.05, [0.15, 0.48, 0.25]],
+      [2.2, 1.14, 0.98, [0.18, 0.54, 0.27]], [2.75, 0.78, 0.9, [0.23, 0.61, 0.31]]].forEach(([y, width, height, color], i) => {
+      drawMesh(meshes.pine, x, y * s, z, width * s, height * s, width * s, color, x + i * 0.5);
+    });
   }
 
   function drawCherryTree(x, z, s = 1) {
-    drawBox(x, 0.55 * s, z, 0.28 * s, 1.1 * s, 0.28 * s, [0.38, 0.23, 0.16]);
-    drawSphere(x, 1.5 * s, z, 1.35 * s, 1.25 * s, 1.35 * s, [0.95, 0.48, 0.68]);
-    drawSphere(x - 0.38 * s, 1.35 * s, z + 0.2 * s, 0.8 * s, 0.75 * s, 0.8 * s, [0.98, 0.62, 0.78]);
-    drawSphere(x + 0.36 * s, 1.42 * s, z - 0.18 * s, 0.78 * s, 0.75 * s, 0.78 * s, [0.92, 0.38, 0.6]);
+    drawMesh(meshes.cylinder, x, 0.55 * s, z, 0.28 * s, 1.2 * s, 0.28 * s, [0.38, 0.23, 0.16]);
+    drawSphere(x, 1.5 * s, z, 1.5 * s, 1.2 * s, 1.45 * s, [0.94, 0.48, 0.67]);
+    drawSphere(x - 0.45 * s, 1.42 * s, z + 0.3 * s, 0.95 * s, 0.85 * s, 0.95 * s, [0.98, 0.62, 0.78]);
+    drawSphere(x + 0.46 * s, 1.5 * s, z - 0.1 * s, 0.95 * s, 0.85 * s, 0.95 * s, [0.93, 0.42, 0.63]);
+    drawSphere(x, 2.0 * s, z + 0.05 * s, 0.95 * s, 0.75 * s, 0.9 * s, [0.99, 0.72, 0.84]);
+    [[0.6, 0.5], [-0.7, 0.2], [0.2, -0.7], [-0.3, 0.8]].forEach(([dx, dz]) => {
+      drawSphere(x + dx * s, -0.07, z + dz * s, 0.3, 0.05, 0.26, [0.98, 0.72, 0.84]);
+    });
   }
 
   function drawPickupTruck(x, z, bodyColor, cargoColor, dir = 1) {
@@ -2626,7 +3281,8 @@
     drawBox(x + dir * 0.52, 0.82, z, 1.04, 0.34, 1.12, [0.62, 0.84, 0.96]);
     drawBox(x - dir * 0.55, 0.68, z, 1.05, 0.32, 0.96, cargoColor);
     [-0.72, 0.72].forEach(dx => [-0.58, 0.58].forEach(dz => {
-      drawSphere(x + dx, 0.2, z + dz, 0.36, 0.36, 0.2, [0.16, 0.17, 0.19]);
+      drawMesh(meshes.wheel, x + dx, 0.2, z + dz, 0.46, 0.46, 0.2, [0.16, 0.17, 0.19]);
+      drawMesh(meshes.wheel, x + dx, 0.2, z + dz * 1.06, 0.2, 0.2, 0.18, [0.82, 0.83, 0.85]);
     }));
   }
 
@@ -2716,7 +3372,8 @@
     drawPart(meshes.box, 0.18, 0.07 + liftR, -swing + 0.05, 0.19, 0.14, 0.28, [0.45, 0.27, 0.16]);
 
     // Shirt torso + front denim overalls bib & buttons (clearly distinguishes front vs back!)
-    drawPart(meshes.box, 0, 0.86 + bob, 0, 0.62, 0.84, 0.4, [0.24, 0.59, 0.34]);
+    drawPart(meshes.cylinder, 0, 0.84 + bob, 0, 0.62, 0.78, 0.44, [0.24, 0.59, 0.34]);
+    drawPart(meshes.sphere, 0, 1.2 + bob, 0, 0.64, 0.26, 0.45, [0.24, 0.59, 0.34]);
     drawPart(meshes.box, 0, 0.76 + bob, 0.19, 0.44, 0.56, 0.06, [0.26, 0.46, 0.74]);
     drawPart(meshes.box, -0.14, 1.1 + bob, 0.18, 0.08, 0.22, 0.06, [0.26, 0.46, 0.74]);
     drawPart(meshes.box, 0.14, 1.1 + bob, 0.18, 0.08, 0.22, 0.06, [0.26, 0.46, 0.74]);
@@ -2735,9 +3392,9 @@
     drawPart(meshes.sphere, -0.13, 1.55 + bob, 0.23, 0.075, 0.08, 0.06, [0.16, 0.14, 0.12]);
     drawPart(meshes.sphere, 0.13, 1.55 + bob, 0.23, 0.075, 0.08, 0.06, [0.16, 0.14, 0.12]);
     drawPart(meshes.sphere, 0, 1.44 + bob, 0.27, 0.09, 0.08, 0.09, [0.88, 0.48, 0.34]);
-    drawPart(meshes.box, 0, 1.81 + bob, -0.02, 0.78, 0.11, 0.74, [0.93, 0.71, 0.25]);
-    drawPart(meshes.box, 0, 1.87 + bob, -0.02, 0.52, 0.07, 0.5, [0.78, 0.24, 0.2]);
-    drawPart(meshes.cone, 0, 2.02 + bob, -0.02, 0.5, 0.34, 0.48, [0.89, 0.61, 0.2]);
+    drawPart(meshes.cylinder, 0, 1.76 + bob, -0.02, 0.98, 0.06, 0.94, [0.95, 0.77, 0.34]);
+    drawPart(meshes.cylinder, 0, 1.83 + bob, -0.02, 0.58, 0.1, 0.56, [0.78, 0.24, 0.2]);
+    drawPart(meshes.sphere, 0, 1.9 + bob, -0.02, 0.54, 0.42, 0.52, [0.93, 0.72, 0.28]);
 
     // Wooden harvest basket on back + stacked inventory items
     drawPart(meshes.box, 0, 0.8 + bob, -0.26, 0.44, 0.44, 0.18, [0.62, 0.41, 0.22]);
@@ -2759,18 +3416,24 @@
 
   function drawCustomer(visitor, now) {
     const colors = CUSTOMER_COLORS[visitor.appearance];
-    const step = visitor.moving ? Math.sin(now / 100 + visitor.appearance) * 0.12 : 0;
-    drawSphere(visitor.x, -0.12, visitor.z, 0.72, 0.05, 0.55, [0.28, 0.45, 0.25]);
-    drawBox(visitor.x - 0.14, 0.22 + Math.max(0, step), visitor.z, 0.16, 0.45, 0.17, colors.pants);
-    drawBox(visitor.x + 0.14, 0.22 + Math.max(0, -step), visitor.z, 0.16, 0.45, 0.17, colors.pants);
-    drawBox(visitor.x, 0.88, visitor.z, 0.58, 0.78, 0.39, colors.shirt);
-    drawBox(visitor.x - 0.35, 0.82 + step, visitor.z, 0.17, 0.53, 0.18, colors.shirt);
-    drawBox(visitor.x + 0.35, 0.82 - step, visitor.z, 0.17, 0.53, 0.18, colors.shirt);
-    drawSphere(visitor.x, 1.5, visitor.z, 0.46, 0.48, 0.43, [0.92, 0.68, 0.51]);
-    drawSphere(visitor.x, 1.74, visitor.z, 0.48, 0.2, 0.45, visitor.appearance === 1 ? [0.25, 0.22, 0.19] : [0.45, 0.29, 0.18]);
-    drawBox(visitor.x + 0.44, 0.62, visitor.z + 0.12, 0.25, 0.32, 0.25, [0.8, 0.56, 0.27]);
+    const dx = visitor.x - (visitor.lastX ?? visitor.x);
+    const dz = visitor.z - (visitor.lastZ ?? visitor.z);
+    visitor.lastX = visitor.x;
+    visitor.lastZ = visitor.z;
+    if (Math.hypot(dx, dz) > 0.002) visitor.facing = Math.atan2(dx, dz);
+    const facing = visitor.facing || 0;
+    const stride = visitor.moving ? Math.sin(now / 100 + visitor.appearance) : 0;
+    const hairColors = [[0.45, 0.29, 0.18], [0.2, 0.17, 0.15], [0.72, 0.5, 0.25], [0.55, 0.25, 0.14]];
+    drawPerson(visitor.x, visitor.z, facing, {
+      shirt: colors.shirt,
+      pants: colors.pants,
+      hair: hairColors[visitor.appearance % hairColors.length]
+    }, stride);
+    const bagX = visitor.x + Math.cos(facing) * 0.46;
+    const bagZ = visitor.z - Math.sin(facing) * 0.46;
+    drawMesh(meshes.cylinder, bagX, 0.46, bagZ, 0.32, 0.26, 0.32, [0.8, 0.56, 0.27]);
     if (visitor.phase === "comprando") {
-      drawSphere(visitor.x + 0.45, 0.88, visitor.z + 0.12, 0.12, 0.12, 0.12, [0.97, 0.77, 0.25]);
+      drawSphere(bagX, 0.62, bagZ, 0.2, 0.18, 0.2, [0.97, 0.45, 0.25]);
     }
   }
 
@@ -2789,8 +3452,8 @@
     const angle = vehicle.angle;
     drawSphere(vehicle.x, -0.11, vehicle.z, 2.5, 0.06, 1.65, [0.25, 0.44, 0.21]);
     [-0.8, 0.8].forEach(localX => [-0.63, 0.63].forEach(localZ => {
-      drawTractorComponent(meshes.sphere, localX, 0.38, localZ, 0.62, 0.65, 0.4, [0.13, 0.15, 0.13], angle);
-      drawTractorComponent(meshes.sphere, localX, 0.38, localZ + Math.sign(localZ) * 0.04, 0.25, 0.27, 0.08, [0.72, 0.72, 0.65], angle);
+      drawTractorComponent(meshes.wheel, localX, 0.4, localZ, localX < 0 ? 1.0 : 0.72, localX < 0 ? 1.0 : 0.72, 0.3, [0.13, 0.15, 0.13], angle);
+      drawTractorComponent(meshes.wheel, localX, 0.4, localZ + Math.sign(localZ) * 0.04, localX < 0 ? 0.52 : 0.36, localX < 0 ? 0.52 : 0.36, 0.28, [0.88, 0.32, 0.22], angle);
     }));
     drawTractorComponent(meshes.box, 0, 0.75, 0, 2.0, 0.42, 1.12, [0.96, 0.68, 0.12], angle);
     drawTractorComponent(meshes.box, 0.55, 1.03, 0, 0.92, 0.48, 0.98, [1, 0.77, 0.18], angle);
@@ -2994,27 +3657,37 @@
       [12, -34, 15, 17], [32, -32, 16, 19], [48, -28, 14, 16],
       [-48, -10, 13, 14], [-50, 10, 14, 15]
     ];
-    peaks.forEach(([mx, mz, w, h]) => {
-      const horizonZ = mz - terrainExpansion;
-      drawCone(mx, h * 0.42, horizonZ, w, h, w * 0.9, [0.43, 0.47, 0.49], 7);
-      drawCone(mx, h * 0.76, horizonZ, w * 0.42, h * 0.36, w * 0.38, [0.95, 0.97, 0.99], 7);
+    setMaterial(MAT.mountain);
+    peaks.forEach(([mx, mz, w, h], index) => {
+      drawMesh(meshes.mountains[index % 3], mx, -0.3, mz - terrainExpansion, w * 1.35, h * 0.95, w * 1.2, [0.5, 0.52, 0.55], index * 1.3);
     });
+    // Cordillera lejana para dar profundidad
+    for (let i = 0; i < 9; i += 1) {
+      drawMesh(meshes.mountains[(i + 1) % 3], -96 + i * 24, -0.3, -66 - terrainExpansion - (i % 2) * 9, 38, 19 + (i % 3) * 5, 28, [0.48, 0.52, 0.58], i * 2.1);
+    }
 
-    // Animated blue river running North-South at x = -11 with bridges & bobbing boat
-    const shimmer = Math.sin(now / 420) * 0.05;
-    drawBox(-11, -0.1, 0, 3.2, 0.08, 92 + terrainExpansion * 2, [0.18, 0.56 + shimmer, 0.86]);
-    for (let rz = -36 - terrainExpansion; rz <= 36 + terrainExpansion; rz += 6) {
-      const waveOffset = ((now / 350 + rz) % 6) - 3;
-      drawBox(-11 + Math.sin(rz) * 0.5, -0.04, rz + waveOffset * 0.4, 0.7, 0.04, 1.8, [0.55, 0.85, 0.98]);
+    // Río animado con orillas de arena, desde la cascada hasta el mar
+    const seaZ = 29 + terrainExpansion;
+    const riverStart = -34 - terrainExpansion;
+    const riverEnd = seaZ - 1.6;
+    const riverCenter = (riverStart + riverEnd) / 2;
+    setMaterial(MAT.dirt);
+    drawBox(-11, -0.13, riverCenter, 4.1, 0.08, riverEnd - riverStart, [0.8, 0.72, 0.5]);
+    drawBox(0, -0.16, seaZ - 2.2, 520, 0.08, 2.4, [0.88, 0.79, 0.56]);
+    setMaterial(MAT.river);
+    drawBox(-11, -0.1, riverCenter, 3.2, 0.08, riverEnd - riverStart, [0.16, 0.54, 0.8]);
+    // Cascada escalonada apoyada en la ladera
+    const waterfallZ = -24.8 - terrainExpansion;
+    setMaterial(MAT.waterfall);
+    [[1.3, 2.8, 0], [3.7, 2.4, -1.5], [5.8, 2.2, -2.9]].forEach(([wy, height, dz], index) => {
+      drawBox(-11, wy, waterfallZ + dz - 1.4, 2.5 - index * 0.35, height, 3.2, [0.42, 0.76, 0.94]);
+    });
+    setMaterial(MAT.cloud);
+    for (let i = 0; i < 5; i += 1) {
+      const puff = 0.9 + Math.sin(now / 260 + i * 1.7) * 0.18;
+      drawSphere(-12.2 + i * 0.6, 0.08, waterfallZ + 0.4 + (i % 2) * 0.35, puff, 0.5 * puff, puff, [0.95, 0.99, 1]);
     }
-    // Animated waterfall from northwest mountain into the river
-    const waterfallZ = -31.5 - terrainExpansion;
-    drawBox(-11, 5.5, waterfallZ, 2.8, 11.2, 1.2, [0.38, 0.78, 0.98]);
-    for (let wf = 0; wf < 5; wf += 1) {
-      const wy = 10.5 - (((now / 95 + wf * 2.2) % 10.5));
-      drawBox(-11 + (wf % 2 - 0.5) * 0.9, wy, waterfallZ + 0.7, 0.85, 1.4, 0.4, [0.85, 0.96, 1]);
-    }
-    drawSphere(-11, 0.18, waterfallZ + 1.3, 4.4, 0.55, 3.2, [0.88, 0.97, 1]);
+    setMaterial(MAT.plain);
 
     // Red Suspension Bridge (Township iconic red bridge!) at z = 0 over river x = -11
     drawBox(-11, 0.08, 0, 5.2, 0.18, 3.2, [0.68, 0.52, 0.34]);
@@ -3042,8 +3715,9 @@
     drawPickupTruck(blueX, 0.75, [0.18, 0.48, 0.88], [0.96, 0.52, 0.14], blueT >= 0 ? -1 : 1);
 
     // Southern Sea Harbor with wooden pier & 3 colorful sailboats (Green, Orange, Purple!)
-    const seaZ = 29 + terrainExpansion;
-    drawBox(12, -0.14, seaZ + 6, 96, 0.12, 16, [0.12, 0.49 + shimmer * 0.6, 0.84]);
+    setMaterial(MAT.sea);
+    drawBox(0, -0.14, seaZ + 98, 520, 0.12, 200, [0.1, 0.47, 0.76]);
+    setMaterial(MAT.plain);
     drawBox(18, 0.06, seaZ - 1.2, 16, 0.22, 3.2, [0.64, 0.45, 0.26]);
     drawBox(18, 0.06, seaZ + 1.8, 6.5, 0.22, 3.6, [0.64, 0.45, 0.26]);
     const sailColors = [[0.22, 0.76, 0.34], [0.95, 0.54, 0.16], [0.62, 0.32, 0.84]];
@@ -3061,42 +3735,70 @@
     [[15.5, -6, 1.0], [15.5, 6, 1.05], [22.5, 14, 1.0]].forEach(([cx, cz, cs]) => drawCherryTree(cx, cz, cs));
     [-10, -3, 4, 11].forEach(lz => {
       drawBox(22.6, 0.95, lz, 0.12, 1.9, 0.12, [0.22, 0.25, 0.28]);
+      setMaterial(MAT.glow);
       drawSphere(22.6, 1.98, lz, 0.34, 0.34, 0.34, [0.99, 0.92, 0.56]);
+      setMaterial(MAT.plain);
     });
     // Tiny animated wooden boat on the river
     const boatZ = 5.5 + Math.sin(now / 1800) * 3.2;
     drawBox(-11, 0.16, boatZ, 0.9, 0.26, 1.9, [0.62, 0.38, 0.2]);
     drawCone(-11, 0.85, boatZ, 0.12, 1.1, 0.9, [0.98, 0.98, 0.95]);
 
+    Object.entries(meshes.scenery).forEach(([group, layers]) => {
+      const offsetZ = group === "north" ? -terrainExpansion : 0;
+      layers.forEach(layer => drawMesh(layer.mesh, 0, 0, offsetZ, 1, 1, 1, layer.color));
+    });
+
     // Spinning windmill
     const wx = -6.5, wz = -15;
-    drawCone(wx, 1.8, wz, 2.2, 3.6, 2.2, [0.92, 0.87, 0.76], 8);
-    drawCone(wx, 3.8, wz, 2.4, 0.9, 2.4, [0.76, 0.28, 0.22], 8);
+    drawMesh(meshes.cylinder, wx, 0.15, wz, 2.1, 0.5, 2.1, [0.62, 0.59, 0.55]);
+    drawMesh(meshes.cylinder, wx, 1.1, wz, 1.8, 1.8, 1.8, [0.95, 0.91, 0.82]);
+    drawMesh(meshes.cylinder, wx, 2.6, wz, 1.5, 1.6, 1.5, [0.97, 0.93, 0.85]);
+    setMaterial(MAT.roof);
+    drawMesh(meshes.pine, wx, 3.9, wz, 2.0, 1.1, 2.0, [0.76, 0.28, 0.22]);
+    setMaterial(MAT.plain);
+    drawBox(wx, 0.7, wz + 0.88, 0.55, 1.1, 0.12, [0.45, 0.28, 0.18]);
+    drawWindow(wx, 1.9, wz + 0.82, 0.4, 0.45, "south");
     const bladeAngle = now / 450;
-    drawBox(wx, 2.8, wz + 1.15, 3.4, 0.24, 0.12, [0.85, 0.72, 0.48], bladeAngle);
-    drawBox(wx, 2.8, wz + 1.15, 0.24, 3.4, 0.12, [0.85, 0.72, 0.48], bladeAngle);
-
-    // Soft drifting clouds
-    for (let c = 0; c < 6; c += 1) {
-      const cx = (((now / 650) + c * 22) % 130) - 65;
-      const cz = -24 + (c % 3) * 18;
-      const cy = 16.5 + (c % 2) * 2.2;
-      drawSphere(cx, cy, cz, 4.5, 1.5, 2.8, [0.98, 0.99, 1]);
-      drawSphere(cx + 2.0, cy - 0.2, cz + 0.4, 3.2, 1.2, 2.2, [0.96, 0.98, 1]);
+    drawMesh(meshes.wheel, wx, 3.1, wz + 0.95, 0.36, 0.36, 0.5, [0.45, 0.28, 0.18]);
+    for (let blade = 0; blade < 4; blade += 1) {
+      const roll = bladeAngle / 2 + blade * Math.PI / 2;
+      drawRolled(meshes.box, wx, 3.1, wz + 1.15, 0.1, 2.0, 0.08, [0.55, 0.36, 0.22], roll, 1.0);
+      drawRolled(meshes.box, wx, 3.1, wz + 1.18, 0.46, 1.35, 0.04, [0.98, 0.95, 0.87], roll, 1.25);
     }
+
+    // Nubes esponjosas al fondo, sin tapar la granja
+    setMaterial(MAT.cloud);
+    for (let c = 0; c < 7; c += 1) {
+      const cx = (((now / 650) + c * 26) % 180) - 90;
+      const cz = -34 - (c % 3) * 9 - terrainExpansion;
+      const cy = 19 + (c % 2) * 3.5;
+      const size = 0.9 + (c % 3) * 0.22;
+      drawSphere(cx, cy, cz, 6.4 * size, 2.2 * size, 3.4 * size, [0.98, 0.99, 1]);
+      drawSphere(cx - 1.3 * size, cy + 0.8 * size, cz, 3.4 * size, 2.6 * size, 2.8 * size, [0.98, 0.99, 1]);
+      drawSphere(cx + 1.2 * size, cy + 0.6 * size, cz + 0.3, 3.0 * size, 2.2 * size, 2.6 * size, [0.98, 0.99, 1]);
+    }
+    setMaterial(MAT.plain);
 
     // Unlockable expansion zones (construction sites until unlocked)
     if (state.unlockedZones.river) {
-      drawBox(-11, -0.06, 17, 7.5, 0.08, 6.0, [0.46, 0.74, 0.38]);
-      drawCone(-7.2, 1.9, 17, 2.8, 0.9, 2.8, [0.84, 0.36, 0.46], 6);
-      drawBox(-7.2, 0.8, 17, 2.0, 1.4, 2.0, [0.96, 0.92, 0.84]);
+      // Una pradera a cada lado, sin tapar el río
+      setMaterial(MAT.grass);
+      drawBox(-14.3, -0.12, 17, 2.4, 0.08, 6.0, [0.46, 0.74, 0.38]);
+      drawBox(-7.2, -0.12, 17, 3.4, 0.08, 6.0, [0.46, 0.74, 0.38]);
+      setMaterial(MAT.plain);
+      drawBuildingShell(-7.2, 17, 2.2, 1.5, 2.2, [0.97, 0.93, 0.85], [0.84, 0.36, 0.46], 1.0);
+      drawDoor(-8.32, 17, [0.36, 0.5, 0.62]);
+      drawWindow(-7.2, 0.9, 18.12, 0.8, 0.6, "south");
+      drawFlowerBox(-7.2, 0.46, 18.26, 0.9, "south");
     } else {
       drawConstructionSite(-7.2, 17, 5.2, 4.6);
     }
 
     if (state.unlockedZones.mountain) {
-      drawBox(-30, 0.9, -20, 4.6, 1.8, 3.8, [0.56, 0.38, 0.24]);
-      drawCone(-30, 2.3, -20, 5.4, 1.2, 4.6, [0.92, 0.95, 0.98]);
+      drawBuildingShell(-30, -20, 4.4, 1.9, 3.4, [0.6, 0.41, 0.26], [0.92, 0.95, 0.98], 1.7, meshes.gableRoof);
+      drawBox(-30, 0.68, -18.27, 0.8, 1.2, 0.1, [0.36, 0.22, 0.14]);
+      [-1.4, 1.4].forEach(dx => drawWindow(-30 + dx, 1.05, -18.28, 0.8, 0.7, "south"));
       drawTree(-34, -18, 1.1);
       drawTree(-26, -18, 1.0);
     } else {
@@ -3122,23 +3824,38 @@
     });
     if (state.buildings.library) {
       const b = TOWN_BUILDINGS.library;
-      drawBox(b.x, 1.15, b.z, 4.4, 2.3, 3.8, [0.86, 0.79, 0.66]);
-      drawCone(b.x, 2.65, b.z, 5.0, 0.9, 4.3, [0.32, 0.44, 0.62]);
-      drawBox(b.x - 2.22, 0.8, b.z, 0.14, 1.5, 0.8, [0.38, 0.24, 0.14]);
-      drawBox(b.x - 2.25, 1.9, b.z, 0.2, 0.45, 1.9, [0.24, 0.38, 0.58]);
+      drawBuildingShell(b.x, b.z, 4.2, 2.5, 3.6, [0.9, 0.84, 0.72], [0.32, 0.44, 0.62], 1.2, meshes.hipRoof, false);
+      drawDoor(b.x - 2.12, b.z, [0.38, 0.24, 0.14], 1.35);
+      [-1.45, -0.6, 0.6, 1.45].forEach(dz => drawMesh(meshes.cylinder, b.x - 2.42, 1.2, b.z + dz, 0.24, 2.3, 0.24, [0.98, 0.97, 0.93]));
+      drawBox(b.x - 2.4, 2.4, b.z, 0.6, 0.24, 3.5, [0.98, 0.97, 0.93]);
+      drawBox(b.x - 2.5, 0.06, b.z, 0.9, 0.18, 3.5, [0.8, 0.78, 0.74]);
+      [-1.3, 0, 1.3].forEach(dx => drawWindow(b.x + dx, 1.35, b.z + 1.82, 0.7, 1.2, "south"));
     }
     if (state.buildings.burger) {
       const b = TOWN_BUILDINGS.burger;
-      drawBox(b.x, 0.9, b.z, 4.0, 1.8, 3.4, [0.96, 0.84, 0.44]);
-      drawCone(b.x, 2.1, b.z, 4.6, 0.8, 4.0, [0.86, 0.24, 0.18]);
-      drawBox(b.x - 2.05, 1.95, b.z, 0.2, 0.45, 1.7, [0.98, 0.72, 0.18]);
+      drawBuildingShell(b.x, b.z, 4.0, 1.9, 3.2, [0.98, 0.88, 0.55], [0.86, 0.24, 0.18], 0.7, meshes.hipRoof, false);
+      drawDoor(b.x - 2.02, b.z, [0.72, 0.2, 0.16]);
+      drawAwning(b.x - 2.32, 1.62, b.z, 3.0, [0.88, 0.24, 0.18]);
+      [-1.05, 1.05].forEach(dx => drawWindow(b.x + dx, 1.05, b.z + 1.62, 1.1, 0.8, "south"));
+      // Hamburguesa gigante en el tejado
+      drawMesh(meshes.cylinder, b.x, 2.85, b.z, 1.7, 0.3, 1.7, [0.9, 0.62, 0.3]);
+      drawMesh(meshes.cylinder, b.x, 3.06, b.z, 1.9, 0.12, 1.9, [0.42, 0.74, 0.3]);
+      drawMesh(meshes.cylinder, b.x, 3.22, b.z, 1.75, 0.22, 1.75, [0.42, 0.24, 0.15]);
+      drawBox(b.x, 3.36, b.z, 1.45, 0.07, 1.45, [0.99, 0.78, 0.22], 0.6);
+      drawSphere(b.x, 3.42, b.z, 1.85, 1.1, 1.85, [0.92, 0.64, 0.3]);
       drawShopkeeper(b.x - 2.3, b.z + 0.55, [0.9, 0.22, 0.18], [0.98, 0.82, 0.2], now, 2.1);
     }
     if (state.buildings.hotel) {
       const b = TOWN_BUILDINGS.hotel;
-      drawBox(b.x, 1.6, b.z, 4.4, 3.2, 4.0, [0.95, 0.91, 0.82]);
-      drawBox(b.x, 3.35, b.z, 4.7, 0.35, 4.3, [0.22, 0.5, 0.48]);
-      drawBox(b.x - 2.22, 0.7, b.z, 0.14, 1.35, 0.85, [0.34, 0.22, 0.14]);
+      drawBuildingShell(b.x, b.z, 4.2, 3.6, 3.6, [0.97, 0.92, 0.82], [0.2, 0.5, 0.48], 1.2);
+      drawDoor(b.x - 2.12, b.z, [0.2, 0.42, 0.42], 1.35);
+      drawAwning(b.x - 2.4, 1.75, b.z, 1.6, [0.2, 0.5, 0.48]);
+      [1.0, 2.7].forEach(y => [-1.35, 0, 1.35].forEach(dx => {
+        drawWindow(b.x + dx, y, b.z + 1.82, 0.7, 0.9, "south");
+        if (y > 2) drawFlowerBox(b.x + dx, y - 0.62, b.z + 1.98, 0.8, "south");
+      }));
+      [-1.2, 0, 1.2].forEach(dz => drawWindow(b.x - 2.12, 2.7, b.z + dz, 0.62, 0.9, "west"));
+      drawBox(b.x, 1.86, b.z, 4.28, 0.1, 3.68, [0.98, 0.97, 0.93]);
       drawShopkeeper(b.x - 2.4, b.z + 0.65, [0.18, 0.42, 0.52], [0.95, 0.8, 0.28], now, 3.6);
     }
     if (state.buildings.helipad) {
@@ -3148,10 +3865,15 @@
       drawBox(b.x - 0.65, 0.07, b.z, 0.35, 0.04, 2.0, [0.98, 0.86, 0.22]);
       drawBox(b.x - 0.32, 0.07, b.z, 0.95, 0.04, 0.35, [0.98, 0.86, 0.22]);
       const hover = 0.15 + Math.sin(now / 350) * 0.08;
-      drawBox(b.x + 0.2, 0.85 + hover, b.z, 2.2, 0.95, 1.2, [0.2, 0.56, 0.86]);
-      drawBox(b.x + 1.8, 0.95 + hover, b.z, 1.5, 0.28, 0.28, [0.18, 0.48, 0.76]);
-      drawBox(b.x + 0.2, 1.52 + hover, b.z, 3.6, 0.08, 0.18, [0.18, 0.2, 0.24], now / 80);
-      drawBox(b.x + 0.2, 1.52 + hover, b.z, 0.18, 0.08, 3.6, [0.18, 0.2, 0.24], now / 80);
+      drawSphere(b.x + 0.1, 0.95 + hover, b.z, 2.3, 1.25, 1.3, [0.2, 0.56, 0.86]);
+      drawSphere(b.x - 0.5, 1.02 + hover, b.z, 1.25, 0.95, 1.12, [0.62, 0.86, 0.95]);
+      drawBox(b.x + 1.8, 1.05 + hover, b.z, 1.9, 0.22, 0.22, [0.18, 0.48, 0.76]);
+      drawBox(b.x + 2.65, 1.35 + hover, b.z, 0.3, 0.75, 0.1, [0.95, 0.75, 0.2]);
+      drawRolled(meshes.box, b.x + 2.65, 1.3 + hover, b.z + 0.14, 0.1, 0.95, 0.04, [0.18, 0.2, 0.24], now / 60);
+      drawMesh(meshes.cylinder, b.x + 0.2, 1.52 + hover, b.z, 0.14, 0.3, 0.14, [0.18, 0.2, 0.24]);
+      [-0.52, 0.52].forEach(dz => drawBox(b.x + 0.1, 0.25 + hover, b.z + dz, 1.9, 0.08, 0.1, [0.25, 0.28, 0.32]));
+      drawBox(b.x + 0.2, 1.7 + hover, b.z, 3.6, 0.05, 0.18, [0.18, 0.2, 0.24], now / 80);
+      drawBox(b.x + 0.2, 1.7 + hover, b.z, 0.18, 0.05, 3.6, [0.18, 0.2, 0.24], now / 80);
       drawShopkeeper(b.x - 2.5, b.z + 0.8, [0.22, 0.38, 0.62], [0.95, 0.8, 0.2], now, 5.0);
     }
   }
@@ -3164,9 +3886,12 @@
       const row = i % 4;
       const hx = 40 + col * 4.8;
       const hz = -10.5 + row * 7.0;
-      drawBox(hx, 0.85, hz, 3.0, 1.7, 2.8, [0.95, 0.91, 0.82]);
-      drawCone(hx, 2.0, hz, 3.6, 0.9, 3.3, roofColors[i % roofColors.length]);
-      drawBox(hx - 1.52, 0.55, hz, 0.1, 1.1, 0.55, [0.42, 0.26, 0.15]);
+      const walls = [[0.97, 0.93, 0.84], [0.88, 0.93, 0.97], [0.98, 0.88, 0.78], [0.9, 0.95, 0.86]];
+      drawBuildingShell(hx, hz, 2.8, 1.6, 2.6, walls[i % walls.length], roofColors[i % roofColors.length], 1.25, i % 2 ? meshes.hipRoof : meshes.gableRoof);
+      drawDoor(hx - 1.42, hz, roofColors[(i + 1) % roofColors.length]);
+      drawWindow(hx, 0.92, hz + 1.32, 0.9, 0.66, "south");
+      drawFlowerBox(hx, 0.44, hz + 1.46, 1.0, "south");
+      drawSphere(hx - 1.2, 0.18, hz + 1.55, 0.7, 0.55, 0.6, [0.28, 0.62, 0.28]);
     }
   }
 
@@ -3175,8 +3900,12 @@
     drawBox(5, -0.05, trackZ, 78, 0.08, 2.2, [0.45, 0.42, 0.38]);
     drawBox(5, 0.02, trackZ - 0.55, 78, 0.07, 0.12, [0.68, 0.7, 0.74]);
     drawBox(5, 0.02, trackZ + 0.55, 78, 0.07, 0.12, [0.68, 0.7, 0.74]);
-    drawBox(20, 0.9, trackZ - 2.4, 5.2, 1.8, 2.6, [0.88, 0.78, 0.62]);
-    drawCone(20, 2.15, trackZ - 2.4, 5.8, 0.85, 3.1, [0.66, 0.22, 0.18]);
+    drawBox(20, 0.02, trackZ - 1.5, 7.5, 0.26, 1.0, [0.7, 0.67, 0.62]);
+    drawBuildingShell(20, trackZ - 3.1, 5.2, 1.9, 2.2, [0.92, 0.82, 0.64], [0.66, 0.22, 0.18], 1.0);
+    [-1.7, 0, 1.7].forEach(dx => drawWindow(20 + dx, 1.05, trackZ - 1.98, 0.8, 0.85, "south"));
+    for (let sleeper = -33; sleeper <= 43; sleeper += 2) {
+      drawBox(sleeper, -0.01, trackZ, 0.3, 0.05, 1.7, [0.38, 0.27, 0.18]);
+    }
     const ts = state.township;
     let trainX = 20;
     if (ts.trainReturnsAt > now) {
@@ -3184,7 +3913,16 @@
       trainX = 20 + Math.sin(progress * Math.PI) * 28;
     }
     drawBox(trainX - 2.4, 0.75, trackZ, 2.4, 1.3, 1.4, [0.18, 0.42, 0.72]);
-    drawBox(trainX - 3.0, 1.55, trackZ, 0.45, 0.65, 0.45, [0.22, 0.24, 0.28]);
+    drawMesh(meshes.cylinder, trainX - 3.2, 1.65, trackZ, 0.4, 0.75, 0.4, [0.22, 0.24, 0.28]);
+    drawBox(trainX - 1.75, 1.75, trackZ, 1.0, 0.75, 1.3, [0.22, 0.48, 0.8]);
+    drawBox(trainX - 1.75, 2.17, trackZ, 1.25, 0.1, 1.55, [0.85, 0.24, 0.2]);
+    drawGlass(trainX - 1.75, 1.78, trackZ + 0.64, 0.6, 0.4, 0.06);
+    drawSphere(trainX - 3.64, 0.95, trackZ, 0.18, 0.34, 0.34, [0.99, 0.9, 0.5]);
+    [-3.2, -2.4, -1.6, -0.2, 1.0, 2.4, 3.6].forEach(dx => [-0.68, 0.68].forEach(dz => {
+      drawMesh(meshes.wheel, trainX + dx, 0.26, trackZ + dz, 0.5, 0.5, 0.12, [0.18, 0.18, 0.2]);
+    }));
+    [-0.1, 0.4, 0.9].forEach(dx => drawSphere(trainX + dx, 1.22, trackZ, 0.6, 0.45, 0.9, [0.3, 0.22, 0.17]));
+    [2.5, 3.0, 3.5].forEach(dx => drawSphere(trainX + dx, 1.22, trackZ, 0.55, 0.42, 0.9, [0.97, 0.75, 0.25]));
     drawBox(trainX + 0.4, 0.65, trackZ, 2.2, 1.0, 1.3, [0.82, 0.46, 0.2]);
     drawBox(trainX + 3.0, 0.65, trackZ, 2.2, 1.0, 1.3, [0.28, 0.62, 0.36]);
   }
@@ -3222,7 +3960,9 @@
       elements.canvas.height = height;
       gl.viewport(0, 0, width, height);
     }
-    let sky = [0.66, 0.85, 0.94];
+    let sky = [0.74, 0.89, 0.96];
+    let zenith = [0.3, 0.62, 0.9];
+    let sunPower = 1;
     let tint = [1.0, 1.0, 1.0];
     const autoPhase = (now / 240000) % 1;
     const effectiveMode = timeOfDayMode !== "auto"
@@ -3232,19 +3972,20 @@
           : (autoPhase > 0.88 ? "night" : (autoPhase > 0.78 ? "sunset" : "day"))));
     if (effectiveMode === "sunset") {
       sky = [0.95, 0.68, 0.42];
+      zenith = [0.45, 0.42, 0.66];
+      sunPower = 1.1;
       tint = [1.06, 0.9, 0.76];
     } else if (effectiveMode === "night") {
       sky = [0.11, 0.17, 0.31];
+      zenith = [0.03, 0.06, 0.16];
+      sunPower = 0.45;
       tint = [0.58, 0.68, 0.92];
     } else if (effectiveMode === "rain") {
       sky = [0.48, 0.6, 0.72];
+      zenith = [0.34, 0.44, 0.56];
+      sunPower = 0.35;
       tint = [0.85, 0.9, 0.98];
     }
-    gl.clearColor(sky[0], sky[1], sky[2], 1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(program);
-    if (locations.fogColor) gl.uniform3fv(locations.fogColor, sky);
-    if (locations.lightTint) gl.uniform3fv(locations.lightTint, tint);
     const player = state.player;
     const focusX = (aerialView ? 6 : player.x * 0.55 + 2) + camPanX;
     const focusZ = (aerialView ? 0 : player.z * 0.55) + camPanZ;
@@ -3254,32 +3995,52 @@
     const yawSin = Math.sin(cameraYaw);
     const eyeX = focusX + horizontalOffset[0] * yawCos - horizontalOffset[1] * yawSin;
     const eyeZ = focusZ + horizontalOffset[0] * yawSin + horizontalOffset[1] * yawCos;
+    nightLights = effectiveMode === "night";
+    monitorFrameRate(now);
+    renderShadowMap(focusX, focusZ - 4);
+    gl.clearColor(sky[0], sky[1], sky[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    drawSky(sky, zenith);
+    gl.useProgram(program);
+    gl.uniform3fv(locations.fogColor, sky);
+    gl.uniform3fv(locations.lightTint, tint);
+    gl.uniform3f(locations.eye, eyeX, eyeY, eyeZ);
+    gl.uniform1f(locations.sun, sunPower);
+    gl.uniform1f(locations.time, (now / 1000) % 3600);
+    gl.uniform1i(locations.shadowMap, 0);
+    gl.uniform1f(locations.shadowOn, shadow && shadow.ready ? 1 : 0);
+    if (shadow) {
+      gl.bindTexture(gl.TEXTURE_2D, shadow.texture);
+      gl.uniformMatrix4fv(locations.shadowMatrix, false, shadow.matrix);
+    }
     const viewProjection = computeViewProjection(
       Math.PI / 2.8,
       width / height,
-      0.1,
-      290,
+      0.5,
+      420,
       [eyeX, eyeY, eyeZ],
       [focusX, 0, focusZ]
     );
     gl.uniformMatrix4fv(locations.viewProjection, false, viewProjection);
 
     const extraRows = Math.max(0, Math.ceil(state.plots.length / 12) - 2);
-    const groundDepth = 120 + extraRows * 10;
     const zoneDepth = 8.2 + extraRows * 3.5;
     const zoneCenterZ = 9.25 + extraRows * 1.75;
-    drawBox(0, -0.38, 0, 200, 0.5, groundDepth, [0.39, 0.68, 0.31]);
+    setMaterial(MAT.grass);
+    drawBox(0, -0.38, 0, 520, 0.5, 520, [0.39, 0.68, 0.31]);
     drawBox(-26, -0.12, 0, 26, 0.05, 34, [0.36, 0.64, 0.27]);
     drawBox(3.75, -0.12, -zoneCenterZ, 22, 0.05, zoneDepth, [0.44, 0.65, 0.28]);
     drawBox(3.75, -0.12, zoneCenterZ, 22, 0.05, zoneDepth, [0.47, 0.73, 0.39]);
+    setMaterial(MAT.dirt);
     drawBox(26, -0.12, 0, 12, 0.05, 30, [0.66, 0.64, 0.58]);
     drawBox(3, -0.09, 0, 44, 0.08, 2.6, [0.79, 0.68, 0.45]);
-    drawBox(-12.5, -0.09, 0, 2.0, 0.08, 30, [0.79, 0.68, 0.45]);
+    drawBox(-14, -0.09, 0, 2.0, 0.08, 30, [0.79, 0.68, 0.45]);
     drawBox(21.5, -0.09, 0, 2.4, 0.08, 30, [0.74, 0.67, 0.54]);
     drawBox(COW_PEN.x + 3.5, -0.08, COW_PEN.z, 7.0, 0.08, 1.4, [0.79, 0.68, 0.45]);
     drawBox(SHEEP_PEN.x + 3.5, -0.08, SHEEP_PEN.z, 7.0, 0.08, 1.4, [0.79, 0.68, 0.45]);
+    setMaterial(MAT.plain);
     [
-      [-32, -18, 1.0], [-32, 18, 1.0], [-10, -17, 0.9], [-10, 17, 0.9],
+      [-32, -18, 1.0], [-32, 18, 1.0], [-15, -21, 0.9], [-15.5, 19, 0.9],
       [16, 17, 0.9], [16, -17, 0.9], [33, -16, 1.0], [33, 16, 1.0]
     ].forEach(([x, z, size]) => drawTree(x, z, size));
     drawMarket(now);

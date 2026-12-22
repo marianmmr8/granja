@@ -1,127 +1,304 @@
 # 🌻 La Granjita Feliz
 
-> 🚧 **Estado del proyecto:** Este juego se encuentra actualmente **en pruebas (versión beta)** y en desarrollo continuo, por lo que algunas mecánicas, diseños o guardados pueden cambiar en futuras actualizaciones.
+**Un juego 3D de granja y construcción de ciudad que se juega gratis en el navegador, sin instalar nada.**
 
-Juego 3D de gestión de granja y construcción de ciudad hecho con **HTML, CSS, JavaScript y WebGL**, inspirado en *Township* y *Farm Valley* — **100% gratuito y sin pagos reales**.
+👉 **[Jugar ahora](https://granja-silk.vercel.app/)** · [Política de privacidad](https://granja-silk.vercel.app/privacidad.html)
 
-👉 **Jugar ahora online:** [https://granja-silk.vercel.app/](https://granja-silk.vercel.app/)
+![Vista del valle de La Granjita Feliz](assets/portada.jpg)
 
-### Instalar en móvil
+> 🚧 **Versión beta.** El juego funciona y se puede jugar entero, pero sigue en desarrollo: algunas mecánicas y precios pueden cambiar.
 
-- **Android/Chrome:** abre el enlace, pulsa el menú ⋮ y elige **Instalar aplicación** o **Añadir a pantalla de inicio**.
-- **iPhone/Safari:** abre el enlace, pulsa **Compartir** y elige **Añadir a pantalla de inicio**.
+## Índice
 
-El juego se adapta al ancho del móvil y puede abrirse desde el icono como una aplicación independiente.
-
-## 📸 Capturas del juego
-
-### Vista general del valle 3D
-![Vista general de La Granjita Feliz](assets/granja-mapa.jpg)
-
-### Cultivos por nivel, Gallinero y Establo
-![Semillas, Gallinero y Establo](assets/semillas-y-animales.png)
-
-### Tablón de pedidos y Tiendas del pueblo
-![Tablón de pedidos y Tiendas del pueblo](assets/pedidos-y-tiendas.png)
-
-### Misiones, Estación de Tren, Mina, Minijuego y Construcción
-![Misiones, Estación, Mina y Construcción](assets/misiones-y-township.png)
-
-### Perfiles de usuario
-<img src="assets/cuenta-granjero.png" alt="Perfiles de granjero - Iniciar sesión y registrarse" width="380">
+1. [De qué trata](#-de-qué-trata)
+2. [Tecnologías](#-tecnologías)
+3. [Cómo se juega](#-cómo-se-juega)
+4. [Niveles y desbloqueos](#-niveles-y-desbloqueos)
+5. [Qué hace cada parte del juego](#-qué-hace-cada-parte-del-juego)
+6. [Cómo está hecho](#-cómo-está-hecho)
+7. [Ejecutar en local](#-ejecutar-en-local)
+8. [Configurar Supabase, Vercel y Google](#-configurar-supabase-vercel-y-google)
 
 ---
 
-## 🎮 ¿En qué consiste el juego?
+## 🌾 De qué trata
 
-Empiezas tu aventura con **500 €** y 2 parcelas iniciales. Tu objetivo es expandir libremente tu granja (sin metas cerradas ni límite de parcelas), cultivar alimentos y flores, criar animales y abastecer los negocios del pueblo para multiplicar tus ingresos.
+Empiezas con **500 €** y **2 parcelas**. A partir de ahí plantas, cosechas, crías animales, fabricas productos y atiendes a los vecinos hasta convertir una pequeña granja en un pueblo con tiendas, hotel, tren y helipuerto. Está inspirado en *Township* y *Farm Valley*.
 
-El mapa 3D está organizado en **4 zonas claras**:
-- **🐔 Oeste — Zona de animales**: Gallinero (huevos), Establo de vacas (leche y carne) y Pradera de ovejas (lana).
-- **🥕 Centro-Norte — Huerto de alimentos**: Verduras, cereales, maíz, tomates, lechugas, papas y algodón. El algodón se usa en la tienda de ropa.
-- **💐 Centro-Sur — Jardín de flores**: 9 tipos de flores (*rosas, claveles, tulipanes, girasoles, lavanda, margaritas, orquídeas, lirios y amapolas*).
-- **🏘️ Este — Avenida de negocios**: **Panadería**, **Restaurante**, **Tienda de ropa** y **Floristería**, además del puesto de venta directa.
+El ciclo del juego es siempre el mismo, y crece contigo:
 
----
+```text
+Plantar y criar -> Recoger -> Fabricar o vender -> Ganar dinero y XP -> Subir de nivel -> Desbloquear y ampliar
+```
 
-## 🕹️ Cómo jugar
+- **No hay final:** las parcelas son ilimitadas y puedes "renacer" para empezar de nuevo con ventajas permanentes.
+- **No hay pagos reales:** los euros y los Billetes son monedas del juego.
+- **Tu partida te sigue:** con una cuenta, continúas en otro dispositivo.
 
-### 1. Entra y crea tu cuenta
-- Abre [https://granja-silk.vercel.app/](https://granja-silk.vercel.app/).
-- Pulsa **👤 Perfiles** en la barra superior.
-- Regístrate con **correo electrónico**, nombre de granjero y contraseña (mínimo 6 caracteres).
-- La partida se sincroniza con Supabase y puedes iniciar sesión desde otro dispositivo.
-- Si Supabase pide confirmar el correo, abre el enlace recibido antes de iniciar sesión.
-- Sin iniciar sesión, la partida continúa guardándose localmente en el navegador.
-
-### Tutorial para nuevos jugadores
-
-- En la primera visita aparece una guía breve de 5 pasos.
-- Usa **Cómo jugar** en el pie de página para repetirla.
-- Al acercarte a parcelas, animales, tiendas y mercado aparecen consejos contextuales una sola vez.
-
-### 2. Controles y cámara
-- **Moverse**: teclas `W A S D`, flechas del teclado o los botones direccionales en pantalla.
-- **Cámara libre y zoom**: arrastra con el ratón (o el dedo) sobre el mapa 3D para explorar todo el valle, haz **zoom** con la rueda del ratón o **`➕ / ➖`**, cambia a **vista aérea (`🗺️`)** o vuelve a tu granjero con **`🎯`**.
-- **Plantar, recolectar y atender tiendas**:
-  - Al acercarte a una **parcela vacía**, se abre una ventanita para que elijas exactamente qué semilla plantar.
-  - Al acercarte a un **cultivo maduro**, lo recoges; en los corrales pulsa `E` o usa el cartel para guardar una tanda (hasta 12 huevos, 3 L de leche o 3 vellones). El excedente permanece en el corral y el granero limita lo que cabe.
-  - Al acercarte a cualquier **tienda o edificio**, aparece automáticamente qué ingredientes faltan para elaborar su comanda y el botón para entregar y cobrar.
-- **Señales interactivas en el mapa**: pincha en cualquier icono (`🐔`, `🐄`, `🐑`, `🥕`, `💐`, `🥖`, `🍲`, `🧵`, `🍔`, `🏨`, `🚁`, `💰`) para ver detalles o recoger/entregar.
-- **Sonido (`🔊 / 🔇`)**: efectos de sonido ligeros integrados en el navegador con botón para silenciar en la barra superior.
-
-### 3. Cultivos, animales y encargos
-- **Compra múltiple**: usa el selector **`x1`**, **`x5`**, **`x10`** o **`MAX`** para comprar gallinas (30 € c/u), vacas (180 €) y ovejas (130 €) a tu ritmo.
-- **Comandas de negocios (+80% de premio)**: cada tienda tiene encargos con recetas específicas (por ejemplo, ramos combinados en la **Floristería** o *hamburguesa con papas fritas* en el **Restaurante** usando una vaca, papas y tomates).
-- **Tablón de pedidos (+50% de premio)**: atiende encargos rápidos de los vecinos desde el panel lateral. Los pedidos pueden pedir 2–3 ingredientes y, al avanzar de nivel, productos elaborados. Cada pedido tiene un límite de tiempo y una recompensa proporcional.
-
-### 4. Construcción de ciudad, Township y minijuegos (100% gratis)
-- **🏗️ Edificios construibles**: construye en 3D la **📚 Biblioteca** (+30% ventas), **🍔 Hamburguesería**, **🏨 Hotel Rural** y **🚁 Helipuerto de Exportación** (pedidos ×2,5).
-- Las recetas avanzadas se desbloquean por nivel. Las recetas de mayor nivel dan una recompensa ligeramente mayor.
-- **🗺️ Zonas desbloqueables y paisaje animado**: explora un valle 3D con montañas nevadas, río animado con puentes y barquito, molino de viento, nubes y clima dinámico (atardecer dorado y lluvia 3D). Desbloquea la **🌉 Ribera del Río**, **🏔️ Mirador de Montaña** y **🏙️ Distrito Urbano Sur**.
-- **🚂 Estación de Tren y ✈️ Avión de Exportación**: envía cargamentos para conseguir materiales de construcción (`🧱 ladrillos`, `🪟 cristales`, `🛠️ herramientas`), picos, XP y **💵 Billetes gratis**.
-- Los Billetes no son euros: sirven para acelerar el regreso del tren, usando 2 Billetes por aceleración.
-- El tren y el avión reciben cargas aleatorias con recompensas diferentes. Las cargas especiales ofrecen más materiales, Billetes y XP.
-- La estación muestra qué productos necesita el tren y cuántos tienes; envía la carga y, cuando vuelva, pulsa **Recoger tren** para recibir los materiales.
-- **🏡 Viviendas, ⭐ Nivel y 👥 Población**: sube de nivel ganando XP y construye casas 3D para aumentar tu población e ingresos.
-- Cada nueva vivienda aumenta la población, aparece más gente en el pueblo y aumenta la demanda de pedidos. La demanda alta hace más frecuentes los pedidos de 3 ingredientes.
-- **⛏️ La Mina y Fundición**: excava cobre, plata y oro para fundir **🪙 Lingotes** que aceleran permanentemente el crecimiento de los cultivos (+15% por lingote).
-- **💎 Minijuego Match-3**: tablero jugable 6×6 integrado para ganar monedas, materiales y Billetes gratis. El objetivo es conseguir 120 puntos; el modo rápido resuelve los intercambios al instante.
-- **🎯 Misiones y logros**: retos progresivos con recompensas extra.
-
-### 5. Automatización, progresión infinita y copias de seguridad
-- **🧺 Gestión manual del granero**: el jugador siembra, recoge y decide qué guardar, vender o enviar en el tren. La capacidad del granero limita todas las recogidas.
-- **💧 Regador automático**: duplica la velocidad de crecimiento de los cultivos.
-- **🚜 Tractor Dorado**: ara, siembra y cosecha parcelas automáticamente y **duplica el valor de venta**.
-- **➕ Parcelas ilimitadas**: el terreno crece automáticamente conforme compras nuevas parcelas.
-- **🎁 Recompensas cada 50.000 € ganados**: recibes premios aleatorios (nuevas parcelas, gallinas, vacas, ovejas, monedas o lotes de cultivos).
-- **⚡ Eventos temporales**: *Hora Dorada* (ventas ×2 y atardecer dorado) y *Lluvia Fértil* (crecimiento ×2 y lluvia 3D) durante 45 segundos.
-- **🌙 Ganancias offline**: tu granja sigue generando ingresos mientras no estás (hasta 8 horas).
-- **🌟 Renacimiento (Prestigio)**: a partir de 50.000 € ganados puedes reiniciar la granja a cambio de **Semillas Doradas** permanentes (**+25%** de ingresos extra cada una).
-- **💾 Exportar / 📂 Importar partida**: descarga una copia de seguridad en `.json` desde el pie de página para llevar tu granja a otro ordenador o móvil.
+| Atardecer | Noche |
+|---|---|
+| ![El valle al atardecer](assets/valle-atardecer.jpg) | ![El valle de noche](assets/valle-noche.jpg) |
 
 ---
 
-## 💻 Ejecutar en local
+## 💻 Tecnologías
 
-No requiere instalación ni dependencias externas:
+El lenguaje principal es **JavaScript**. El juego no usa ningún motor ni framework: el 3D está programado directamente sobre WebGL.
+
+| Tecnología | Para qué se usa |
+|---|---|
+| **JavaScript** | Toda la lógica: cultivos, animales, economía, misiones, guardado y motor 3D |
+| **WebGL y GLSL** | Dibujar el mundo 3D: luz, sombras, agua, césped y montañas |
+| **HTML5** | Estructura de la página, paneles y ventanas |
+| **CSS3** | Diseño visual y adaptación a móvil |
+| **SQL (PostgreSQL)** | Tablas, permisos y automatismos de la base de datos |
+| **Supabase** | Cuentas de usuario (correo y Google) y partidas en la nube |
+| **Vercel** | Alojamiento, función de configuración y cabeceras de seguridad |
+| **Service Worker y manifiesto web** | Instalar el juego como aplicación y conservar una copia de sus archivos |
+
+---
+
+## 🧭 Cómo se juega
+
+### Controles
+
+| Acción | Ordenador | Móvil |
+|---|---|---|
+| Moverse | `W` `A` `S` `D` o flechas | Joystick en pantalla |
+| Plantar, recoger, interactuar | `E` o espacio | Botón de interacción o carteles del mapa |
+| Mover la cámara | Arrastrar con el ratón | Arrastrar con el dedo |
+| Zoom | Rueda del ratón o ➕ / ➖ | ➕ / ➖ |
+| Vista aérea / volver al granjero | 🗺️ / 🎯 | 🗺️ / 🎯 |
+| Cambiar día, atardecer o noche | ☀️ | ☀️ |
+
+### Primeros pasos
+
+1. Acércate a una parcela vacía, elige una semilla y espera unos segundos.
+2. Recoge la cosecha: se guarda en el granero.
+3. Véndela en el puesto o úsala para un pedido, que paga más.
+4. Compra gallinas y nuevas parcelas con lo que ganes.
+5. Entra en **👤 Perfiles** para guardar la partida en la nube, con Google o con tu correo.
+
+La primera vez aparece un tutorial breve. Puedes repetirlo con **❓ Cómo jugar**, al pie de la página.
+
+**Instalar en el móvil:** en Android, menú ⋮ → *Instalar aplicación*; en iPhone, *Compartir* → *Añadir a pantalla de inicio*.
+
+---
+
+## ⭐ Niveles y desbloqueos
+
+Casi todo lo que haces da **experiencia (XP)**. Para pasar al siguiente nivel necesitas **tu nivel actual × 120 XP**: 120 XP para llegar al nivel 2, 240 más para el 3, 360 más para el 4, y así sin límite.
+
+**Cada subida de nivel regala** 5 Billetes, 3 picos y dinero: el nuevo nivel × 250 € (500 € al llegar al nivel 2, 750 € al 3...).
+
+### Qué se desbloquea en cada nivel
+
+| Nivel | Cultivos y flores | Animales | Edificios y zonas | Recetas nuevas |
+|:---:|---|---|---|---|
+| **1** | Verduras, cereales, rosas, margaritas | Gallinas | — | Pan campesino, Tortilla y verduras, Abrigo de lana, Ramo Silvestre |
+| **2** | Maíz, lechugas, claveles | Ovejas | Biblioteca, Ribera del Río | Tarta de la abuela, Ensalada campera, Manta de lana |
+| **3** | Tomates, papas, tulipanes | Vacas | Hamburguesería | Pan de maíz, Hamburguesa con papas, Ramo Primaveral |
+| **4** | Algodón, girasoles, amapolas | — | Hotel Rural, Mirador de Montaña | Estofado, Bufanda de algodón, Ramo del Sol |
+| **5** | Lavanda, lirios | — | Helipuerto, Distrito Urbano Sur | Ramo Real |
+| **6** | Orquídeas | — | — | — |
+
+Desde el nivel 6 ya está todo disponible. Seguir subiendo da recompensas cada vez mayores.
+
+### Cómo se consigue XP
+
+| Acción | XP |
+|---|---:|
+| Ganar dinero | 1 por cada 25 € (mínimo 1) |
+| Construir una vivienda | 25 |
+| Fundir un lingote | 40 |
+| Completar una misión | 45 |
+| Ampliar el granero | 50 |
+| Ganar el minijuego Match-3 | 60 |
+| Desbloquear una zona | 75 |
+| Construir un edificio | 90 |
+| Recoger el tren | 30 a 55 |
+| Enviar el avión | 80 a 140 |
+
+---
+
+## 🎮 Qué hace cada parte del juego
+
+### 🥕 Cultivos y flores
+
+Hay **16 cultivos**: 7 de huerto y 9 flores. Los más caros tardan un poco más, pero dejan más beneficio.
+
+| Cultivo | Nivel | Semilla | Crece en | Se vende por |
+|---|:---:|---:|---:|---:|
+| 🥕 Verduras | 1 | 5 € | 4 s | 15 € |
+| 🌾 Cereales | 1 | 8 € | 6 s | 20 € |
+| 🌼 Margaritas | 1 | 10 € | 5,5 s | 30 € |
+| 🌹 Rosas | 1 | 15 € | 8 s | 45 € |
+| 🥬 Lechugas | 2 | 8 € | 5 s | 22 € |
+| 🌽 Maíz | 2 | 10 € | 7 s | 25 € |
+| 🌺 Claveles | 2 | 12 € | 6,5 s | 36 € |
+| 🥔 Papas | 3 | 10 € | 7 s | 28 € |
+| 🍅 Tomates | 3 | 12 € | 6,5 s | 30 € |
+| 🌷 Tulipanes | 3 | 14 € | 7 s | 42 € |
+| 🏵️ Amapolas | 4 | 13 € | 6,5 s | 39 € |
+| 🌱 Algodón | 4 | 16 € | 8,5 s | 48 € |
+| 🌻 Girasoles | 4 | 16 € | 8,5 s | 50 € |
+| 🪻 Lavanda | 5 | 18 € | 9 s | 58 € |
+| 🪷 Lirios | 5 | 20 € | 9 s | 65 € |
+| 🌸 Orquídeas | 6 | 22 € | 9,5 s | 72 € |
+
+La primera parcela que compras cuesta 50 €, y cada una de las siguientes, 50 € más que la anterior.
+
+### 🐔 Animales
+
+| Animal | Nivel | Precio | Produce | Cada | Valor | Caben en el corral |
+|---|:---:|---:|---|---:|---:|---:|
+| 🐔 Gallina | 1 | 30 € | 1 huevo | 8 s | 20 € | 12 huevos |
+| 🐑 Oveja | 2 | 130 € | 1 vellón de lana | 10 s | 32 € | 3 vellones |
+| 🐄 Vaca | 3 | 180 € | 1 litro de leche | 10 s | 28 € | 3 litros |
+
+Cuando el corral se llena, la producción se detiene hasta que recoges. Se pueden comprar de 1 en 1, de 5 en 5, de 10 en 10 o al máximo.
+
+### 🧺 Granero
+
+Guarda todo lo que recoges. Empieza con **150 espacios** y se amplía de 30 en 30 con ladrillos, cristales y herramientas. Si está lleno, no puedes recoger más.
+
+### 🏘️ Tiendas: fabricar y vender
+
+Cada tienda transforma tus productos en artículos que valen más: la mayoría de los encargos pagan **un 80 % más** que sus ingredientes por separado. Las recetas de mayor nivel añaden un 8 % por cada nivel de desbloqueo.
+
+| Tienda | Qué fabrica | Tiempo |
+|---|---|---:|
+| 🥖 Panadería | Pan y tartas con cereales, maíz, huevos y leche | 12 s |
+| 🍲 Restaurante | Tortillas, ensaladas, hamburguesas y estofados | 15 s |
+| 🧵 Tienda de ropa | Abrigos, mantas y bufandas de lana y algodón | 10 s |
+| 💐 Floristería | Ramos que combinan varias flores | 8 s |
+| 🍔 Hamburguesería | Menús especiales (hay que construirla) | 14 s |
+| 🏨 Hotel Rural | Desayunos y suites florales (hay que construirlo) | 16 s |
+| 🚁 Helipuerto | Exportaciones que pagan **2,5 veces** su valor (hay que construirlo) | 18 s |
+
+![Tablón de pedidos y tiendas del pueblo](assets/pedidos-y-tiendas.png)
+
+### 📋 Pedidos de los vecinos
+
+Hay **3 pedidos** a la vez, cada uno con **60 segundos** de límite, y pagan **un 50 % más** que la venta directa. Desde el nivel 2 pueden pedir artículos fabricados y, desde el nivel 3, tres productos distintos con un premio extra del 15 %. Solo piden cosas que ya puedes producir en tu nivel.
+
+### 🏗️ Edificios y zonas
+
+| Construcción | Nivel | Precio | Materiales (🧱 / 🪟 / 🛠️) | Ventaja |
+|---|:---:|---:|:---:|---|
+| 🌉 Ribera del Río | 2 | 2.500 € | 2 / 0 / 2 | +15 % de ingresos |
+| 📚 Biblioteca | 2 | 3.000 € | 3 / 2 / 0 | +30 % de ingresos |
+| 🍔 Hamburguesería | 3 | 4.500 € | 4 / 3 / 1 | Nueva tienda |
+| 🏔️ Mirador de Montaña | 4 | 6.000 € | 4 / 2 / 3 | +20 % de ingresos |
+| 🏨 Hotel Rural | 4 | 7.000 € | 6 / 5 / 2 | Nueva tienda |
+| 🚁 Helipuerto | 5 | 10.000 € | 8 / 6 / 4 | Exportaciones ×2,5 |
+| 🏙️ Distrito Urbano Sur | 5 | 12.000 € | 8 / 6 / 5 | +25 % de ingresos |
+
+**🏡 Viviendas:** cada una suma 10 habitantes y un 10 % de ingresos. También aumenta la demanda, así que llegan más pedidos grandes. La primera que construyes cuesta 400 €, y el precio sube 400 € con cada una.
+
+### 🚂 Tren y ✈️ avión
+
+- **Tren:** pide 2 productos y vuelve en 15 a 22 segundos con ladrillos, cristales, herramientas y picos. Se puede acelerar con 2 Billetes.
+- **Avión:** pide 3 productos y paga al instante entre 2,2 y 3 veces su valor, además de Billetes y materiales.
+
+Son la forma principal de conseguir materiales de construcción.
+
+### ⛏️ Mina y fundición
+
+Cada pico rompe una roca, que puede esconder cobre, plata, oro, Billetes o monedas. Con **1 de oro**, o con **2 de cobre y 1 de plata**, fundes un **lingote**: cada uno acelera los cultivos un **15 %**. Empiezas con 8 picos, y 5 más cuestan 250 €.
+
+### 💎 Minijuego Match-3
+
+Un tablero de 6×6 en el que se unen iconos iguales. Si llegas a **120 puntos en 12 movimientos**, ganas 1.500 €, 2 ladrillos, 2 cristales, 5 Billetes y 60 XP.
+
+### 🎯 Misiones
+
+| Misión | Primer objetivo | Premio |
+|---|---|---|
+| 🌾 Cosechador | 10 cosechas | 600 € y 3 Billetes |
+| 📋 Maestro de Fábricas | 2 encargos | 1.200 € y 4 Billetes |
+| ⛏️ Minero Experto | 10 rocas | 800 €, 2 Billetes y 5 picos |
+| 🚂 Magnate del Transporte | 2 envíos | 1.500 € y 5 Billetes |
+
+Al completar una misión aparece otra igual con un objetivo un 80 % mayor.
+
+![Misiones, estación, mina y construcción](assets/misiones-y-township.png)
+
+### 🚜 Mejoras y automatización
+
+- **💧 Regador automático (150 €):** los cultivos crecen el doble de rápido.
+- **🚜 Tractor Dorado (1.000 €):** cosecha y siembra solo, y duplica lo que pagan las ventas, los encargos y los pedidos.
+
+### ⚡ Eventos y recompensas
+
+- **Hora Dorada:** los ingresos valen el doble durante 45 segundos.
+- **Lluvia Fértil:** lo que plantas crece el doble de rápido durante 45 segundos.
+- **🎁 Cada 50.000 € ganados:** un premio al azar, como tierra, animales, 5.000 € o cosechas.
+- **🌙 Mientras no juegas:** los cultivos siguen creciendo y los animales llenan sus corrales, con un máximo de 8 horas.
+
+### 🌟 Renacimiento
+
+Al ganar 50.000 € puedes reiniciar la granja a cambio de **Semillas Doradas**: una por cada 50.000 € ganados. Cada semilla suma **un 25 % de ingresos para siempre**. Pierdes el dinero, los animales, los edificios y el nivel, pero conservas las semillas.
+
+### 💾 Cuentas y guardado
+
+- **Sin cuenta:** la partida se guarda en el navegador.
+- **Con cuenta de Google o correo:** además se guarda en la nube y se recupera en cualquier dispositivo.
+- **Copia de seguridad:** con *Exportar* e *Importar* descargas y recuperas la partida en un archivo.
+
+---
+
+## 🧩 Cómo está hecho
+
+### Estructura del proyecto
+
+| Archivo | Qué contiene |
+|---|---|
+| [`index.html`](index.html) | La página: paneles, botones y ventanas |
+| [`style.css`](style.css) | El diseño visual y la adaptación a móvil |
+| [`script.js`](script.js) | La lógica del juego, el motor 3D, el guardado y el inicio de sesión |
+| [`js/data.js`](js/data.js) | Los datos del juego: cultivos, recetas, edificios, zonas y misiones |
+| [`js/math3d.js`](js/math3d.js) | Las matemáticas de la cámara y los objetos 3D |
+| [`js/supabase.js`](js/supabase.js) | La conexión con Supabase |
+| [`api/config.js`](api/config.js) | Función de Vercel que entrega la configuración pública |
+| [`supabase/schema.sql`](supabase/schema.sql) | Las tablas y permisos de la base de datos |
+| [`sw.js`](sw.js) y [`manifest.webmanifest`](manifest.webmanifest) | La instalación como aplicación |
+| [`vercel.json`](vercel.json) | Las cabeceras de seguridad |
+| [`privacidad.html`](privacidad.html) | La política de privacidad |
+
+### El motor 3D
+
+El mundo se construye con piezas sencillas (cajas, esferas, conos y montañas generadas por código) y se dibuja con programas propios en GLSL:
+
+- **Sombras reales** calculadas desde la posición del sol.
+- **Césped, tierra y roca** con textura generada por fórmulas, sin imágenes.
+- **Agua animada** con reflejos, espuma en las orillas y una cascada.
+- **Día, atardecer, noche y lluvia**, cada uno con su luz.
+- **Ajuste automático:** si el equipo va muy lento, el juego quita las sombras para ganar fluidez.
+
+### Seguridad
+
+- Cada jugador solo puede leer y modificar su propia partida, gracias a las reglas de la base de datos (RLS).
+- En el navegador solo se usa la clave pública de Supabase.
+- Una política de seguridad de contenido limita qué código y conexiones permite la página.
+
+---
+
+## 🚀 Ejecutar en local
+
+No hace falta instalar dependencias. Desde la carpeta del proyecto:
 
 ```bash
-# Clona o abre la carpeta del proyecto y lanza un servidor local:
 python -m http.server 8080
 ```
 
-Después abre `http://localhost:8080` en tu navegador (o abre directamente `index.html`).
+Después abre `http://localhost:8080`. Podrás jugar sin cuenta; para usar el inicio de sesión en local, sigue el paso 5 del apartado siguiente.
 
 ---
 
-## 📁 Estructura del proyecto
+## 🔧 Configurar Supabase, Vercel y Google
 
-- `index.html`: interfaz principal, paneles de semillas, animales, negocios, pedidos y modal de usuario.
-- `style.css`: estilos responsivos, carteles interactivos, ventanitas emergentes y tarjetas.
-- `script.js`: motor 3D en WebGL, lógica de cultivos, animales, tractor, comandas, eventos, prestigio y guardado por usuario.
-
-## ☁️ Configurar Supabase
+Esta parte solo hace falta si quieres publicar tu propia copia del juego.
 
 ### 1. Crear la base de datos
 
