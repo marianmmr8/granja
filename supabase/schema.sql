@@ -113,12 +113,24 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  raw_name text;
+  clean_name text;
 begin
+  raw_name := coalesce(
+    nullif(btrim(new.raw_user_meta_data->>'username'), ''),
+    nullif(btrim(new.raw_user_meta_data->>'full_name'), ''),
+    nullif(btrim(new.raw_user_meta_data->>'name'), ''),
+    nullif(btrim(split_part(coalesce(new.email, ''), '@', 1)), ''),
+    'Granjero'
+  );
+  clean_name := left(raw_name, 24);
+  if char_length(clean_name) < 2 then
+    clean_name := 'Granjero';
+  end if;
+
   insert into public.profiles (id, username)
-  values (
-    new.id,
-    coalesce(nullif(new.raw_user_meta_data->>'username', ''), split_part(new.email, '@', 1))
-  )
+  values (new.id, clean_name)
   on conflict (id) do update
   set username = excluded.username;
   return new;

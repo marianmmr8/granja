@@ -1,9 +1,9 @@
-const CACHE_NAME = "granjita-feliz-v5";
+const CACHE_NAME = "granjita-feliz-v6";
 const CORE_ASSETS = [
   "./",
   "./index.html",
-  "./style.css?v=26",
-  "./script.js?v=24",
+  "./style.css?v=27",
+  "./script.js?v=25",
   "./js/data.js?v=22",
   "./js/math3d.js?v=22",
   "./js/supabase.js",
@@ -36,6 +36,7 @@ self.addEventListener("fetch", event => {
 
   const requestUrl = new URL(event.request.url);
   if (requestUrl.origin !== self.location.origin) return;
+  if (requestUrl.pathname.startsWith("/api/") || requestUrl.pathname.endsWith("/supabase-config.js")) return;
 
   if (event.request.mode === "navigate") {
     event.respondWith(

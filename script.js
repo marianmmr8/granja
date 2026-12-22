@@ -38,6 +38,13 @@
     return currentUser ? `granjita-feliz-save-user-${currentUser}` : SAVE_KEY;
   }
 
+  function resolveDisplayName(user, dbName) {
+    if (dbName) return dbName;
+    const meta = (user && user.user_metadata) || {};
+    const raw = meta.username || meta.full_name || meta.name || (user && user.email ? user.email.split("@")[0] : "");
+    return String(raw || "Granjero").trim().slice(0, 24) || "Granjero";
+  }
+
   async function loadProfileName(userId) {
     if (!supabaseClient) return null;
     const { data, error } = await supabaseClient
@@ -53,7 +60,7 @@
   }
 
   async function loadRemoteSave(userId) {
-    if (!supabaseClient) return;
+    if (!supabaseClient) return false;
     const { data, error } = await supabaseClient
       .from("game_saves")
       .select("save_data")
@@ -62,11 +69,32 @@
     if (error) {
       console.error("No se pudo cargar la partida desde Supabase.", error);
       saveErrorMessage = "No se pudo cargar la partida desde la nube.";
-      return;
+      return false;
     }
-    if (data && data.save_data) {
+    if (data && data.save_data && Object.keys(data.save_data).length > 0) {
       window.localStorage.setItem(getActiveSaveKey(), JSON.stringify(data.save_data));
+      return true;
     }
+    const guestRaw = window.localStorage.getItem(SAVE_KEY);
+    if (guestRaw && !window.localStorage.getItem(getActiveSaveKey())) {
+      window.localStorage.setItem(getActiveSaveKey(), guestRaw);
+    }
+    return false;
+  }
+
+  function cleanOAuthParamsFromUrl() {
+    try {
+      const url = new URL(window.location.href);
+      const hadAuthParams = url.searchParams.has("code") || url.searchParams.has("error") || url.searchParams.has("error_description")
+        || url.hash.includes("access_token=") || url.hash.includes("error=");
+      if (hadAuthParams) {
+        url.searchParams.delete("code");
+        url.searchParams.delete("error");
+        url.searchParams.delete("error_code");
+        url.searchParams.delete("error_description");
+        window.history.replaceState({}, document.title, url.pathname + url.search);
+      }
+    } catch (e) { }
   }
 
   async function restoreSession() {
@@ -77,8 +105,10 @@
       } else if (data.session) {
         supabaseUser = data.session.user;
         currentUser = supabaseUser.id;
-        currentProfileName = await loadProfileName(currentUser);
+        const dbName = await loadProfileName(currentUser);
+        currentProfileName = resolveDisplayName(supabaseUser, dbName);
         await loadRemoteSave(currentUser);
+        cleanOAuthParamsFromUrl();
         return;
       }
     }
@@ -3640,6 +3670,7 @@
   const authError = document.getElementById("auth-error");
   const authSubmit = document.getElementById("auth-submit");
   const authLogout = document.getElementById("auth-logout");
+  const authGoogleBtn = document.getElementById("auth-google-btn");
 
   function resetStateToFresh() {
     state.money = 500;
@@ -3696,6 +3727,68 @@
   if (authClose && authModal) authClose.addEventListener("click", () => { authModal.hidden = true; });
   if (tabLogin) tabLogin.addEventListener("click", () => setAuthMode("login"));
   if (tabRegister) tabRegister.addEventListener("click", () => setAuthMode("register"));
+  if (authGoogleBtn) {
+    authGoogleBtn.addEventListener("click", async () => {
+      if (authOperationPending) return;
+      if (!supabaseClient) {
+        if (authError) {
+          authError.textContent = "Supabase no está configurado. Completa supabase-config.js o las variables en Vercel.";
+          authError.hidden = false;
+        }
+        return;
+      }
+      authOperationPending = true;
+      authGoogleBtn.disabled = true;
+      flushSave();
+      try {
+        const redirectTo = window.location.origin + window.location.pathname;
+        const { error } = await supabaseClient.auth.signInWithOAuth({
+          provider: "google",
+          options: { redirectTo }
+        });
+        if (error) throw error;
+      } catch (error) {
+        console.error("No se pudo iniciar sesión con Google.", error);
+        if (authError) {
+          authError.textContent = error.message || "No se pudo iniciar sesión con Google.";
+          authError.hidden = false;
+        }
+        authOperationPending = false;
+        authGoogleBtn.disabled = false;
+      }
+    });
+  }
+  if (supabaseClient) {
+    supabaseClient.auth.onAuthStateChange(async (eventName, session) => {
+      if ((eventName === "SIGNED_IN" || eventName === "TOKEN_REFRESHED") && session && session.user) {
+        if (currentUser === session.user.id) return;
+        supabaseUser = session.user;
+        currentUser = supabaseUser.id;
+        const dbName = await loadProfileName(currentUser);
+        currentProfileName = resolveDisplayName(supabaseUser, dbName);
+        const hadRemote = await loadRemoteSave(currentUser);
+        resetStateToFresh();
+        loadGame();
+        if (!hadRemote) flushSave();
+        updateAccountUI();
+        updateHud();
+        updateInteractionUI();
+        cleanOAuthParamsFromUrl();
+        if (authModal) authModal.hidden = true;
+        announce(`¡Sesión iniciada con Google como ${currentProfileName}!`);
+      }
+    });
+  }
+  try {
+    const params = new URLSearchParams(window.location.search || window.location.hash.replace(/^#/, "?"));
+    const oauthErr = params.get("error_description") || params.get("error");
+    if (oauthErr && authModal && authError) {
+      authModal.hidden = false;
+      authError.textContent = `Error de acceso con Google: ${oauthErr}`;
+      authError.hidden = false;
+      cleanOAuthParamsFromUrl();
+    }
+  } catch (e) { }
   if (authLogout) {
     authLogout.addEventListener("click", async () => {
       if (authOperationPending) return;
