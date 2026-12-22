@@ -30,7 +30,7 @@
   <title>La granjita feliz</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=36">
+  <link rel="stylesheet" href="style.css?v=37">
 </head>
 <body>
   <header class="topbar">
@@ -320,6 +320,26 @@
               <button class="upgrade-button" id="upgrade-barn-btn">2🧱 2🪟 3🛠️</button>
             </article>
             <article class="upgrade-card">
+              <div class="upgrade-icon" aria-hidden="true">💶</div>
+              <div class="upgrade-info">
+                <strong>Ampliar el granero con dinero</strong>
+                <span>+50 espacios sin esperar al tren. Cada vez cuesta 50.000 € más.</span>
+              </div>
+              <button class="upgrade-button" id="buy-barn-btn">50.000 €</button>
+            </article>
+            <article class="upgrade-card materials-card">
+              <div class="upgrade-icon" aria-hidden="true">🧱</div>
+              <div class="upgrade-info">
+                <strong>Comprar materiales</strong>
+                <span>El tren los trae gratis; aquí son caros, pero al momento.</span>
+              </div>
+              <div class="material-buttons">
+                <button class="upgrade-button" data-buy-material="bricks">+1 🧱 · 600 €</button>
+                <button class="upgrade-button" data-buy-material="glass">+1 🪟 · 800 €</button>
+                <button class="upgrade-button" data-buy-material="tools">+1 🛠️ · 1000 €</button>
+              </div>
+            </article>
+            <article class="upgrade-card">
               <div class="upgrade-icon" aria-hidden="true">🚂</div>
               <div class="upgrade-info">
                 <strong>Estación de Tren</strong>
@@ -455,7 +475,7 @@
                 <strong>Regador automático</strong>
                 <span>¡Tus cultivos crecen el doble de rápido!</span>
               </div>
-              <button class="upgrade-button" id="buy-watering" aria-label="Comprar regador automático por 150 euros">150 €</button>
+              <button class="upgrade-button" id="buy-watering" aria-label="Comprar regador automático por 2500 euros">2.500 €</button>
             </article>
             <article class="upgrade-card tractor-card">
               <div class="upgrade-icon tractor-icon" aria-hidden="true">🚜</div>
@@ -463,7 +483,7 @@
                 <strong>Tractor Dorado</strong>
                 <span>Ara las parcelas automáticamente y duplica el valor de venta.</span>
               </div>
-              <button class="upgrade-button gold-button" id="buy-tractor" aria-label="Comprar Tractor Dorado por 1000 euros">1.000 €</button>
+              <button class="upgrade-button gold-button" id="buy-tractor" aria-label="Comprar Tractor Dorado por 15000 euros">15.000 €</button>
             </article>
             <article class="upgrade-card prestige-card">
               <div class="upgrade-icon prestige-icon" aria-hidden="true">🌟</div>
@@ -606,8 +626,8 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/api/config.js"></script>
   <script src="js/supabase.js"></script>
-  <script src="js/data.js?v=24"></script>
+  <script src="js/data.js?v=25"></script>
   <script src="js/math3d.js?v=22"></script>
-  <script src="script.js?v=51"></script>
+  <script src="script.js?v=52"></script>
 </body>
 </html>

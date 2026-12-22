@@ -272,14 +272,14 @@
   const { writeModelMatrix, computeViewProjection } = window.GranjaMath3D;
 
   const BUSINESS_PRODUCTION_MS = {
-    bakery: 12000,
-    restaurant: 15000,
-    clothing: 10000,
-    florist: 8000,
-    burger: 14000,
-    hotel: 16000,
-    helipad: 18000,
-    mill: 6000
+    bakery: 32000,
+    restaurant: 35000,
+    clothing: 30000,
+    florist: 28000,
+    burger: 34000,
+    hotel: 36000,
+    helipad: 38000,
+    mill: 15000
   };
   function createBusinessState() {
     return {
@@ -308,8 +308,14 @@
     { x: 12.5, z: -11, zone: "food" }, { x: 12.5, z: 11, zone: "flower" }
   ];
   const CORE_PLOTS = PLOT_SPOTS.length;
-  const ANIMAL_PRODUCTION_MS = { eggs: 8000, milk: 10000, wool: 10000 };
-  const ORDER_DURATION_MS = 60000;
+  const ANIMAL_PRODUCTION_MS = { eggs: 20000, milk: 40000, wool: 30000 };
+  const ORDER_DURATION_MS = 180000;
+  // Los pedidos con algo fabricado dan más tiempo, para poder prepararlo.
+  const PRODUCT_ORDER_DURATION_MS = 300000;
+  const WATERING_PRICE = 2500;
+  const TRACTOR_PRICE = 15000;
+  // Puntos para pasar de cada nivel: los primeros van rápido y los últimos se hacen de rogar.
+  const xpForLevel = level => level * 120 + 40 * (level - 1) * (level - 1);
   // Cada animal pasa por: hambre -> comiendo -> producto listo. Los `timers` son los que están comiendo.
   const ANIMALS = {
     hen: { count: "hens", timers: "henTimers", stock: "eggs", resource: "eggs", ms: ANIMAL_PRODUCTION_MS.eggs, icon: "🐔", one: "gallina", many: "gallinas", zone: "coop", price: 30 },
@@ -378,11 +384,11 @@
     },
     {
       title: "🏘️ Fabrica y entrega",
-      text: "Pulsa una tienda para entrar. Verás qué puedes fabricar con lo que tienes en el granero: pulsa una receta y espera. Luego véndela allí o úsala en un pedido."
+      text: "Pulsa una tienda para entrar. Verás qué puedes fabricar con lo que tienes en el granero: pulsa una receta y espera. Luego véndela allí o úsala en un pedido. En el mercado los precios cambian cada 4 minutos: decide qué vender, qué guardar y qué fabricar según el sitio que te quede en el granero."
     },
     {
       title: "🚂 Haz crecer el pueblo",
-      text: "Envía el tren para conseguir materiales, construye casas y desbloquea zonas. Tú eliges dónde va cada edificio, y con 🏗️ los mueves cuando quieras. Usa el botón «Cómo jugar» si quieres repetir esta guía."
+      text: "Envía el tren para conseguir materiales, construye casas y desbloquea zonas. Cada 40 habitantes, tus tiendas ganan una casilla de producción. Lo que no traiga el tren también se puede comprar, más caro. Tú eliges dónde va cada edificio, y con 🏗️ los mueves cuando quieras. Usa el botón «Cómo jugar» si quieres repetir esta guía."
     }
   ];
   const CONTEXT_HINTS = {
@@ -391,7 +397,7 @@
     cowPen: "Las vacas dan leche cuando comen. Entra para darles pienso.",
     sheepPen: "Las ovejas dan lana cuando comen. Entra para darles pienso.",
     mill: "Aquí conviertes tus cosechas en sacos de pienso para los animales.",
-    market: "Aquí vendes todo el contenido del granero por monedas.",
+    market: "Elige qué vender y qué guardar: los precios cambian cada 4 minutos.",
     bakery: "Entra y pulsa una receta para hornearla.",
     restaurant: "Elige el plato que quieres preparar y reúne sus ingredientes.",
     clothing: "La tienda de ropa puede fabricar abrigo, manta o bufanda.",
@@ -687,7 +693,7 @@
   function storeInBarn(key, amount) {
     const free = barnFreeSpace();
     if (free <= 0) {
-      announce("🏠 ¡Granero lleno! Vende productos o amplíalo con materiales del tren.");
+      announce("🏠 ¡Granero lleno! Vende productos o amplíalo con materiales o dinero.");
       return 0;
     }
     const stored = Math.min(free, amount);
@@ -791,6 +797,69 @@
     return ts.bricks >= (mats.bricks || 0) && ts.glass >= (mats.glass || 0) && ts.tools >= (mats.tools || 0);
   }
 
+  // Precio de cada material si no quieres esperar al tren: caro a propósito.
+  const MATERIAL_PRICES = { bricks: 600, glass: 800, tools: 1000 };
+  const MATERIAL_NAMES = { bricks: "ladrillo", glass: "cristal", tools: "herramienta" };
+
+  function missingMaterials(mats = {}) {
+    return Object.fromEntries(Object.keys(MATERIAL_PRICES).map(key => [key, Math.max(0, (mats[key] || 0) - state.township[key])]));
+  }
+
+  // Precio completo: el dinero de la obra más los materiales que falten.
+  function fullCost(def) {
+    const missing = missingMaterials(def.materials);
+    return def.cost + Object.entries(MATERIAL_PRICES).reduce((sum, [key, price]) => sum + missing[key] * price, 0);
+  }
+
+  function payFor(def) {
+    const missing = missingMaterials(def.materials);
+    state.money -= fullCost(def);
+    Object.keys(MATERIAL_PRICES).forEach(key => {
+      state.township[key] += missing[key] - ((def.materials && def.materials[key]) || 0);
+    });
+  }
+
+  function buyMaterial(key) {
+    if (state.money < MATERIAL_PRICES[key]) return;
+    state.money -= MATERIAL_PRICES[key];
+    state.township[key] += 1;
+    playSfx("harvest");
+    announce(`Has comprado 1 ${MATERIAL_NAMES[key]}.`);
+    updateHud();
+    saveGame();
+  }
+
+  // Granero: con materiales (+30) o con dinero (+50, cada vez 50.000 € más caro).
+  const BARN_CASH_STEP = 50000;
+  const BARN_CASH_SPACES = 50;
+
+  function barnCashPrice() {
+    return BARN_CASH_STEP * ((state.township.barnBought || 0) + 1);
+  }
+
+  function barnMaterialCost() {
+    const grown = (state.township.barnCapacity || 150) - 150 - (state.township.barnBought || 0) * BARN_CASH_SPACES;
+    const steps = Math.max(1, Math.floor(grown / 30) + 1);
+    return { bricks: 1 + steps, glass: 1 + steps, tools: 2 + steps };
+  }
+
+  function growBarn(spaces) {
+    state.township.barnCapacity = (state.township.barnCapacity || 150) + spaces;
+    playSfx("levelup");
+    addXp(50);
+    announce(`🏠 ¡Granero ampliado a ${state.township.barnCapacity} espacios!`);
+    updateHud();
+    saveGame();
+  }
+
+  function buyBarnSpace() {
+    const price = barnCashPrice();
+    if (state.money < price) return;
+    state.money -= price;
+    state.township.barnBought = (state.township.barnBought || 0) + 1;
+    growBarn(BARN_CASH_SPACES);
+  }
+
   function spendMaterials(mats) {
     if (!mats) return;
     state.township.bricks -= (mats.bricks || 0);
@@ -844,7 +913,7 @@
       btn.classList.toggle("locked", !unlocked);
       btn.classList.toggle("selected", unlocked && selectedSeed === key);
       const label = unlocked
-        ? `${crop.icon} ${crop.name} · ${crop.cost} €`
+        ? `${crop.icon} ${crop.name} · ${crop.cost} € · ${formatSeconds(cropGrowMs(key))}`
         : `🔒 ${crop.name} (Nv.${crop.unlockLevel})`;
       if (btn.textContent !== label) btn.textContent = label;
     });
@@ -1067,6 +1136,8 @@
       };
       Object.entries(state.businesses).forEach(([kind, business]) => {
         business.queue = business.queue.filter(item => item && Number.isFinite(item.remainingMs) && item.durationMs > 0);
+        const bought = sb[kind] && sb[kind].extraSlots;
+        business.extraSlots = Number.isInteger(bought) && bought > 0 ? Math.min(bought, 30) : 0;
         business.shelf = Array.isArray(sb[kind] && sb[kind].shelf) ? sb[kind].shelf : [];
       });
       state.businessTick = Number.isInteger(saved.businessTick) && saved.businessTick >= 0 ? saved.businessTick : 0;
@@ -1319,13 +1390,50 @@
     elements.announcements.textContent = message;
   }
 
-  function saleValue() {
-    const multiplier = state.tractor ? 2 : 1;
-    return Object.keys(RESOURCE_VALUES).reduce(
-      (total, key) => total + state.inventory[key] * RESOURCE_VALUES[key],
-      0
-    ) * multiplier;
+  // Cada 4 minutos el mercado paga más por dos productos y menos por otros dos.
+  const MARKET_SLOT_MS = 240000;
+  const marketSlot = () => Math.floor(Date.now() / MARKET_SLOT_MS);
+  let marketTrendsCache = { sig: "", up: [], down: [] };
+  function marketTrends() {
+    const sig = `${marketSlot()}-${state.township.level}`;
+    if (marketTrendsCache.sig === sig) return marketTrendsCache;
+    const rank = key => {
+      let hash = 2166136261 ^ marketSlot();
+      for (const letter of key) hash = Math.imul(hash ^ letter.charCodeAt(0), 16777619);
+      hash = Math.imul(hash ^ (hash >>> 15), 2246822507);
+      return (hash ^ (hash >>> 13)) >>> 0;
+    };
+    const keys = Object.keys(RESOURCE_VALUES).filter(key => key !== "carne" && isIngredientUnlocked(key)).sort((x, y) => rank(x) - rank(y));
+    const count = keys.length >= 8 ? 2 : 1;
+    marketTrendsCache = { sig, up: keys.slice(0, count), down: keys.slice(-count) };
+    return marketTrendsCache;
   }
+  const marketFactor = key => marketTrends().up.includes(key) ? 1.5 : marketTrends().down.includes(key) ? 0.7 : 1;
+  const marketArrow = key => marketFactor(key) > 1 ? "📈" : marketFactor(key) < 1 ? "📉" : "";
+  // Lo que se cobra al vender en el puesto, antes de las ventajas del pueblo.
+  const marketValue = (key, qty) => Math.round(RESOURCE_VALUES[key] * marketFactor(key) * qty) * (state.tractor ? 2 : 1);
+  // Unidades que ya tienen destino: pedidos de los vecinos y carga del tren.
+  function reservedQty(key) {
+    const orders = villageOrders.reduce((sum, order) => order.refreshUntil > 0 ? sum : sum + order.items
+      .filter(item => item.source !== "product" && item.key === key)
+      .reduce((total, item) => total + item.qty, 0), 0);
+    const train = state.township.trainReturnsAt > 0 ? 0 : trainCargo
+      .filter(item => item.key === key)
+      .reduce((total, item) => total + item.qty, 0);
+    return orders + train;
+  }
+  const spareQty = key => Math.max(0, state.inventory[key] - reservedQty(key));
+
+  function saleValue(quantity = key => state.inventory[key]) {
+    return Object.keys(RESOURCE_VALUES).reduce((total, key) => total + marketValue(key, quantity(key)), 0);
+  }
+
+  const cropGrowMs = key => CROPS[key].growMs / ((state.watering ? 2 : 1) *
+    (activeEvent && activeEvent.kind === "rain" ? 2 : 1) * (1 + state.township.ingots * 0.15));
+  const formatSeconds = ms => {
+    const seconds = Math.max(1, Math.round(ms / 1000));
+    return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ""}`;
+  };
 
   function setUpgradeButton(button, purchased, cannotAfford, price, completed) {
     button.disabled = purchased || cannotAfford;
@@ -1415,10 +1523,10 @@
     const clothing = state.businesses.clothing;
     const florist = state.businesses.florist;
     const bakerySold = (bakery.sold.pan || 0) + (bakery.sold.tartas || 0);
-    elements.bakeryStatus.textContent = `Cola: ${bakery.queue.length}/3 · Entregados: ${bakerySold}`;
-    elements.restaurantStatus.textContent = `Cola: ${restaurant.queue.length}/3 · Entregados: ${restaurant.sold}`;
-    elements.clothingStatus.textContent = `Cola: ${clothing.queue.length}/3 · Entregados: ${clothing.sold}`;
-    elements.floristStatus.textContent = `Cola: ${florist.queue.length}/3 · Entregados: ${florist.sold}`;
+    elements.bakeryStatus.textContent = `Cola: ${bakery.queue.length}/${queueSlots("bakery")} · Entregados: ${bakerySold}`;
+    elements.restaurantStatus.textContent = `Cola: ${restaurant.queue.length}/${queueSlots("restaurant")} · Entregados: ${restaurant.sold}`;
+    elements.clothingStatus.textContent = `Cola: ${clothing.queue.length}/${queueSlots("clothing")} · Entregados: ${clothing.sold}`;
+    elements.floristStatus.textContent = `Cola: ${florist.queue.length}/${queueSlots("florist")} · Entregados: ${florist.sold}`;
     renderBusinessProduction();
     renderOrders();
     const invNow = inventoryCount();
@@ -1434,14 +1542,22 @@
     if (elements.barnPill) elements.barnPill.classList.toggle("full", invNow >= barnCap);
     if (elements.barnCapLabel) elements.barnCapLabel.textContent = String(barnCap);
     if (elements.upgradeBarnBtn) {
-      const steps = Math.max(1, Math.floor((barnCap - 150) / 30) + 1);
-      const barnMats = { bricks: 1 + steps, glass: 1 + steps, tools: 2 + steps };
+      const barnMats = barnMaterialCost();
       elements.upgradeBarnBtn.textContent = formatMatCost(barnMats);
       elements.upgradeBarnBtn.disabled = !hasMaterials(barnMats);
     }
+    const barnCashBtn = document.getElementById("buy-barn-btn");
+    barnCashBtn.textContent = euro(barnCashPrice());
+    barnCashBtn.disabled = state.money < barnCashPrice();
+    document.querySelectorAll("[data-buy-material]").forEach(button => {
+      const key = button.dataset.buyMaterial;
+      const label = `+1 ${{ bricks: "🧱", glass: "🪟", tools: "🛠️" }[key]} · ${euro(MATERIAL_PRICES[key])}`;
+      if (button.textContent !== label) button.textContent = label;
+      button.disabled = state.money < MATERIAL_PRICES[key];
+    });
     document.getElementById("tractor-label").hidden = !state.tractor;
-    setUpgradeButton(elements.buyWatering, state.watering, state.money < 150, "150 €", "Instalado");
-    setUpgradeButton(elements.buyTractor, state.tractor, state.money < 1000, "1.000 €", "Comprado");
+    setUpgradeButton(elements.buyWatering, state.watering, state.money < WATERING_PRICE, euro(WATERING_PRICE), "Instalado");
+    setUpgradeButton(elements.buyTractor, state.tractor, state.money < TRACTOR_PRICE, euro(TRACTOR_PRICE), "Comprado");
     const setBuildingBtn = (btn, built, def, doneText) => {
       if (!btn || !def) return;
       if (built) {
@@ -1454,8 +1570,13 @@
         btn.textContent = `🔒 Nv.${def.unlockLevel}`;
         return;
       }
-      const label = `${euro(def.cost)} · ${formatMatCost(def.materials)}`;
-      const cannot = state.money < def.cost || !hasMaterials(def.materials);
+      // Si faltan materiales, el precio ya los incluye.
+      const missing = missingMaterials(def.materials);
+      const label = hasMaterials(def.materials)
+        ? `${euro(def.cost)} · ${formatMatCost(def.materials)}`
+        : `${euro(fullCost(def))} · compra ${formatMatCost(missing)}`;
+      const cannot = state.money < fullCost(def);
+      btn.title = `${euro(def.cost)} y ${formatMatCost(def.materials)}${hasMaterials(def.materials) ? "" : ". Te faltan materiales: consíguelos con el tren o págalos ahora"}`;
       setUpgradeButton(btn, false, cannot, label, doneText);
     };
     setBuildingBtn(elements.buyLibrary, state.buildings.library, TOWN_BUILDINGS.library, "Construida");
@@ -1490,8 +1611,8 @@
         window.setTimeout(() => fx.remove(), 900);
       }
     }
-    while (ts.xp >= ts.level * 120) {
-      ts.xp -= ts.level * 120;
+    while (ts.xp >= xpForLevel(ts.level)) {
+      ts.xp -= xpForLevel(ts.level);
       ts.level += 1;
       ts.cash += 5;
       ts.picks += 3;
@@ -1501,27 +1622,31 @@
     }
   }
 
-  function earnMoney(amount) {
-    if (!Number.isFinite(amount) || amount <= 0) return;
+  function withBonuses(amount) {
     const prestigeMult = 1 + state.goldenSeeds * 0.25;
     const eventMult = activeEvent && activeEvent.kind === "golden_hour" ? 2 : 1;
     const libraryMult = state.buildings.library ? 1.3 : 1;
     const houseMult = 1 + Math.max(0, state.township.houses - 1) * 0.1;
     const zoneMult = 1 + (state.unlockedZones.river ? 0.15 : 0) + (state.unlockedZones.mountain ? 0.2 : 0) + (state.unlockedZones.district ? 0.25 : 0);
-    const finalAmount = Math.floor(amount * prestigeMult * eventMult * libraryMult * houseMult * zoneMult);
+    return Math.floor(amount * prestigeMult * eventMult * libraryMult * houseMult * zoneMult);
+  }
+
+  function earnMoney(amount) {
+    if (!Number.isFinite(amount) || amount <= 0) return 0;
+    const finalAmount = withBonuses(amount);
     state.money += finalAmount;
     state.totalEarned += finalAmount;
     playSfx("coin");
     addXp(Math.max(1, Math.floor(finalAmount / 25)));
     checkMilestoneRewards();
+    return finalAmount;
   }
 
   function unlockZone(key) {
     const def = UNLOCK_ZONES[key];
     if (!def || state.unlockedZones[key]) return;
-    if (state.township.level < (def.unlockLevel || 1) || state.money < def.cost || !hasMaterials(def.materials)) return;
-    state.money -= def.cost;
-    spendMaterials(def.materials);
+    if (state.township.level < (def.unlockLevel || 1) || state.money < fullCost(def)) return;
+    payFor(def);
     state.unlockedZones[key] = true;
     playSfx("levelup");
     addXp(75);
@@ -1533,7 +1658,7 @@
   function buyBuilding(key) {
     const def = TOWN_BUILDINGS[key];
     if (!def || state.buildings[key]) return;
-    const affordable = () => state.township.level >= (def.unlockLevel || 1) && state.money >= def.cost && hasMaterials(def.materials);
+    const affordable = () => state.township.level >= (def.unlockLevel || 1) && state.money >= fullCost(def);
     if (!affordable()) return;
     startPlacement(key, () => {
       if (state.buildings[key] || !affordable()) return false;
@@ -1543,8 +1668,7 @@
   }
 
   function payForBuilding(key, def) {
-    state.money -= def.cost;
-    spendMaterials(def.materials);
+    payFor(def);
     state.buildings[key] = true;
     playSfx("levelup");
     addXp(90);
@@ -1612,7 +1736,7 @@
       reward: Number.isFinite(order.reward) && order.reward > 0 ? order.reward : 100,
       refreshUntil: Number.isFinite(order.refreshUntil) ? order.refreshUntil : 0,
       expiresAt: Number.isFinite(order.expiresAt)
-        ? Math.min(order.expiresAt, Date.now() + ORDER_DURATION_MS)
+        ? Math.min(order.expiresAt, Date.now() + PRODUCT_ORDER_DURATION_MS)
         : Date.now() + ORDER_DURATION_MS
     };
   }
@@ -1706,7 +1830,7 @@
     }
     const baseReward = items.reduce((sum, item) => sum + item.qty * orderItemValue(item), 0);
     const reward = Math.floor(baseReward * 1.5 * (state.tractor ? 2 : 1) * (items.length === 3 ? 1.15 : 1));
-    return { customer, items, reward, refreshUntil: 0, expiresAt: Date.now() + ORDER_DURATION_MS };
+    return { customer, items, reward, refreshUntil: 0, expiresAt: Date.now() + (includeProduct ? PRODUCT_ORDER_DURATION_MS : ORDER_DURATION_MS) };
   }
   const villageOrders = [createOrder(), createOrder(), createOrder()];
   let lastOrdersSig = "";
@@ -1715,8 +1839,8 @@
     const order = villageOrders[index];
     if (!order || order.refreshUntil > Date.now() || !order.items.every(item => haveForOrderItem(item) >= item.qty)) return;
     order.items.forEach(consumeOrderItem);
-    earnMoney(order.reward);
-    announce(`¡Pedido de ${order.customer} entregado! Ganaste ${euro(order.reward)}.`);
+    const earned = earnMoney(order.reward);
+    announce(`¡Pedido de ${order.customer} entregado! Ganaste ${euro(earned)}.`);
     villageOrders[index] = createOrder();
     lastOrdersSig = "";
     updateHud();
@@ -1765,7 +1889,7 @@
       title.textContent = `📋 ${order.customer}`;
       const sub = document.createElement("span");
       const seconds = Math.max(0, Math.ceil((order.expiresAt - now) / 1000));
-      sub.textContent = `Tiempo ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} · Premio ${euro(order.reward)}`;
+      sub.textContent = `Tiempo ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} · Premio ${euro(withBonuses(order.reward))}`;
       const items = document.createElement("div");
       items.className = "order-item-list";
       order.items.forEach(item => {
@@ -1865,6 +1989,11 @@
       }
     }
 
+    if (target && target.kind === "market") {
+      if (autoClosedZoneKey !== "market" && openPopoverZoneId !== "market") openMarket(true);
+      return;
+    }
+
     if (autoOpenedZoneKey) {
       openPopoverZoneId = null;
       activePlantPlotIndex = null;
@@ -1872,12 +2001,6 @@
       if (elements.zonePopover) elements.zonePopover.hidden = true;
     }
 
-    if (!target) return;
-    const shouldAct = target.kind === "market" && inventoryCount() > 0;
-    if (shouldAct) {
-      lastAutoInteractAt = now;
-      interact();
-    }
   }
 
   function updateEvents(now) {
@@ -1976,7 +2099,7 @@
         const remaining = plot.crop.growMs - (Date.now() - plot.crop.plantedAt);
         if (remaining > 0) {
           title = `Parcela ${number} · ${crop.name} creciendo`;
-          description = `Estarán listas en ${Math.max(0, remaining / 1000).toFixed(1)} segundos.`;
+          description = `Listo en ${formatSeconds(remaining)}.`;
           action = "Esperar";
         } else {
           title = `Parcela ${number} · ¡Cosecha lista!`;
@@ -1993,11 +2116,11 @@
           .map(key => formatResourceCount(key, state.inventory[key]))
           .join(" · ");
         const buyerWaiting = visitors.some(visitor => visitor.phase === "comprando");
-        description = `${buyerWaiting ? "Hay un cliente esperando. " : ""}Vende tu mochila: ${contents}. Recibirás ${euro(saleValue())}.`;
-        action = "Vender";
+        description = `${buyerWaiting ? "Hay un cliente esperando. " : ""}Tienes ${contents}. Elige qué vender y qué guardar.`;
+        action = "Abrir mercado";
         enabled = true;
       } else {
-        description = "Tu mochila está vacía. Recoge una cosecha y vuelve aquí.";
+        description = "Tu granero está vacío. Recoge una cosecha y vuelve aquí.";
         action = "Sin productos";
       }
     } else if (nearbyTarget && ZONE_ANIMAL[interiorForTarget(nearbyTarget.kind)]) {
@@ -2087,25 +2210,98 @@
     return closest;
   }
 
-  function sellAtMarket() {
-    const value = saleValue();
+  // `quantity` dice cuántas unidades de cada producto se venden; por defecto, todas.
+  function sellAtMarket(quantity = key => state.inventory[key]) {
+    const value = saleValue(quantity);
     if (value <= 0) {
       announce("No tienes nada que vender. ¡Recoge una cosecha primero!");
       return false;
     }
-    const sold = inventoryCount();
-    earnMoney(value);
-    state.inventory = Object.fromEntries(Object.keys(RESOURCE_VALUES).map(key => [key, 0]));
+    const before = inventoryCount();
+    Object.keys(RESOURCE_VALUES).forEach(key => { state.inventory[key] -= quantity(key); });
+    const sold = before - inventoryCount();
+    const earned = earnMoney(value);
     const buyer = visitors.find(visitor => visitor.phase === "comprando");
     if (buyer) buyer.phase = "saliendo";
-    showFloating(`+${euro(value)}`, elements.interactButton);
-    announce(`Vendiste ${sold} ${sold === 1 ? "producto" : "productos"}${buyer ? " a un cliente" : ""} y ganaste ${euro(value)}.`);
+    showFloating(`+${euro(earned)}`, elements.interactButton);
+    announce(`Vendiste ${sold} ${sold === 1 ? "producto" : "productos"}${buyer ? " a un cliente" : ""} y ganaste ${euro(earned)}.`);
     updateHud();
     updateInteractionUI();
     if (openPopoverZoneId) renderZonePopover();
     refreshShopZoneSignBubbles();
     saveGame();
     return true;
+  }
+
+  function openMarket(automatic = false) {
+    openPopoverZoneId = "market";
+    activePlantPlotIndex = null;
+    autoOpenedZoneKey = automatic ? "market" : null;
+    elements.zonePopover.hidden = false;
+    elements.zonePopoverBody.scrollTop = 0;
+    renderZonePopover();
+  }
+
+  function marketBubbleHtml() {
+    const total = inventoryCount();
+    const hot = marketTrends().up.some(key => state.inventory[key] > 0);
+    return `${hot ? "📈" : "💰"}${total > 0 ? `<span class="ts-count-pill">${total}</span>` : ""}`;
+  }
+
+  let lastMarketSlot = null;
+  let lastMarketRender = 0;
+  function updateMarket(now) {
+    if (lastMarketSlot !== marketSlot()) {
+      if (lastMarketSlot !== null) {
+        const { up, down } = marketTrends();
+        announce(`Precios nuevos en el mercado: sube ${up.map(key => RESOURCE_NAMES[key]).join(" y ")}; baja ${down.map(key => RESOURCE_NAMES[key]).join(" y ")}.`);
+      }
+      lastMarketSlot = marketSlot();
+    }
+    if (openPopoverZoneId === "market" && now - lastMarketRender > 1000) renderZonePopover();
+  }
+
+  function renderMarketPopover(addLine, addBtn) {
+    lastMarketRender = Date.now();
+    const { up, down } = marketTrends();
+    const names = keys => keys.map(key => `${RESOURCE_ICONS[key]} ${RESOURCE_NAMES[key]}`).join(", ");
+    const left = (marketSlot() + 1) * MARKET_SLOT_MS - Date.now();
+    const cap = state.township.barnCapacity || 150;
+    elements.zonePopoverTitle.textContent = "💰 Mercado";
+    addLine(`🏠 Granero ${inventoryCount()}/${cap} · ${barnFreeSpace()} libres`, barnFreeSpace() > 0);
+    const trends = makeNode("div", "market-trends");
+    trends.append(
+      makeNode("span", "up", `📈 +50 %: ${names(up)}`),
+      makeNode("span", "down", `📉 −30 %: ${names(down)}`),
+      makeNode("small", "", `Los precios cambian en ${left < 60000 ? "menos de 1 min" : `${Math.ceil(left / 60000)} min`}`)
+    );
+    elements.zonePopoverBody.append(trends);
+    const stock = Object.keys(RESOURCE_VALUES).filter(key => state.inventory[key] > 0)
+      .sort((x, y) => marketFactor(y) - marketFactor(x) || marketValue(y, state.inventory[y]) - marketValue(x, state.inventory[x]));
+    stock.forEach(key => {
+      const count = state.inventory[key];
+      const row = makeNode("div", "market-row");
+      const copy = makeNode("span", "market-row-copy");
+      copy.append(
+        makeNode("strong", "", `${RESOURCE_ICONS[key]} ${count} ${RESOURCE_NAMES[key]}`),
+        makeNode("small", "", `${euro(withBonuses(marketValue(key, 1)))} c/u ${marketArrow(key)}`)
+      );
+      if (reservedQty(key) > 0) copy.append(makeNode("small", "market-wanted", `📋 te piden ${reservedQty(key)}`));
+      const sell = (label, qty) => {
+        const button = makeNode("button", "market-sell", label);
+        button.type = "button";
+        button.setAttribute("aria-label", `Vender ${qty} de ${RESOURCE_NAMES[key]}`);
+        button.addEventListener("click", () => sellAtMarket(other => other === key ? Math.min(qty, state.inventory[key]) : 0));
+        return button;
+      };
+      row.append(copy, sell("Vender 1", 1));
+      if (count > 1) row.append(sell(`Todo ${euro(withBonuses(marketValue(key, count)))}`, count));
+      elements.zonePopoverBody.append(row);
+    });
+    if (!stock.length) addLine("El granero está vacío. Recoge una cosecha y vuelve.");
+    const spare = saleValue(spareQty);
+    if (spare > 0 && spare < saleValue()) addBtn(`Vender lo que sobra · ${euro(withBonuses(spare))}`, false, () => sellAtMarket(spareQty), "action-button secondary-action");
+    addBtn(`Vender todo · ${euro(withBonuses(saleValue()))}`, !stock.length, () => sellAtMarket());
   }
 
   function interact() {
@@ -2126,7 +2322,7 @@
         plot.crop = {
           type: selectedSeed,
           plantedAt: Date.now(),
-          growMs: crop.growMs / (state.watering ? 2 : 1)
+          growMs: cropGrowMs(selectedSeed)
         };
         announce(`Plantaste ${crop.name.toLowerCase()}. Cuando maduren, vuelve a recogerlas.`);
       } else {
@@ -2145,7 +2341,7 @@
       if (!ZONE_ANIMAL[zone] || !attendAnimals(zone)) openInterior(zone);
       return;
     } else {
-      sellAtMarket();
+      openMarket(true);
       return;
     }
     updateHud();
@@ -2240,8 +2436,8 @@
   }
 
   function buyTractor() {
-    if (state.money < 1000 || state.tractor) return;
-    state.money -= 1000;
+    if (state.money < TRACTOR_PRICE || state.tractor) return;
+    state.money -= TRACTOR_PRICE;
     state.tractor = true;
     state.tractorVehicle = createTractorVehicle();
     updateHud();
@@ -2326,6 +2522,9 @@
       uniform sampler2D uShadowMap;
       uniform sampler2D uSignMap;
       uniform vec3 uSign;
+      uniform vec4 uRoom;
+      uniform vec4 uWindows;
+      uniform vec4 uFire;
       varying vec3 vNormal;
       varying vec3 vWorld;
       varying vec3 vLocal;
@@ -2361,6 +2560,16 @@
           ? "sum = (shadowTap(vShadow.xy + vec2(-t, -t) * 0.6) + shadowTap(vShadow.xy + vec2(t, -t) * 0.6) + shadowTap(vShadow.xy + vec2(-t, t) * 0.6) + shadowTap(vShadow.xy + vec2(t, t) * 0.6)) / 4.0;"
           : "for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) sum += shadowTap(vShadow.xy + vec2(float(x), float(y)) * t); sum /= 9.0;"}
         return mix(1.0, sum, inside);
+      }
+      // Luz de una lámpara: iluminación suave y brillo en superficies pulidas.
+      vec3 lampLight(vec3 lamp, vec3 normal, vec3 color, float gloss) {
+        vec3 ray = lamp - vWorld;
+        float d2 = dot(ray, ray);
+        ray /= sqrt(d2);
+        float soft = (max(dot(normal, ray), 0.0) * 0.8 + 0.2) / (1.0 + d2 * 0.28);
+        vec3 view = normalize(uEye - vWorld);
+        float shine = pow(max(dot(normal, normalize(ray + view)), 0.0), 46.0) * gloss;
+        return color * (soft + shine);
       }
       void main() {
         vec3 normal = normalize(vNormal);
@@ -2455,12 +2664,38 @@
             float cloudShade = smoothstep(0.55, 0.8, noise(p * 0.045 + vec2(uTime * 0.035, 0.0)));
             shade *= 1.0 - 0.28 * cloudShade;
           }
+          if (uRoom.w > 0.5) {
+            // Rincones y bases de los muebles más oscuros
+            vec3 away = vec3(uRoom.x - abs(vWorld.x), vWorld.y, vWorld.z - uRoom.y);
+            vec3 near = exp(-max(away, 0.0) * vec3(1.7, 2.6, 1.7)) * (1.0 - abs(normal));
+            float corner = (1.0 - 0.4 * near.x) * (1.0 - 0.42 * near.y) * (1.0 - 0.36 * near.z);
+            float polished = uMaterial > 13.5 ? 0.5 : 0.14;
+            float face = max(dot(normal, SUN), 0.0) * shade * uSun;
+            vec3 light = mix(vec3(0.42, 0.42, 0.43), vec3(0.52, 0.54, 0.58), normal.y * 0.5 + 0.5) + face * vec3(0.4, 0.37, 0.32);
+            light *= corner;
+            light += lampLight(vec3(-2.1, uRoom.z - 0.55, 0.9), normal, vec3(0.5, 0.45, 0.36), polished) * corner;
+            light += lampLight(vec3(2.1, uRoom.z - 0.55, 0.9), normal, vec3(0.5, 0.45, 0.36), polished) * corner;
+            light += lampLight(uFire.xyz, normal, vec3(1.0, 0.45, 0.14) * uFire.w, 0.2);
+            // Sol que entra por la ventana y dibuja su marco en el suelo
+            float travel = vWorld.z - uRoom.y;
+            vec2 hit = vec2(vWorld.x - travel * 0.2, vWorld.y + travel * 0.4);
+            float side = min(abs(hit.x - uWindows.x), abs(hit.x - uWindows.y));
+            float up = abs(hit.y - uWindows.z);
+            float blur = 0.03 + travel * 0.018;
+            float pane = (1.0 - smoothstep(0.62 - blur, 0.62 + blur, side)) * (1.0 - smoothstep(0.47 - blur, 0.47 + blur, up));
+            pane *= smoothstep(0.03, 0.03 + blur * 2.0, side) * smoothstep(0.03, 0.03 + blur * 2.0, up);
+            light += vec3(1.0, 0.86, 0.6) * pane * uWindows.w * step(0.15, travel) * (normal.y * 0.7 + 0.3);
+            lit = base * light * uLightTint;
+            lit = mix(lit, lit * lit * (3.0 - 2.0 * min(lit, 1.0)), 0.16);
+            lit = mix(vec3(dot(lit, vec3(0.3, 0.59, 0.11))), lit, 0.88);
+          } else {
           float sun = max(dot(normal, SUN), 0.0) * shade * uSun;
           vec3 ambient = mix(vec3(0.5, 0.48, 0.45), vec3(0.58, 0.64, 0.72), normal.y * 0.5 + 0.5);
           lit = base * (ambient + sun * vec3(0.56, 0.52, 0.43)) * uLightTint;
           if (uMaterial > 14.5) {
             vec3 view = normalize(uEye - vWorld);
             lit += pow(max(dot(normal, normalize(SUN + view)), 0.0), 40.0) * 0.16 * shade;
+          }
           }
         }
         float fog = clamp((vDist - 60.0) / 125.0, 0.0, 0.94);
@@ -2473,7 +2708,7 @@
       ["viewProjection", "uViewProjection"], ["model", "uModel"], ["color", "uColor"],
       ["fogColor", "uFogColor"], ["lightTint", "uLightTint"], ["eye", "uEye"], ["sun", "uSun"],
       ["time", "uTime"], ["material", "uMaterial"], ["shadowOn", "uShadowOn"],
-      ["signMap", "uSignMap"], ["sign", "uSign"],
+      ["signMap", "uSignMap"], ["sign", "uSign"], ["room", "uRoom"], ["windows", "uWindows"], ["fire", "uFire"],
       ["shadowMap", "uShadowMap"], ["shadowMatrix", "uShadowMatrix"]
     ].forEach(([key, name]) => { locations[key] = gl.getUniformLocation(program, name); });
     gl.enableVertexAttribArray(0);
@@ -2492,7 +2727,7 @@
       pyramid: createRoofMesh(0),
       pine: createConeMesh(10),
       cylinder: createCylinderMesh(12, false),
-      wheel: createCylinderMesh(14, true)
+      wheel: createCylinderMesh(22, true)
     };
     meshes.scenery = createScenery();
     bakedModels.clear();
@@ -4836,7 +5071,7 @@
           emptyPlot.crop = {
             type: selectedSeed,
             plantedAt: now,
-            growMs: crop.growMs / (state.watering ? 2 : 1)
+            growMs: cropGrowMs(selectedSeed)
           };
           updateHud();
           saveGame();
@@ -5235,6 +5470,8 @@
       return;
     }
     monitorFrameRate(now);
+    gl.useProgram(program);
+    gl.uniform4f(locations.room, 0, 0, 0, 0);
     renderShadowMap(focusX, focusZ - 4);
     gl.clearColor(sky[0], sky[1], sky[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -5331,6 +5568,10 @@
     drawTractor();
     groundLift = groundHeight(state.player.x, state.player.z);
     drawPlayer(now, moving);
+    // Flecha para encontrarlo de un vistazo
+    setMaterial(MAT.glow);
+    drawMesh(meshes.pyramid, state.player.x, 2.95 + Math.sin(now / 260) * 0.12, state.player.z, 0.62, -0.5, 0.62, [1, 0.8, 0.2]);
+    setMaterial(MAT.plain);
     groundLift = 0;
     if (builder) drawBuilderGuides(now);
     lastMapProjection = Float32Array.from(viewProjection);
@@ -5443,7 +5684,7 @@
     const marketBtn = zoneSignButtons.market;
     if (marketBtn) {
       const invTotal = inventoryCount();
-      const marketHtml = `💰${invTotal > 0 ? `<span class="ts-count-pill">${invTotal}</span>` : ""}`;
+      const marketHtml = marketBubbleHtml();
       if (marketBtn.innerHTML !== marketHtml) marketBtn.innerHTML = marketHtml;
       marketBtn.classList.toggle("ready-craft", invTotal > 0);
     }
@@ -5503,8 +5744,37 @@
     return interiorRecipes(kind).filter(recipe => state.township.level >= (recipe.unlockLevel || 1) && hasIngredients(recipe));
   }
 
+  // Casillas de producción: 3 de inicio y una más por cada 40 habitantes, hasta 8.
+  const BASE_QUEUE_SLOTS = 3;
+  const MAX_QUEUE_SLOTS = 8;
+  const HOUSES_PER_SLOT = 4;
+
+  const SLOT_BASE_PRICE = 5000;
+
+  // Sin tienda devuelve las casillas gratuitas; con tienda suma las que se le han comprado.
+  function queueSlots(kind) {
+    const free = Math.min(MAX_QUEUE_SLOTS, BASE_QUEUE_SLOTS + Math.floor(state.township.houses / HOUSES_PER_SLOT));
+    return free + ((kind && state.businesses[kind].extraSlots) || 0);
+  }
+
+  // La primera casilla de cada tienda cuesta 5.000 € y cada una dobla a la anterior.
+  function slotPrice(kind) {
+    return SLOT_BASE_PRICE * Math.pow(2, state.businesses[kind].extraSlots || 0);
+  }
+
+  function buyQueueSlot(kind) {
+    const price = slotPrice(kind);
+    if (state.money < price) return;
+    state.money -= price;
+    state.businesses[kind].extraSlots = (state.businesses[kind].extraSlots || 0) + 1;
+    playSfx("levelup");
+    announce(`Nueva casilla de producción: ahora tienes ${queueSlots(kind)}.`);
+    updateHud();
+    saveGame();
+  }
+
   function startShopProduction(kind, recipe) {
-    if (state.businesses[kind].queue.length >= 3 || !craftableRecipes(kind).includes(recipe)) return false;
+    if (state.businesses[kind].queue.length >= queueSlots(kind) || !craftableRecipes(kind).includes(recipe)) return false;
     const deductedParts = [];
     Object.entries(recipe.items).forEach(([key, qty]) => {
       if (key === "cow") {
@@ -5555,6 +5825,23 @@
   }
 
   let openPopoverZoneId = null;
+  // Mientras se pulsa un botón de la ventana no se repinta, para no perder el clic.
+  let popoverPointerDown = false;
+  let popoverDirty = false;
+  if (elements.zonePopover) {
+    elements.zonePopover.addEventListener("pointerdown", () => { popoverPointerDown = true; });
+    const release = () => {
+      if (!popoverPointerDown) return;
+      window.setTimeout(() => {
+        popoverPointerDown = false;
+        if (!popoverDirty) return;
+        popoverDirty = false;
+        renderZonePopover();
+      }, 0);
+    };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+  }
   if (elements.zonePopoverClose && elements.zonePopover) {
     elements.zonePopoverClose.addEventListener("click", () => {
       autoClosedZoneKey = openPopoverZoneId === "plant-plot"
@@ -5569,8 +5856,13 @@
 
   function renderZonePopover() {
     if (!openPopoverZoneId || !elements.zonePopover) return;
+    if (popoverPointerDown) {
+      popoverDirty = true;
+      return;
+    }
     const id = openPopoverZoneId;
     const now = Date.now();
+    const scrollTop = elements.zonePopoverBody.scrollTop;
     elements.zonePopoverBody.replaceChildren();
     elements.zonePopoverActions.replaceChildren();
 
@@ -5594,9 +5886,9 @@
       const plot = state.plots[activePlantPlotIndex];
       elements.zonePopoverTitle.textContent = plot.zone === "flower" ? "💐 Plantar en Jardín" : "🌱 Plantar en Huerto";
       if (plot.crop) {
-        addLine("Esta parcela ya está plantada. ¡Espera unos segundos a que crezca!");
+        addLine("Esta parcela ya está plantada. ¡Vuelve cuando haya crecido!");
       } else {
-        addLine("Elige qué quieres plantar en esta parcela:");
+        addLine(`Granero: ${barnFreeSpace()} huecos libres. Lo rápido lo llena antes; lo lento vale más por hueco.`);
         const grid = document.createElement("div");
         grid.className = "plot-seed-grid";
         const seedKeys = Object.keys(CROPS).sort((a, b) => {
@@ -5610,21 +5902,20 @@
           const btn = document.createElement("button");
           btn.type = "button";
           btn.className = "plot-seed-btn";
-          btn.textContent = unlocked ? `${c.icon} ${c.name} (${c.cost}€)` : `🔒 ${c.name} (Nv.${c.unlockLevel})`;
+          btn.append(makeNode("span", "", unlocked ? `${c.icon} ${c.name} (${c.cost}€)` : `🔒 ${c.name} (Nv.${c.unlockLevel})`));
+          if (unlocked) btn.append(makeNode("small", "", `⏱️ ${formatSeconds(cropGrowMs(seedKey))} · vale ${euro(withBonuses(marketValue(seedKey, 1)))} ${marketArrow(seedKey)}`));
           btn.disabled = !unlocked || state.money < c.cost;
           btn.addEventListener("click", () => {
             if (plot.crop || state.money < c.cost) return;
             selectedSeed = seedKey;
             selectSeed(seedKey);
             state.money -= c.cost;
-            const rainMult = activeEvent && activeEvent.kind === "rain" ? 2 : 1;
-            const ingotMult = 1 + state.township.ingots * 0.15;
             plot.crop = {
               type: seedKey,
               plantedAt: Date.now(),
-              growMs: c.growMs / ((state.watering ? 2 : 1) * rainMult * ingotMult)
+              growMs: cropGrowMs(seedKey)
             };
-            announce(`Plantaste ${c.name.toLowerCase()}. Espera unos segundos para recogerlo.`);
+            announce(`Plantaste ${c.name.toLowerCase()}. Estará en ${formatSeconds(plot.crop.growMs)}.`);
             openPopoverZoneId = null;
             activePlantPlotIndex = null;
             autoOpenedZoneKey = null;
@@ -5716,10 +6007,8 @@
         });
       }
     } else if (id === "market") {
-      const invTotal = inventoryCount();
-      elements.zonePopoverTitle.textContent = "💰 Puesto de venta";
-      addLine(`🧺 Productos en mochila: ${invTotal}`, invTotal > 0);
-      addBtn("💰 Vender todo", invTotal === 0, () => { handleZoneSignAction("market"); renderZonePopover(); });
+      renderMarketPopover(addLine, addBtn);
+      elements.zonePopoverBody.scrollTop = scrollTop;
     }
   }
 
@@ -5781,9 +6070,6 @@
           renderZonePopover();
         });
       }
-    } else if (id === "market") {
-      sellAtMarket();
-      return;
     }
     updateHud();
     updateInteractionUI();
@@ -5792,7 +6078,7 @@
 
   const SICKLE_SVG = `<svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M23 6C14.5 5.2 7.5 10.5 7.5 17.5C10.8 13.4 16.5 11.4 21.2 13.8L19.5 17.2L24.2 19.6L26 15.8C27.2 11.4 26 7.4 23 6Z" fill="#cbd5e1" stroke="#475569" stroke-width="2" stroke-linejoin="round"/><rect x="19" y="18.2" width="4.4" height="9.2" rx="2" transform="rotate(-28 19 18.2)" fill="#b45309" stroke="#78350f" stroke-width="1.6"/></svg>`;
 
-  function spawnHarvestFx(sxPct, syPct, text) {
+  function spawnHarvestFx(sxPct, syPct, text, duration = 900) {
     const layer = document.getElementById("fx-layer");
     if (!layer) return;
     const el = document.createElement("div");
@@ -5800,8 +6086,12 @@
     el.style.left = `${sxPct}%`;
     el.style.top = `${syPct}%`;
     el.textContent = text;
+    if (duration > 900) {
+      el.classList.add("notice");
+      el.style.animationDuration = `${duration}ms`;
+    }
     layer.appendChild(el);
-    window.setTimeout(() => el.remove(), 900);
+    window.setTimeout(() => el.remove(), duration);
   }
 
   function renderFloatingSeedDock() {
@@ -5815,7 +6105,7 @@
       btn.type = "button";
       btn.className = `seed-dock-item${selectedSeed === key ? " active" : ""}`;
       btn.disabled = state.money < crop.cost;
-      btn.innerHTML = `<span>${crop.icon}</span><span>${crop.cost}€</span>`;
+      btn.innerHTML = `<span>${crop.icon}</span><span>${crop.cost}€ · ${formatSeconds(cropGrowMs(key))}</span>`;
       btn.title = `${crop.name} (${crop.cost} €)`;
       btn.addEventListener("click", () => {
         selectSeed(key);
@@ -5861,12 +6151,10 @@
     const crop = CROPS[selectedSeed];
     if (!crop || state.money < crop.cost) return;
     state.money -= crop.cost;
-    const rainMult = activeEvent && activeEvent.kind === "rain" ? 2 : 1;
-    const ingotMult = 1 + state.township.ingots * 0.15;
     plot.crop = {
       type: selectedSeed,
       plantedAt: Date.now(),
-      growMs: crop.growMs / ((state.watering ? 2 : 1) * rainMult * ingotMult)
+      growMs: cropGrowMs(selectedSeed)
     };
     spawnHarvestFx(sx, sy, `${crop.icon} -${crop.cost}€`);
     updateHud();
@@ -5937,6 +6225,106 @@
 
   // Suelo, paredes y ventana. No proyecta sombra para no oscurecer la habitación.
   const ROOM_EXTRA_HEIGHT = 2.8;
+
+  // Colores de cortinas y banderines de cada tienda
+  const ROOM_ACCENTS = {
+    bakery: [[0.86, 0.36, 0.3], [0.98, 0.82, 0.5]], restaurant: [[0.75, 0.24, 0.2], [0.96, 0.93, 0.86]],
+    clothing: [[0.6, 0.4, 0.78], [0.96, 0.72, 0.84]], florist: [[0.95, 0.55, 0.7], [0.55, 0.78, 0.5]],
+    burger: [[0.86, 0.22, 0.17], [0.99, 0.97, 0.9]], hotel: [[0.2, 0.48, 0.47], [0.93, 0.8, 0.52]],
+    helipad: [[0.98, 0.78, 0.22], [0.3, 0.46, 0.66]], mill: [[0.5, 0.62, 0.32], [0.93, 0.78, 0.4]]
+  };
+
+  function drawRoomDecor(kind, { width, height, depth, windows = [], windowY = 1.95 }) {
+    const back = -depth / 2;
+    const accents = ROOM_ACCENTS[kind];
+    // Lámparas colgantes
+    [-2.1, 2.1].forEach(x => {
+      drawBox(x, height + 1.4, 0.9, 0.035, 3, 0.035, [0.2, 0.17, 0.15]);
+      drawMesh(meshes.pine, x, height + 0.02, 0.9, 0.78, 0.42, 0.78, accents ? accents[0] : [0.3, 0.32, 0.34]);
+      setMaterial(MAT.glow);
+      drawSphere(x, height - 0.2, 0.9, 0.26, 0.24, 0.26, [1, 0.93, 0.72]);
+      setMaterial(MAT.plain);
+    });
+    if (!accents) {
+      // Corrales: vigas y herramientas colgadas
+      setMaterial(MAT.wood);
+      [height + 0.35, height + 1.6].forEach(y => drawBox(0, y, back + 0.16, width, 0.2, 0.18, DARK_WOOD));
+      const side = width / 2 - 0.09;
+      drawBox(-side, 1.35, 0.4, 0.07, 1.9, 0.07, PALE_WOOD);
+      drawBox(-side, 0.42, 0.4, 0.07, 0.07, 0.5, STEEL);
+      [-0.2, 0, 0.2].forEach(dz => drawBox(-side, 0.27, 0.4 + dz, 0.05, 0.32, 0.05, STEEL));
+      setMaterial(MAT.plain);
+      return;
+    }
+    // Zócalo de madera
+    if (["bakery", "clothing", "hotel"].includes(kind)) {
+      const panel = accents[0].map(value => value * 0.45 + 0.45);
+      drawBox(0, 0.56, back + 0.02, width, 0.66, 0.05, panel);
+      drawBox(0, 0.92, back + 0.05, width, 0.07, 0.1, [0.98, 0.95, 0.88]);
+      for (let x = -width / 2 + 0.4; x < width / 2; x += 0.62) drawBox(x, 0.56, back + 0.055, 0.44, 0.44, 0.03, panel.map(value => Math.min(1, value * 1.08)));
+    }
+    // Cortinas recogidas a los lados de cada ventana
+    setMaterial(MAT.wool);
+    windows.forEach(x => {
+      drawBox(x, windowY + 0.68, back + 0.17, 1.9, 0.26, 0.16, accents[0]);
+      [-1, 1].forEach(side => [0, 1, 2].forEach(fold => drawMesh(meshes.cylinder, x + side * (0.86 - fold * 0.1), windowY - 0.02, back + 0.16, 0.13, 1.24 - fold * 0.05, 0.13, accents[0].map(value => value * (1 - fold * 0.06)))));
+    });
+    setMaterial(MAT.plain);
+    // Alfombra de la entrada
+    drawBox(0, 0.015, 3.35, 3.2, 0.03, 1.1, accents[0].map(value => value * 0.8));
+    drawBox(0, 0.024, 3.35, 2.8, 0.03, 0.78, accents[1]);
+    // Banderines
+    for (let i = 0; i < 13; i += 1) {
+      const t = i / 12 * 2 - 1;
+      const y = height + 0.72 + t * t * 0.55;
+      drawBox(t * width * 0.48, y + 0.17, back + 0.1, width * 0.085, 0.025, 0.02, [0.95, 0.92, 0.85]);
+      setMaterial(MAT.glow);
+      drawMesh(meshes.pyramid, t * width * 0.48, y, back + 0.1, 0.4, -0.34, 0.03, accents[i % 2].map(value => value * 0.88));
+      setMaterial(MAT.plain);
+    }
+    // Reloj de pared
+    drawMesh(meshes.wheel, CLOCK.x, CLOCK.y, back + 0.08, 0.66, 0.66, 0.1, DARK_WOOD);
+    drawMesh(meshes.wheel, CLOCK.x, CLOCK.y, back + 0.12, 0.55, 0.55, 0.06, [0.99, 0.98, 0.94]);
+    for (let i = 0; i < 12; i += 1) {
+      drawBox(CLOCK.x + Math.sin(i * Math.PI / 6) * 0.225, CLOCK.y + Math.cos(i * Math.PI / 6) * 0.225, back + 0.16, i % 3 ? 0.02 : 0.04, i % 3 ? 0.02 : 0.04, 0.01, [0.2, 0.17, 0.15]);
+    }
+    // Maceta junto a la pared derecha
+    drawPotted(width / 2 - 0.75, 2.45, 1.05, accents[1]);
+  }
+
+  const CLOCK = { x: 3.65, y: 3.32 };
+
+  // Lo que se mueve: el reloj con la hora real, el polvo al sol y un cliente.
+  function drawRoomLife(kind, room, now) {
+    const back = -room.depth / 2;
+    const accents = ROOM_ACCENTS[kind];
+    if (accents) {
+      const time = new Date();
+      const minutes = time.getMinutes();
+      const hours = time.getHours() % 12 + minutes / 60;
+      drawRolled(meshes.box, CLOCK.x, CLOCK.y, back + 0.17, 0.035, 0.15, 0.015, [0.16, 0.14, 0.13], -hours * Math.PI / 6, 0.07);
+      drawRolled(meshes.box, CLOCK.x, CLOCK.y, back + 0.18, 0.022, 0.22, 0.015, [0.16, 0.14, 0.13], -minutes * Math.PI / 30, 0.1);
+      // El segundero avanza a saltos, como en un reloj de verdad
+      drawRolled(meshes.box, CLOCK.x, CLOCK.y, back + 0.19, 0.012, 0.25, 0.015, [0.82, 0.18, 0.14], -time.getSeconds() * Math.PI / 30, 0.08);
+      drawMesh(meshes.wheel, CLOCK.x, CLOCK.y, back + 0.2, 0.05, 0.05, 0.02, [0.82, 0.18, 0.14]);
+      if (kind !== "mill") {
+        const look = Object.keys(ROOM_ACCENTS).indexOf(kind) % CITIZEN_LOOKS.length;
+        const sway = Math.sin(now / 1700) * 0.12;
+        drawBaked(`citizen-${look}-0`, -3.1, 3.0, () => drawPerson(0, 0, 0, CITIZEN_LOOKS[look], 0), Math.PI - 0.55 + sway);
+      }
+    }
+    if (nightLights) return;
+    setMaterial(MAT.glow);
+    (room.windows || []).forEach((x, w) => {
+      for (let i = 0; i < 12; i += 1) {
+        const t = (i * 0.37 + now / 26000) % 1;
+        const travel = 0.5 + t * 3.6;
+        const size = 0.018 + (i % 3) * 0.007;
+        drawSphere(x + travel * 0.2 + Math.sin(now / 2300 + i * 2 + w) * 0.42, (room.windowY || 1.95) - travel * 0.4 + Math.cos(now / 1900 + i * 1.7) * 0.36, back + travel, size, size, size, [1, 0.95, 0.76]);
+      }
+    });
+    setMaterial(MAT.plain);
+  }
 
   function drawRoomShell({ width, height: visibleHeight, depth, wall, wallMaterial, floor, floorMaterial, trim, windows = [], windowY = 1.95 }) {
     // Paredes altas y suelo largo para llenar también las pantallas verticales.
@@ -6307,11 +6695,11 @@
         drawFrontCounter([0.62, 0.42, 0.26], [0.88, 0.7, 0.48]);
       },
       live(now, busy) {
-        const turn = busy ? now / 260 : 0.4;
+        const turn = busy ? now / 900 : 0.4;
         drawMesh(meshes.cylinder, -1.9, 1.33, -1.9, 1.35, 0.26, 1.1, [0.78, 0.76, 0.72], turn);
         drawBox(-1.9 + Math.cos(turn) * 0.35, 1.5, -1.9 - Math.sin(turn) * 0.28, 0.7, 0.08, 0.1, DARK_WOOD, turn);
-        [0, Math.PI / 4].forEach(offset => drawRolled(meshes.box, 1.9, 2.55, -2.62, 1.05, 0.13, 0.12, DARK_WOOD, turn * 0.7 + offset));
-        [Math.PI / 2, Math.PI * 0.75].forEach(offset => drawRolled(meshes.box, 1.9, 2.55, -2.62, 1.05, 0.13, 0.12, WOOD, turn * 0.7 + offset));
+        [0, Math.PI / 4].forEach(offset => drawRolled(meshes.box, 1.9, 2.55, -2.62, 1.05, 0.13, 0.12, DARK_WOOD, turn * 0.35 + offset));
+        [Math.PI / 2, Math.PI * 0.75].forEach(offset => drawRolled(meshes.box, 1.9, 2.55, -2.62, 1.05, 0.13, 0.12, WOOD, turn * 0.35 + offset));
         if (busy) {
           const t = (now / 2600) % 1;
           drawSack(0.1 + t * 1.7, 0.42, -1.7, 0.95, FEED_MARKS[state.businesses.mill.queue[0].productKey]);
@@ -6439,14 +6827,23 @@
   }
 
   // Recoge lo que esté listo o, si no hay nada, da de comer. Devuelve si hizo algo.
+  function warnBarnFull() {
+    const sx = interiorKind ? interiorFxX() : 50;
+    const sy = 35;
+    spawnHarvestFx(sx, sy, "🏠 Granero lleno: vende algo para poder recoger", 2600);
+  }
+
   function attendAnimals(zone, sx, sy) {
     const animal = ZONE_ANIMAL[zone];
     const info = ANIMALS[animal];
     let text = "";
     if (state[info.stock] > 0) {
       const stored = collectAnimalProduct(animal);
-      if (!stored) return true;
-      text = `+${stored} ${RESOURCE_ICONS[info.resource]}`;
+      if (!stored) {
+        warnBarnFull();
+        return true;
+      }
+      text = `+${stored} ${RESOURCE_ICONS[info.resource]}${state[info.stock] > 0 ? " · 🏠 granero lleno" : ""}`;
       announce(`Guardaste ${formatResourceCount(info.resource, stored)} en el granero.`);
     } else {
       const fed = feedAnimals(animal);
@@ -6487,7 +6884,7 @@
   function recipeCard(kind, recipe) {
     const unlocked = state.township.level >= (recipe.unlockLevel || 1);
     const ready = unlocked && hasIngredients(recipe);
-    const full = state.businesses[kind].queue.length >= 3;
+    const full = state.businesses[kind].queue.length >= queueSlots(kind);
     const card = makeAction(undefined, `recipe-card${ready ? " can-make" : ""}${unlocked ? "" : " locked"}`, !ready || full, () => startShopProduction(kind, recipe));
     card.append(makeNode("span", "recipe-card-icon", unlocked ? recipe.icon : "🔒"));
     const copy = makeNode("span", "recipe-card-copy");
@@ -6504,10 +6901,14 @@
       .filter(([key, qty]) => haveForRecipeKey(key) < qty)
       .map(([key, qty]) => `${qty - haveForRecipeKey(key)} ${ingredientName(key, qty - haveForRecipeKey(key))}`);
     const seconds = Math.round(BUSINESS_PRODUCTION_MS[kind] / 1000);
-    const gain = kind === "mill" ? `da ${recipe.yields} sacos` : `se vende por ${euro(comandaReward(recipe, kind))}`;
+    const gain = kind === "mill" ? `da ${recipe.yields} sacos` : `se vende por ${euro(withBonuses(comandaReward(recipe, kind)))}`;
+    const stored = Object.entries(recipe.items).filter(([key]) => key !== "cow");
+    const loose = withBonuses(stored.reduce((sum, [key, qty]) => sum + marketValue(key, qty), 0));
+    const space = stored.reduce((sum, [, qty]) => sum + qty, 0);
     copy.append(makeNode("small", "", !unlocked
       ? `Se desbloquea en el nivel ${recipe.unlockLevel}`
       : missing.length ? `Te falta: ${missing.join(", ")}` : `⏱️ ${seconds} s · ${gain}`));
+    if (unlocked) copy.append(makeNode("small", "recipe-card-trade", `Sin fabricar: ${euro(loose)} · libera ${space} 🏠`));
     card.append(copy, makeNode("span", "recipe-card-go", !unlocked ? "" : ready ? (full ? "Cola llena" : "Fabricar") : ""));
     return card;
   }
@@ -6537,6 +6938,9 @@
         stats.append(cell);
       });
       content.push(stats);
+      if (ready > 0 && barnFreeSpace() <= 0) {
+        content.push(makeNode("p", "interior-warning", `🏠 El granero está lleno (${inventoryCount()}/${state.township.barnCapacity || 150}). Lo que han producido te espera aquí: vende o usa algo y podrás recogerlo.`));
+      }
       if (eating > 0) {
         const bar = makeNode("div", "interior-progress");
         bar.dataset.animalProgress = animal;
@@ -6546,7 +6950,7 @@
       const buttons = makeNode("div", "interior-actions");
       const feeding = Math.min(hungry, feed);
       buttons.append(
-        makeAction(ready > 0 ? `🧺 Recoger ${ready} ${RESOURCE_ICONS[info.resource]}` : "🧺 Nada que recoger", "interior-button collect", ready === 0, () => attendAnimals(kind)),
+        makeAction(ready > 0 && barnFreeSpace() <= 0 ? "🏠 Granero lleno" : ready > 0 ? `🧺 Recoger ${ready} ${RESOURCE_ICONS[info.resource]}` : "🧺 Nada que recoger", "interior-button collect", ready === 0, () => attendAnimals(kind)),
         makeAction(feeding > 0 ? `🌾 Dar de comer a ${feeding}` : hungry > 0 ? "🌾 No queda pienso" : "🌾 Nadie tiene hambre", "interior-button", feeding === 0, () => {
           const fed = feedAnimals(animal);
           if (!fed) return;
@@ -6570,7 +6974,8 @@
     } else {
       const queue = state.businesses[kind].queue;
       const slots = makeNode("div", "interior-queue");
-      for (let i = 0; i < 3; i += 1) {
+      const available = Math.max(queueSlots(kind), queue.length);
+      for (let i = 0; i < available; i += 1) {
         const item = queue[i];
         const slot = makeNode("div", `queue-slot${item ? " busy" : ""}`);
         const recipe = item && interiorRecipes(kind).find(candidate => candidate.name === item.name);
@@ -6585,7 +6990,20 @@
         }
         slots.append(slot);
       }
-      content.push(makeNode("h3", "", "Preparando"), slots);
+      const price = slotPrice(kind);
+      const buySlot = makeAction("", "queue-slot buy", state.money < price, () => buyQueueSlot(kind));
+      buySlot.append(makeNode("span", "queue-slot-icon", "➕"), makeNode("small", "", euro(price)));
+      buySlot.title = "Comprar una casilla más para esta tienda";
+      buySlot.setAttribute("aria-label", `Comprar una casilla más por ${euro(price)}`);
+      slots.append(buySlot);
+      if (queueSlots() < MAX_QUEUE_SLOTS) {
+        const next = makeNode("div", "queue-slot locked");
+        const people = (queueSlots() - BASE_QUEUE_SLOTS + 1) * HOUSES_PER_SLOT * 10;
+        next.append(makeNode("span", "queue-slot-icon", "🔒"), makeNode("small", "", `${people} hab.`));
+        next.title = `Se abre gratis al llegar a ${people} habitantes`;
+        slots.append(next);
+      }
+      content.push(makeNode("h3", "", `Preparando ${queue.length} de ${available}`), slots);
 
       const craftable = craftableRecipes(kind).length;
       content.push(makeNode("h3", "", craftable > 0 ? `Puedes fabricar ${craftable} con lo que tienes` : "Te faltan ingredientes"));
@@ -6606,7 +7024,7 @@
         const goods = makeNode("div", "interior-actions");
         [...new Set(shelf)].forEach(name => {
           const recipe = recipeByName(kind, name);
-          goods.append(makeAction(`${recipe.icon} ${name} x${shelf.filter(item => item === name).length} · Vender ${euro(comandaReward(recipe, kind))}`, "interior-button sell", false, () => sellShopProduct(kind, name)));
+          goods.append(makeAction(`${recipe.icon} ${name} x${shelf.filter(item => item === name).length} · Vender ${euro(withBonuses(comandaReward(recipe, kind)))}`, "interior-button sell", false, () => sellShopProduct(kind, name)));
         });
         content.push(goods);
         if (shelf.length) content.push(makeNode("p", "interior-note", "También puedes guardarlos para el tablón de pedidos."));
@@ -6775,16 +7193,26 @@
       gl.bindTexture(gl.TEXTURE_2D, shadow.texture);
       gl.uniformMatrix4fv(locations.shadowMatrix, false, shadow.matrix);
     }
+    const { windows = [], windowY = 1.95 } = room;
+    gl.uniform4f(locations.room, room.width / 2, -room.depth / 2, room.height, 1);
+    gl.uniform4f(locations.windows, windows[0] ?? 99, windows[1] ?? 99, windowY, nightLights ? 0 : 0.62);
+    const fire = { bakery: [-2.75, 0.9, -0.7], burger: [-2.4, 1.5, -1.4], restaurant: [-2.3, 1.4, -1.4] }[kind];
+    const burning = fire && state.businesses[kind].queue.length > 0;
+    gl.uniform4f(locations.fire, ...(fire || [0, 1, 0]), burning ? 0.95 + Math.sin(now / 90) * 0.1 + Math.sin(now / 37) * 0.07 : 0);
     interiorProjection = Float32Array.from(computeViewProjection(fov, aspect, 0.5, 120, eye, [0, centerY, 0]));
     gl.uniformMatrix4fv(locations.viewProjection, false, interiorProjection);
 
     shadowless = true;
-    drawBaked(`room-${kind}-${nightLights}`, 0, 0, () => drawRoomShell(room));
+    drawBaked(`room-${kind}-${nightLights}`, 0, 0, () => {
+      drawRoomShell(room);
+      drawRoomDecor(kind, room);
+    });
     const signKey = { coop: "hen", cows: "cow" }[kind] || kind;
-    const signX = { burger: 0.55, restaurant: 0.95, clothing: -1.7, hotel: 0.6, helipad: -2.9, mill: 0.6, cows: 0, sheep: -2.9, coop: -2.2 }[kind] || (kind === "florist" ? 0 : -1.05);
+    const signX = { burger: 0.55, restaurant: 0.95, clothing: -1.7, hotel: 0.6, helipad: -1.55, mill: 0.6, cows: 0, sheep: -1.4, coop: -1.2 }[kind] || (kind === "florist" ? 0 : -1.05);
     const signSize = kind === "coop" ? 0.6 : 0.95;
     const signY = room.height - signSize / 2 - (kind === "cows" ? 0.3 : 0.12);
     drawSign(signKey, signX, signY, -room.depth / 2 + 0.05, signSize, 0);
+    drawRoomLife(kind, room, now);
     shadowless = false;
     drawBaked(`furniture-${kind}`, 0, 0, () => scene.build());
     if (scene.animal) {
@@ -7136,7 +7564,7 @@
       drawHayBale(-1.1, 2.1);
     });
     drawSign("mill", x, 3.15, z + 1.72, 1.5, -0.16);
-    const turn = state.businesses.mill.queue.length ? now / 300 : now / 2400;
+    const turn = state.businesses.mill.queue.length ? now / 1100 : now / 3200;
     [0, Math.PI / 4, Math.PI / 2, Math.PI * 0.75].forEach(offset => {
       drawRolled(meshes.box, x + 0.95, 4.15, z + 0.9, 1.5, 0.16, 0.06, [0.98, 0.95, 0.88], turn + offset);
     });
@@ -7174,7 +7602,7 @@
         show: true,
         onClick: () => openInterior("mill")
       },
-      { id: "market", x: MARKET.x, y: 3.2, z: MARKET.z, cls: `ts-bubble round-pin${invTotal > 0 ? " ready-craft" : ""}`, html: `💰${invTotal > 0 ? `<span class="ts-count-pill">${invTotal}</span>` : ""}`, show: true, ready: invTotal > 0, onClick: (sx, sy) => { if (invTotal > 0) { handleZoneSignAction("market"); spawnHarvestFx(sx, sy, "💰 ¡Vendido!"); } else { openPopoverZoneId = "market"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
+      { id: "market", x: MARKET.x, y: 3.2, z: MARKET.z, cls: `ts-bubble round-pin${invTotal > 0 ? " ready-craft" : ""}`, html: marketBubbleHtml(), show: true, ready: invTotal > 0, onClick: () => openMarket() },
       {
         id: "train",
         x: 20,
@@ -7350,6 +7778,12 @@
 
     const stepDist = 6.6 * deltaSeconds;
     const maxZ = 41;
+    if (!aerialView) {
+      // Al caminar, la cámara vuelve sola con el granjero.
+      const keep = Math.exp(-deltaSeconds * 3.2);
+      camPanX = Math.abs(camPanX) < 0.05 ? 0 : camPanX * keep;
+      camPanZ = Math.abs(camPanZ) < 0.05 ? 0 : camPanZ * keep;
+    }
     state.player.x = Math.max(-45, Math.min(72, state.player.x + worldDirX * stepDist));
     state.player.z = Math.max(-28, Math.min(maxZ, state.player.z + worldDirZ * stepDist));
 
@@ -7372,6 +7806,7 @@
       if (state[ANIMALS[animal].timers].length && advanceAnimals(animal, elapsed) > 0) changed = true;
     });
 
+    updateMarket(now);
     const businessChanged = processBusinessQueues(elapsed);
     if (businessChanged) changed = true;
     const hasActiveQueue = Object.values(state.businesses).some(business => business.queue.length > 0);
@@ -8026,7 +8461,7 @@
 
   function updateTownshipHud() {
     const ts = state.township;
-    if (elements.cityLevel) elements.cityLevel.textContent = `Nv. ${ts.level} · ${ts.xp}/${ts.level * 120} XP`;
+    if (elements.cityLevel) elements.cityLevel.textContent = `Nv. ${ts.level} · ${ts.xp}/${xpForLevel(ts.level)} XP`;
     if (elements.cityPop) elements.cityPop.textContent = `Pob: ${ts.houses * 10}`;
     if (elements.cityCash) elements.cityCash.textContent = `${ts.cash} Billetes`;
     if (elements.matBricks) elements.matBricks.textContent = String(ts.bricks);
@@ -8211,9 +8646,10 @@
       const build = () => {
         if (state.money < cost || cost !== 400 * state.township.houses) return false;
         state.money -= cost;
+        const slotsBefore = queueSlots();
         state.township.houses += 1;
         addXp(25);
-        announce(`🏡 ¡Nueva vivienda construida! Población: ${state.township.houses * 10}.`);
+        announce(`🏡 ¡Nueva vivienda construida! Población: ${state.township.houses * 10}.${queueSlots() > slotsBefore ? " Tus tiendas ganan una casilla de producción." : ""}`);
         updateHud();
         saveGame();
         return true;
@@ -8640,19 +9076,16 @@
   }
   if (elements.upgradeBarnBtn) {
     elements.upgradeBarnBtn.addEventListener("click", () => {
-      const barnCap = state.township.barnCapacity || 150;
-      const steps = Math.max(1, Math.floor((barnCap - 150) / 30) + 1);
-      const barnMats = { bricks: 1 + steps, glass: 1 + steps, tools: 2 + steps };
+      const barnMats = barnMaterialCost();
       if (!hasMaterials(barnMats)) return;
       spendMaterials(barnMats);
-      state.township.barnCapacity = barnCap + 30;
-      playSfx("levelup");
-      addXp(50);
-      announce(`🏠 ¡Granero ampliado a ${state.township.barnCapacity} espacios!`);
-      updateHud();
-      saveGame();
+      growBarn(30);
     });
   }
+  document.getElementById("buy-barn-btn").addEventListener("click", buyBarnSpace);
+  document.querySelectorAll("[data-buy-material]").forEach(button => {
+    button.addEventListener("click", () => buyMaterial(button.dataset.buyMaterial));
+  });
 
   const timeCycleBtn = document.getElementById("time-cycle-btn");
   if (timeCycleBtn) {

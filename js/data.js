@@ -1,21 +1,21 @@
 (() => {
   const CROPS = {
-    verduras:   { name: "Verduras",   icon: "🥕", cost: 5,  growMs: 4000, value: 15, color: [0.98, 0.53, 0.12], category: "food",   unlockLevel: 1 },
-    cereales:   { name: "Cereales",   icon: "🌾", cost: 8,  growMs: 6000, value: 20, color: [0.88, 0.68, 0.23], category: "food",   unlockLevel: 1 },
-    maiz:       { name: "Maíz",       icon: "🌽", cost: 10, growMs: 7000, value: 25, color: [0.96, 0.76, 0.19], category: "food",   unlockLevel: 2 },
-    lechugas:   { name: "Lechugas",   icon: "🥬", cost: 8,  growMs: 5000, value: 22, color: [0.35, 0.68, 0.28], category: "food",   unlockLevel: 2 },
-    tomates:    { name: "Tomates",    icon: "🍅", cost: 12, growMs: 6500, value: 30, color: [0.88, 0.22, 0.16], category: "food",   unlockLevel: 3 },
-    papas:      { name: "Papas",      icon: "🥔", cost: 10, growMs: 7000, value: 28, color: [0.66, 0.48, 0.27], category: "food",   unlockLevel: 3 },
-    algodon:    { name: "Algodón",    icon: "🌱", cost: 16, growMs: 8500, value: 48, color: [0.90, 0.93, 0.86], category: "food",   unlockLevel: 4 },
-    rosas:      { name: "Rosas",      icon: "🌹", cost: 15, growMs: 8000, value: 45, color: [0.91, 0.20, 0.36], category: "flower", unlockLevel: 1 },
-    margaritas: { name: "Margaritas", icon: "🌼", cost: 10, growMs: 5500, value: 30, color: [0.99, 0.96, 0.82], category: "flower", unlockLevel: 1 },
-    claveles:   { name: "Claveles",   icon: "🌺", cost: 12, growMs: 6500, value: 36, color: [0.95, 0.32, 0.55], category: "flower", unlockLevel: 2 },
-    tulipanes:  { name: "Tulipanes",  icon: "🌷", cost: 14, growMs: 7000, value: 42, color: [0.97, 0.45, 0.64], category: "flower", unlockLevel: 3 },
-    girasoles:  { name: "Girasoles",  icon: "🌻", cost: 16, growMs: 8500, value: 50, color: [0.99, 0.82, 0.14], category: "flower", unlockLevel: 4 },
-    amapolas:   { name: "Amapolas",   icon: "🏵️", cost: 13, growMs: 6500, value: 39, color: [0.94, 0.24, 0.18], category: "flower", unlockLevel: 4 },
-    lavanda:    { name: "Lavanda",    icon: "🪻", cost: 18, growMs: 9000, value: 58, color: [0.62, 0.42, 0.88], category: "flower", unlockLevel: 5 },
-    lirios:     { name: "Lirios",     icon: "🪷", cost: 20, growMs: 9000, value: 65, color: [0.98, 0.72, 0.82], category: "flower", unlockLevel: 5 },
-    orquideas:  { name: "Orquídeas",  icon: "🌸", cost: 22, growMs: 9500, value: 72, color: [0.96, 0.52, 0.86], category: "flower", unlockLevel: 6 }
+    verduras:   { name: "Verduras",   icon: "🥕", cost: 5,  growMs: 15000, value: 15, color: [0.98, 0.53, 0.12], category: "food",   unlockLevel: 1 },
+    cereales:   { name: "Cereales",   icon: "🌾", cost: 8,  growMs: 20000, value: 20, color: [0.88, 0.68, 0.23], category: "food",   unlockLevel: 1 },
+    maiz:       { name: "Maíz",       icon: "🌽", cost: 10, growMs: 30000, value: 25, color: [0.96, 0.76, 0.19], category: "food",   unlockLevel: 2 },
+    lechugas:   { name: "Lechugas",   icon: "🥬", cost: 8,  growMs: 25000, value: 22, color: [0.35, 0.68, 0.28], category: "food",   unlockLevel: 2 },
+    tomates:    { name: "Tomates",    icon: "🍅", cost: 12, growMs: 40000, value: 30, color: [0.88, 0.22, 0.16], category: "food",   unlockLevel: 3 },
+    papas:      { name: "Papas",      icon: "🥔", cost: 10, growMs: 45000, value: 28, color: [0.66, 0.48, 0.27], category: "food",   unlockLevel: 3 },
+    algodon:    { name: "Algodón",    icon: "🌱", cost: 16, growMs: 60000, value: 48, color: [0.90, 0.93, 0.86], category: "food",   unlockLevel: 4 },
+    rosas:      { name: "Rosas",      icon: "🌹", cost: 15, growMs: 40000, value: 45, color: [0.91, 0.20, 0.36], category: "flower", unlockLevel: 1 },
+    margaritas: { name: "Margaritas", icon: "🌼", cost: 10, growMs: 25000, value: 30, color: [0.99, 0.96, 0.82], category: "flower", unlockLevel: 1 },
+    claveles:   { name: "Claveles",   icon: "🌺", cost: 12, growMs: 35000, value: 36, color: [0.95, 0.32, 0.55], category: "flower", unlockLevel: 2 },
+    tulipanes:  { name: "Tulipanes",  icon: "🌷", cost: 14, growMs: 50000, value: 42, color: [0.97, 0.45, 0.64], category: "flower", unlockLevel: 3 },
+    girasoles:  { name: "Girasoles",  icon: "🌻", cost: 16, growMs: 70000, value: 50, color: [0.99, 0.82, 0.14], category: "flower", unlockLevel: 4 },
+    amapolas:   { name: "Amapolas",   icon: "🏵️", cost: 13, growMs: 50000, value: 39, color: [0.94, 0.24, 0.18], category: "flower", unlockLevel: 4 },
+    lavanda:    { name: "Lavanda",    icon: "🪻", cost: 18, growMs: 80000, value: 58, color: [0.62, 0.42, 0.88], category: "flower", unlockLevel: 5 },
+    lirios:     { name: "Lirios",     icon: "🪷", cost: 20, growMs: 90000, value: 65, color: [0.98, 0.72, 0.82], category: "flower", unlockLevel: 5 },
+    orquideas:  { name: "Orquídeas",  icon: "🌸", cost: 22, growMs: 100000, value: 72, color: [0.96, 0.52, 0.86], category: "flower", unlockLevel: 6 }
   };
 
   const ANIMAL_UNLOCK_LEVEL = { hen: 1, sheep: 2, cow: 3 };

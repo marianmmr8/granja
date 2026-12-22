@@ -76,9 +76,9 @@ El lenguaje principal es **JavaScript**. El juego no usa ningún motor ni framew
 
 ### Primeros pasos
 
-1. Acércate a una parcela vacía, elige una semilla y espera unos segundos.
+1. Acércate a una parcela vacía, elige una semilla y espera a que crezca (entre 15 segundos y algo más de minuto y medio).
 2. Recoge la cosecha: se guarda en el granero.
-3. Véndela en el puesto o úsala para un pedido, que paga más.
+3. Decide qué hacer con ella: venderla en el mercado, guardarla para un pedido o fabricar algo con ella.
 4. Compra gallinas y dales de comer: empiezas con 6 sacos de pienso. Para hacer más, entra en el molino.
 5. Entra en **👤 Perfiles** para guardar la partida en la nube, con Google o con tu correo.
 
@@ -90,7 +90,7 @@ La primera vez aparece un tutorial breve. Puedes repetirlo con **❓ Cómo jugar
 
 ## ⭐ Niveles y desbloqueos
 
-Casi todo lo que haces da **experiencia (XP)**. Para pasar al siguiente nivel necesitas **tu nivel actual × 120 XP**: 120 XP para llegar al nivel 2, 240 más para el 3, 360 más para el 4, y así sin límite.
+Casi todo lo que haces da **experiencia (XP)**. Cada nivel cuesta más que el anterior: 120 XP para llegar al nivel 2, 280 más para el 3, 520 más para el 4, 840 más para el 5 y 1.240 más para el 6, y así sin límite.
 
 **Cada subida de nivel regala** 5 Billetes, 3 picos y dinero: el nuevo nivel × 250 € (500 € al llegar al nivel 2, 750 € al 3...).
 
@@ -128,26 +128,26 @@ Desde el nivel 6 ya está todo disponible. Seguir subiendo da recompensas cada v
 
 ### 🥕 Cultivos y flores
 
-Hay **16 cultivos**: 7 de huerto y 9 flores. Los más caros tardan un poco más, pero dejan más beneficio.
+Hay **16 cultivos**: 7 de huerto y 9 flores. Los rápidos dan dinero antes, pero llenan el granero; los lentos valen más por cada hueco que ocupan.
 
 | Cultivo | Nivel | Semilla | Crece en | Se vende por |
 |---|:---:|---:|---:|---:|
-| 🥕 Verduras | 1 | 5 € | 4 s | 15 € |
-| 🌾 Cereales | 1 | 8 € | 6 s | 20 € |
-| 🌼 Margaritas | 1 | 10 € | 5,5 s | 30 € |
-| 🌹 Rosas | 1 | 15 € | 8 s | 45 € |
-| 🥬 Lechugas | 2 | 8 € | 5 s | 22 € |
-| 🌽 Maíz | 2 | 10 € | 7 s | 25 € |
-| 🌺 Claveles | 2 | 12 € | 6,5 s | 36 € |
-| 🥔 Papas | 3 | 10 € | 7 s | 28 € |
-| 🍅 Tomates | 3 | 12 € | 6,5 s | 30 € |
-| 🌷 Tulipanes | 3 | 14 € | 7 s | 42 € |
-| 🏵️ Amapolas | 4 | 13 € | 6,5 s | 39 € |
-| 🌱 Algodón | 4 | 16 € | 8,5 s | 48 € |
-| 🌻 Girasoles | 4 | 16 € | 8,5 s | 50 € |
-| 🪻 Lavanda | 5 | 18 € | 9 s | 58 € |
-| 🪷 Lirios | 5 | 20 € | 9 s | 65 € |
-| 🌸 Orquídeas | 6 | 22 € | 9,5 s | 72 € |
+| 🥕 Verduras | 1 | 5 € | 15 s | 15 € |
+| 🌾 Cereales | 1 | 8 € | 20 s | 20 € |
+| 🌼 Margaritas | 1 | 10 € | 25 s | 30 € |
+| 🌹 Rosas | 1 | 15 € | 40 s | 45 € |
+| 🥬 Lechugas | 2 | 8 € | 25 s | 22 € |
+| 🌽 Maíz | 2 | 10 € | 30 s | 25 € |
+| 🌺 Claveles | 2 | 12 € | 35 s | 36 € |
+| 🥔 Papas | 3 | 10 € | 45 s | 28 € |
+| 🍅 Tomates | 3 | 12 € | 40 s | 30 € |
+| 🌷 Tulipanes | 3 | 14 € | 50 s | 42 € |
+| 🏵️ Amapolas | 4 | 13 € | 50 s | 39 € |
+| 🌱 Algodón | 4 | 16 € | 1 min | 48 € |
+| 🌻 Girasoles | 4 | 16 € | 1 min 10 s | 50 € |
+| 🪻 Lavanda | 5 | 18 € | 1 min 20 s | 58 € |
+| 🪷 Lirios | 5 | 20 € | 1 min 30 s | 65 € |
+| 🌸 Orquídeas | 6 | 22 € | 1 min 40 s | 72 € |
 
 La primera parcela que compras cuesta 50 €, y cada una de las siguientes, 50 € más que la anterior. Las 24 primeras rodean la avenida; las demás van al campo del sur y a los huecos libres del valle.
 
@@ -155,13 +155,13 @@ La primera parcela que compras cuesta 50 €, y cada una de las siguientes, 50 �
 
 | Animal | Nivel | Precio | Produce | Cada | Valor | Su pienso (6 sacos) |
 |---|:---:|---:|---|---:|---:|---|
-| 🐔 Gallina | 1 | 30 € | 1 huevo | 8 s | 20 € | 2 cereales y 1 verdura |
-| 🐑 Oveja | 2 | 130 € | 1 vellón de lana | 10 s | 32 € | 2 cereales y 1 lechuga |
-| 🐄 Vaca | 3 | 180 € | 1 litro de leche | 10 s | 28 € | 2 maíz y 1 cereal |
+| 🐔 Gallina | 1 | 30 € | 1 huevo | 20 s | 20 € | 2 cereales y 1 verdura |
+| 🐑 Oveja | 2 | 130 € | 1 vellón de lana | 30 s | 32 € | 2 cereales y 1 lechuga |
+| 🐄 Vaca | 3 | 180 € | 1 litro de leche | 40 s | 28 € | 2 maíz y 1 cereal |
 
 Los animales **solo producen si comen**, como en *Township*:
 
-1. Fabrica sacos en el **🌾 molino de pienso** con tus cosechas (6 segundos por tanda, hasta 3 en cola).
+1. Fabrica sacos en el **🌾 molino de pienso** con tus cosechas (15 segundos por tanda).
 2. Entra en el corral y da de comer: cada saco alimenta a un animal.
 3. Cuando termina de comer, deja su producto. Recógelo y volverá a tener hambre.
 
@@ -171,13 +171,23 @@ Los animales están vivos: caminan por su corral, se paran a pastar, mueven la c
 
 ### 🧺 Granero
 
-Guarda todo lo que recoges. Empieza con **150 espacios** y se amplía de 30 en 30 con ladrillos, cristales y herramientas. Si está lleno, no puedes recoger más.
+Guarda todo lo que recoges. Empieza con **150 espacios** y se amplía de 30 en 30 con ladrillos, cristales y herramientas, o de 50 en 50 con dinero: 50.000 € la primera vez, 100.000 € la segunda, 150.000 € la tercera... Si está lleno, no puedes recoger más.
+
+### 💰 Mercado: vender con cabeza
+
+Al tocar el mercado eliges **qué vender y qué guardar**: una unidad, todo lo de un producto, solo lo que te sobra (sin tocar lo que piden los vecinos y el tren) o todo.
+
+**Los precios cambian cada 4 minutos:** unos productos se pagan un **50 % más** (📈) y otros un **30 % menos** (📉). Son dos de cada en cuanto tienes 8 productos disponibles; al principio, uno de cada.
+
+Ahí está la estrategia: el granero es limitado, así que hay que elegir entre vender ya, esperar a un precio mejor, atender un pedido o fabricar. Cada receta indica cuánto ganas, cuánto valdrían sus ingredientes sin fabricar y cuántos huecos libera. Lo fabricado pasa al mostrador y no ocupa granero.
 
 ### 🏘️ Tiendas: fabricar y vender
 
 Cada tienda transforma tus productos en artículos que valen más: la mayoría de los encargos pagan **un 80 % más** que sus ingredientes por separado. Las recetas de mayor nivel añaden un 8 % por cada nivel de desbloqueo.
 
-**Al pulsar una tienda entras en ella.** Dentro ves primero lo que puedes fabricar con lo que hay en tu granero y, después, qué ingredientes te faltan para lo demás. Pulsa una receta para prepararla (hasta 3 en cola); al terminar aparece en el mostrador, donde puedes venderla o guardarla para un pedido.
+**Al pulsar una tienda entras en ella.** Dentro ves primero lo que puedes fabricar con lo que hay en tu granero y, después, qué ingredientes te faltan para lo demás. Pulsa una receta para prepararla; al terminar aparece en el mostrador, donde puedes venderla o guardarla para un pedido.
+
+**Casillas de producción:** cada tienda y el molino pueden tener 3 productos en cola. Ganas una casilla más por cada 40 habitantes (4 viviendas), hasta un máximo de 8 gratis. Si necesitas más, cada tienda te vende casillas: la primera cuesta 5.000 € y cada una dobla el precio de la anterior.
 
 ![El interior de la panadería](assets/interior-panaderia.jpg)
 
@@ -185,19 +195,19 @@ Cada edificio tiene su propia forma y un letrero con su logotipo: una tarta en l
 
 | Tienda | Qué fabrica | Tiempo |
 |---|---|---:|
-| 🥖 Panadería | Pan y tartas con cereales, maíz, huevos y leche | 12 s |
-| 🍲 Restaurante | Tortillas, ensaladas, hamburguesas y estofados | 15 s |
-| 🧵 Tienda de ropa | Abrigos, mantas y bufandas de lana y algodón | 10 s |
-| 💐 Floristería | Ramos que combinan varias flores | 8 s |
-| 🍔 Hamburguesería | Menús especiales (hay que construirla) | 14 s |
-| 🏨 Hotel Rural | Desayunos y suites florales (hay que construirlo) | 16 s |
-| 🚁 Helipuerto | Exportaciones que pagan **2,5 veces** su valor (hay que construirlo) | 18 s |
+| 🥖 Panadería | Pan y tartas con cereales, maíz, huevos y leche | 32 s |
+| 🍲 Restaurante | Tortillas, ensaladas, hamburguesas y estofados | 35 s |
+| 🧵 Tienda de ropa | Abrigos, mantas y bufandas de lana y algodón | 30 s |
+| 💐 Floristería | Ramos que combinan varias flores | 28 s |
+| 🍔 Hamburguesería | Menús especiales (hay que construirla) | 34 s |
+| 🏨 Hotel Rural | Desayunos y suites florales (hay que construirlo) | 36 s |
+| 🚁 Helipuerto | Exportaciones que pagan **2,5 veces** su valor (hay que construirlo) | 38 s |
 
 ![Tablón de pedidos y tiendas del pueblo](assets/pedidos-y-tiendas.png)
 
 ### 📋 Pedidos de los vecinos
 
-Hay **3 pedidos** a la vez, cada uno con **60 segundos** de límite, y pagan **un 50 % más** que la venta directa. Desde el nivel 2 pueden pedir artículos fabricados y, desde el nivel 3, tres productos distintos con un premio extra del 15 %. Solo piden cosas que ya puedes producir en tu nivel.
+Hay **3 pedidos** a la vez, cada uno con **3 minutos** de límite (**5 minutos** si piden algo fabricado), y pagan **un 50 % más** que la venta directa. Desde el nivel 2 pueden pedir artículos fabricados y, desde el nivel 3, tres productos distintos con un premio extra del 15 %. Solo piden cosas que ya puedes producir en tu nivel.
 
 ### 🏗️ Edificios y zonas
 
@@ -220,7 +230,7 @@ Hay **3 pedidos** a la vez, cada uno con **60 segundos** de límite, y pagan **u
 - **Tren:** pide 2 productos y vuelve en 15 a 22 segundos con ladrillos, cristales, herramientas y picos. Se puede acelerar con 2 Billetes.
 - **Avión:** pide 3 productos y paga al instante entre 2,2 y 3 veces su valor, además de Billetes y materiales.
 
-Son la forma principal de conseguir materiales de construcción.
+Son la forma barata de conseguir materiales de construcción. Si tienes prisa, puedes comprarlos: 600 € cada ladrillo, 800 € cada cristal y 1.000 € cada herramienta. Al construir, si te falta alguno, el precio ya lo incluye.
 
 ### ⛏️ Mina y fundición
 
@@ -245,8 +255,8 @@ Al completar una misión aparece otra igual con un objetivo un 80 % mayor.
 
 ### 🚜 Mejoras y automatización
 
-- **💧 Regador automático (150 €):** los cultivos crecen el doble de rápido.
-- **🚜 Tractor Dorado (1.000 €):** cosecha y siembra solo, y duplica lo que pagan las ventas, los encargos y los pedidos.
+- **💧 Regador automático (2.500 €):** los cultivos crecen el doble de rápido.
+- **🚜 Tractor Dorado (15.000 €):** cosecha y siembra solo, y duplica lo que pagan las ventas, los encargos y los pedidos.
 
 ### ⚡ Eventos y recompensas
 
