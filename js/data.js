@@ -60,6 +60,11 @@
 
   const TOWN_BUILDINGS = {
     library: { name: "Biblioteca",     cost: 3000,  x: 52, z: -8.5, icon: "📚", unlockLevel: 2, materials: { bricks: 3, glass: 2, tools: 0 } },
+    townhall: { name: "Ayuntamiento",  cost: 6000,  x: 15, z: 24, icon: "🏛️", unlockLevel: 2, materials: { bricks: 4, glass: 2, tools: 2 } },
+    school:  { name: "Colegio",        cost: 5000,  x: 29, z: 32, icon: "🏫", unlockLevel: 2, materials: { bricks: 4, glass: 2, tools: 1 } },
+    hospital: { name: "Hospital",      cost: 9000,  x: 40.5, z: 32, icon: "🏥", unlockLevel: 3, materials: { bricks: 5, glass: 4, tools: 2 } },
+    fire:    { name: "Parque de bomberos", cost: 8000, x: 52, z: 32, icon: "🚒", unlockLevel: 3, materials: { bricks: 5, glass: 2, tools: 3 } },
+    cinema:  { name: "Cine",           cost: 12000, x: 15, z: 32, icon: "🎬", unlockLevel: 4, materials: { bricks: 6, glass: 5, tools: 3 } },
     burger:  { name: "Hamburguesería", cost: 4500,  x: 29, z: 23, icon: "🍔", unlockLevel: 3, materials: { bricks: 4, glass: 3, tools: 1 } },
     hotel:   { name: "Hotel Rural",    cost: 7000,  x: 40.5, z: 23, icon: "🏨", unlockLevel: 4, materials: { bricks: 6, glass: 5, tools: 2 } },
     helipad: { name: "Helipuerto",     cost: 10000, x: 52, z: 8.5, icon: "🚁", unlockLevel: 5, materials: { bricks: 8, glass: 6, tools: 4 } }

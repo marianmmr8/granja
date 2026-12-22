@@ -269,6 +269,9 @@
     MISSION_DEFS,
     ORDER_CUSTOMERS
   } = window.GranjaData;
+  const { mountainRange, mountainPines, headParts, bodyParts, poseParts, KEEPERS, CUSTOMERS } = window.GranjaModels;
+  const { CIVIC, createCity } = window.GranjaCity;
+  const isCivic = kind => CIVIC.includes(kind);
   const { writeModelMatrix, computeViewProjection } = window.GranjaMath3D;
 
   const BUSINESS_PRODUCTION_MS = {
@@ -506,36 +509,25 @@
   let camPanZ = 0;
   let floatingDockActive = false;
   let pointerDownOnStage = false;
-  let soundEnabled = true;
-  let audioCtx = null;
+  const playSfx = type => window.GranjaSound.play(type);
 
-  function playSfx(type) {
-    if (!soundEnabled || typeof window === "undefined") return;
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === "suspended") audioCtx.resume();
-      const now = audioCtx.currentTime;
-      const playTone = (freq, dur, delay = 0, wave = "sine", vol = 0.06) => {
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = wave;
-        osc.frequency.setValueAtTime(freq, now + delay);
-        gain.gain.setValueAtTime(vol, now + delay);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now + delay);
-        osc.stop(now + delay + dur);
-      };
-      if (type === "coin") { playTone(880, 0.1, 0); playTone(1320, 0.16, 0.08); }
-      else if (type === "harvest") { playTone(520, 0.08, 0, "triangle", 0.05); playTone(680, 0.09, 0.05, "triangle", 0.04); }
-      else if (type === "train") { playTone(320, 0.25, 0, "sawtooth", 0.04); playTone(260, 0.3, 0.26, "sawtooth", 0.04); }
-      else if (type === "levelup") { playTone(523, 0.12, 0); playTone(659, 0.12, 0.1); playTone(784, 0.14, 0.2); playTone(1046, 0.24, 0.32); }
-      else if (type === "dig") { playTone(190, 0.07, 0, "square", 0.04); }
-    } catch (e) { }
-  }
+  // Lo que los edificios públicos (js/city.js) necesitan del resto del juego
+  const city = createCity({
+    state: () => state,
+    node: (...args) => makeNode(...args), action: (...args) => makeAction(...args),
+    euro: amount => euro(amount), bonus: amount => withBonuses(amount), earn: amount => earnMoney(amount), addXp: points => addXp(points),
+    icon: key => RESOURCE_ICONS[key], name: (key, qty) => ingredientName(key, qty), value: key => RESOURCE_VALUES[key],
+    unlocked: key => isIngredientUnlocked(key), population: () => state.township.houses * 10,
+    have: key => state.inventory[key] || 0,
+    take: items => Object.entries(items).forEach(([key, qty]) => { state.inventory[key] = Math.max(0, state.inventory[key] - qty); }),
+    announce: text => announce(text), sfx: type => playSfx(type), fx: text => spawnHarvestFx(interiorFxX(), 30, text),
+    changed: () => {
+      updateHud();
+      updateInteractionUI();
+      saveGame();
+    }
+  });
+  const emptyBuildings = () => Object.fromEntries(Object.keys(TOWN_BUILDINGS).map(key => [key, false]));
 
   function createMissionsState() {
     return {
@@ -569,7 +561,8 @@
     totalEarned: 0,
     nextMilestone: MILESTONE_STEP,
     goldenSeeds: 0,
-    buildings: { library: false, burger: false, hotel: false, helipad: false },
+    buildings: emptyBuildings(),
+    city: city.fresh(),
     unlockedZones: { river: false, mountain: false, district: false },
     township: createTownshipState(),
     missions: createMissionsState(),
@@ -733,7 +726,7 @@
   // Avanza a los animales que están comiendo y devuelve cuántos productos nuevos hay.
   function advanceAnimals(animal, elapsed) {
     const { timers, stock, ms } = ANIMALS[animal];
-    const pending = state[timers].map(timer => timer + elapsed);
+    const pending = state[timers].map(timer => timer + elapsed * city.boost("animals"));
     state[timers] = pending.filter(timer => timer < ms);
     const produced = pending.length - state[timers].length;
     state[stock] += produced;
@@ -1146,13 +1139,9 @@
       state.watering = Boolean(saved.watering);
       state.tractor = Boolean(saved.tractor);
       if (saved.buildings && typeof saved.buildings === "object") {
-        state.buildings = {
-          library: Boolean(saved.buildings.library),
-          burger: Boolean(saved.buildings.burger),
-          hotel: Boolean(saved.buildings.hotel),
-          helipad: Boolean(saved.buildings.helipad)
-        };
+        Object.keys(state.buildings).forEach(key => { state.buildings[key] = Boolean(saved.buildings[key]); });
       }
+      state.city = city.restore(saved.city);
       restoreLayout(saved.layout);
       if (saved.unlockedZones && typeof saved.unlockedZones === "object") {
         state.unlockedZones = {
@@ -1241,6 +1230,7 @@
       tractor: state.tractor,
       tractorVehicle: state.tractorVehicle,
       buildings: state.buildings,
+      city: state.city,
       unlockedZones: state.unlockedZones,
       layout: serializeLayout(),
       township: state.township,
@@ -1429,7 +1419,7 @@
   }
 
   const cropGrowMs = key => CROPS[key].growMs / ((state.watering ? 2 : 1) *
-    (activeEvent && activeEvent.kind === "rain" ? 2 : 1) * (1 + state.township.ingots * 0.15));
+    (activeEvent && activeEvent.kind === "rain" ? 2 : 1) * city.boost("crops") * (1 + state.township.ingots * 0.15));
   const formatSeconds = ms => {
     const seconds = Math.max(1, Math.round(ms / 1000));
     return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ""}`;
@@ -1582,6 +1572,7 @@
     setBuildingBtn(elements.buyLibrary, state.buildings.library, TOWN_BUILDINGS.library, "Construida");
     setBuildingBtn(elements.buyBurger, state.buildings.burger, TOWN_BUILDINGS.burger, "Construida");
     setBuildingBtn(elements.buyHotel, state.buildings.hotel, TOWN_BUILDINGS.hotel, "Construido");
+    CIVIC.filter(key => key !== "library").forEach(key => setBuildingBtn(document.getElementById(`buy-${key}`), state.buildings[key], TOWN_BUILDINGS[key], "Construido"));
     setBuildingBtn(elements.buyHelipad, state.buildings.helipad, TOWN_BUILDINGS.helipad, "Construido");
     const uRiver = document.getElementById("unlock-river");
     const uMountain = document.getElementById("unlock-mountain");
@@ -1628,7 +1619,7 @@
     const libraryMult = state.buildings.library ? 1.3 : 1;
     const houseMult = 1 + Math.max(0, state.township.houses - 1) * 0.1;
     const zoneMult = 1 + (state.unlockedZones.river ? 0.15 : 0) + (state.unlockedZones.mountain ? 0.2 : 0) + (state.unlockedZones.district ? 0.25 : 0);
-    return Math.floor(amount * prestigeMult * eventMult * libraryMult * houseMult * zoneMult);
+    return Math.floor(amount * prestigeMult * eventMult * libraryMult * houseMult * zoneMult * city.boost("trade"));
   }
 
   function earnMoney(amount) {
@@ -1701,7 +1692,8 @@
     state.businesses = createBusinessState();
     state.watering = false;
     state.tractor = false; state.tractorVehicle = null;
-    state.buildings = { library: false, burger: false, hotel: false, helipad: false };
+    state.buildings = emptyBuildings();
+    state.city = city.fresh();
     state.unlockedZones = { river: false, mountain: false, district: false };
     state.township = createTownshipState();
     updateHud();
@@ -1927,7 +1919,7 @@
 
   function findNearbyConstructedShop() {
     let best = null;
-    ["burger", "hotel", "helipad"].forEach(key => {
+    ["burger", "hotel", "helipad", ...CIVIC].forEach(key => {
       if (!state.buildings[key]) return;
       const b = TOWN_BUILDINGS[key];
       const d = Math.hypot(state.player.x - (b.x - 2.6), state.player.z - b.z);
@@ -2131,6 +2123,11 @@
       description = `${animalSummary(animal)}.`;
       action = ready > 0 ? "Recoger" : hungry > 0 && feed > 0 ? "Dar de comer" : "Entrar";
       enabled = true;
+    } else if (nearbyTarget && isCivic(nearbyTarget.kind)) {
+      title = interiorTitle(nearbyTarget.kind);
+      description = city.summary(nearbyTarget.kind);
+      action = "Entrar";
+      enabled = true;
     } else if (nearbyTarget && interiorForTarget(nearbyTarget.kind)) {
       const kind = nearbyTarget.kind;
       const craftable = craftableRecipes(kind).length;
@@ -2198,7 +2195,7 @@
         bestDistance = distance;
       }
     });
-    ["burger", "hotel", "helipad"].forEach(kind => {
+    ["burger", "hotel", "helipad", ...CIVIC].forEach(kind => {
       if (!state.buildings[kind]) return;
       const b = TOWN_BUILDINGS[kind];
       const distance = distanceTo(b.x - 2.6, b.z);
@@ -2497,7 +2494,9 @@
       varying vec2 vScale;
       varying vec3 vShadow;
       varying float vDist;
+      varying float vAo;
       void main() {
+        vAo = length(aNormal);
         vec4 worldPos = uModel * vec4(aPosition, 1.0);
         gl_Position = uViewProjection * worldPos;
         vec3 scale2 = vec3(dot(uModel[0], uModel[0]), dot(uModel[1], uModel[1]), dot(uModel[2], uModel[2]));
@@ -2531,6 +2530,7 @@
       varying vec2 vScale;
       varying vec3 vShadow;
       varying float vDist;
+      varying float vAo;
       const vec3 SUN = vec3(${LIGHT_DIR.map(n => n.toFixed(5)).join(", ")});
 
       float hash(vec2 p) {
@@ -2588,7 +2588,7 @@
           vec2 corner = max(abs(vLocal.xy) - 0.36, 0.0);
           if (length(corner) > 0.141) discard;
           vec2 uv = vec2(vLocal.x * (normal.z < -0.5 ? -1.0 : 1.0), vLocal.y) + 0.5;
-          vec3 art = texture2D(uSignMap, (uSign.xy + clamp(uv, 0.01, 0.99)) * 0.25).rgb;
+          vec3 art = texture2D(uSignMap, (uSign.xy + clamp(uv, 0.01, 0.99)) * 0.2).rgb;
           float sunFace = 0.78 + 0.3 * max(dot(normal, SUN), 0.0) * (normal.y > 0.5 ? 1.0 : shade);
           lit = mix(art * sunFace * uLightTint, art, uSign.z);
         } else if (uMaterial > 1.5 && uMaterial < 3.5) {
@@ -2650,12 +2650,31 @@
             float grain = noise(p * 1.4) * 0.6 + noise(p * 6.0) * 0.4 * (1.0 - far);
             base *= 0.88 + grain * 0.24;
           } else if (uMaterial > 3.5) {
-            float n = noise(vWorld.xy * 0.55 + vWorld.z * 0.37);
-            float h = vLocal.y;
-            vec3 rock = base * (0.82 + 0.36 * n);
-            vec3 meadow = vec3(0.33, 0.53, 0.29) * (0.88 + 0.24 * n);
-            base = mix(meadow, rock, smoothstep(0.1, 0.34, h + (n - 0.5) * 0.16));
-            base = mix(base, vec3(0.96, 0.98, 1.0), smoothstep(0.56, 0.62, h + (n - 0.5) * 0.2 + normal.y * 0.06));
+            // Montaña: roca agrietada en lo empinado, pradera y bosque abajo, nieve donde se posa
+            float flatness = normal.y;
+            float h = vWorld.y;
+            float near = 1.0 - smoothstep(55.0, 130.0, vDist);
+            float across = vWorld.x * 0.86 - vWorld.z * 0.5;
+            // Altura siguiendo la ladera: evita que la textura se estire donde hay poca pendiente
+            float up = h - (vWorld.x * 0.5 + vWorld.z * 0.86) * 0.62;
+            float broad = noise(p * 0.13);
+            float crack = noise(vec2(across * 1.05, up * 0.6 + broad * 3.0));
+            float layer = noise(vec2(across * 0.3, up * 1.3 + broad * 4.0));
+            float grit = noise(vec2(across * 3.6, up * 3.2));
+            float steep = 1.0 - smoothstep(0.62, 0.84, flatness + (grit - 0.5) * 0.1);
+            normal = normalize(normal + vec3(crack - 0.5, (layer - 0.5) * 0.7, grit - 0.5) * (0.15 + 0.6 * steep) * (0.35 + 0.65 * near));
+            vec3 rock = mix(vec3(0.56, 0.56, 0.58), vec3(0.7, 0.65, 0.58), broad * 0.7 + layer * 0.3);
+            rock *= 0.8 + 0.28 * layer + 0.24 * (grit - 0.5);
+            rock *= 1.0 - 0.26 * smoothstep(0.42, 0.12, crack);
+            float turf = crack * 0.45 + grit * 0.55;
+            vec3 meadow = mix(vec3(0.29, 0.5, 0.22), vec3(0.45, 0.58, 0.27), turf);
+            meadow = mix(meadow, vec3(0.5, 0.5, 0.36), smoothstep(4.0, 10.0, h + turf * 3.0) * 0.75);
+            float green = (1.0 - steep) * (1.0 - smoothstep(7.5, 12.0, h + (broad - 0.5) * 6.0));
+            base = mix(rock, meadow, max(green, 1.0 - smoothstep(0.2, 1.6, h + (grit - 0.5))));
+            float cold = smoothstep(8.5, 14.5, h + (broad - 0.5) * 7.0 + (grit - 0.5) * 2.0);
+            float hold = smoothstep(0.4, 0.62, flatness + (crack - 0.5) * 0.24 + smoothstep(14.0, 24.0, h) * 0.2);
+            base = mix(base, vec3(0.93, 0.96, 1.0), cold * hold);
+            base *= vAo;
           } else if (uMaterial > 0.5) {
             float broad = noise(p * 0.11) * 0.6 + noise(p * 0.37 + 11.0) * 0.4;
             float blades = noise(p * vec2(5.5, 3.6)) * 0.6 + noise(p * vec2(13.0, 8.0)) * 0.4;
@@ -2720,8 +2739,8 @@
     meshes = {
       box: createBoxMesh(),
       sphere: createSphereMesh(12, 16),
+      bead: createSphereMesh(6, 9),
       cone: createConeMesh(6),
-      mountains: [1, 2, 3].map(createMountainMesh),
       hipRoof: createRoofMesh(0.24),
       gableRoof: createRoofMesh(0.5),
       pyramid: createRoofMesh(0),
@@ -2730,6 +2749,14 @@
       wheel: createCylinderMesh(22, true)
     };
     meshes.scenery = createScenery();
+    const range = mountainRange(LIGHT_DIR);
+    meshes.range = createMesh(range.vertices, range.normals, range.indices);
+    meshes.range.source = null;
+    const pines = mountainPines(260);
+    meshes.rangePines = [
+      { color: [0.11, 0.33, 0.2], mesh: mergeParts(pines.map(([x, y, z, s]) => [meshes.pine, x, y + 0.95 * s, z, 1.75 * s, 1.7 * s, 1.75 * s, x])) },
+      { color: [0.16, 0.42, 0.24], mesh: mergeParts(pines.map(([x, y, z, s]) => [meshes.pine, x, y + 2.0 * s, z, 1.15 * s, 1.6 * s, 1.15 * s, z])) }
+    ];
     bakedModels.clear();
     signTexture = createSignTexture();
     initializeSky();
@@ -2966,48 +2993,6 @@
   }
 
   // Montaña de base circular (radio 0.5) y altura 1, con crestas irregulares.
-  function createMountainMesh(seed) {
-    const rings = 7;
-    const segments = 22;
-    const random = (a, b) => {
-      const value = Math.sin(a * 127.1 + b * 311.7 + seed * 74.7) * 43758.5453;
-      return value - Math.floor(value);
-    };
-    const point = (ring, segment) => {
-      const index = segment % segments;
-      const t = ring / rings;
-      if (ring === 0) return [0, 1, 0];
-      const angle = index * Math.PI * 2 / segments;
-      const ridge = Math.sin(angle * 5 + seed * 2) * 0.5 + (random(ring, index) - 0.5);
-      const radius = 0.5 * t * (1 + (random(index, ring + 9) - 0.5) * 0.18);
-      const height = ring === rings ? 0 : Math.pow(1 - t, 1.2) + ridge * 0.13 * Math.sin(t * Math.PI);
-      return [Math.cos(angle) * radius, Math.max(0, height), Math.sin(angle) * radius];
-    };
-    const vertices = [];
-    const normals = [];
-    const indices = [];
-    const addTriangle = (a, b, c) => {
-      const normal = normalize(cross(
-        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
-        [c[0] - a[0], c[1] - a[1], c[2] - a[2]]
-      ));
-      const start = vertices.length / 3;
-      vertices.push(...a, ...b, ...c);
-      normals.push(...normal, ...normal, ...normal);
-      indices.push(start, start + 1, start + 2);
-    };
-    for (let ring = 0; ring < rings; ring += 1) {
-      for (let segment = 0; segment < segments; segment += 1) {
-        const a = point(ring, segment);
-        const b = point(ring, segment + 1);
-        const c = point(ring + 1, segment);
-        const d = point(ring + 1, segment + 1);
-        if (ring > 0) addTriangle(a, b, c);
-        addTriangle(b, d, c);
-      }
-    }
-    return createMesh(vertices, normals, indices);
-  }
 
   // Tejado de base cuadrada; ridge es la mitad del largo de la cumbrera.
   function createRoofMesh(ridge) {
@@ -3245,8 +3230,12 @@
 
   let groundLift = 0;
 
+  // En el mapa, las bolitas (flores, ojos, frutos) se ven tan pequeñas que basta una esfera sencilla
+  const lighter = (mesh, sx, sy, sz) => (mesh === meshes.sphere && !interiorKind && Math.max(sx, sy, sz) < 0.36 ? meshes.bead : mesh);
+
   function drawMesh(mesh, x, y, z, sx, sy, sz, color, angle) {
     if (!gl || !mesh) return;
+    mesh = lighter(mesh, sx, sy, sz);
     if (recorder) {
       recorder.push({ part: [mesh, x, y, z, sx, sy, sz, angle || 0], color, material: currentMaterial, tall: y + sy * 0.5 > 0.14 });
       return;
@@ -3311,10 +3300,11 @@
     bakery: 0, restaurant: 1, clothing: 2, florist: 3,
     burger: 4, hotel: 5, library: 6, helipad: 7,
     hen: 8, cow: 9, sheep: 10, market: 11,
-    train: 12, mine: 13, mill: 14
+    train: 12, mine: 13, mill: 14,
+    school: 15, hospital: 16, fire: 17, townhall: 18, cinema: 19
   };
 
-  // Dibuja todos los letreros en una sola textura de 4 x 4 casillas.
+  // Dibuja todos los letreros en una sola textura de 5 x 5 casillas.
   function createSignTexture() {
     const size = window.matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
     const canvas = document.createElement("canvas");
@@ -3505,6 +3495,38 @@
         });
         ellipse(50, 35, 3.4, 6, "#e0a526");
       }],
+      school: ["COLEGIO", "#c2722a", () => {
+        shape("#2f5d43", [[18, 16], [82, 16], [82, 58], [18, 58]]);
+        ctx.strokeStyle = "#f4dcae"; ctx.lineWidth = 4; ctx.strokeRect(18, 16, 64, 42);
+        ctx.fillStyle = "#ffffff"; ctx.font = "900 21px 'Trebuchet MS', Arial"; ctx.textAlign = "center"; ctx.fillText("ABC", 50, 44);
+        ellipse(70, 62, 8, 8, "#e23d3d"); line("#4d8a3a", 2.4, [[70, 55], [73, 49]]);
+        shape("#ffd23f", [[22, 62], [48, 62], [54, 65], [48, 68], [22, 68]]);
+      }],
+      hospital: ["HOSPITAL", "#2b7fae", () => {
+        ellipse(50, 41, 28, 28, "#ffffff");
+        rect(43, 21, 14, 40, "#e0383e");
+        rect(30, 34, 40, 14, "#e0383e");
+      }],
+      fire: ["BOMBEROS", "#a8231f", () => {
+        rect(16, 32, 68, 24, "#ef4136"); rect(62, 22, 22, 34, "#ef4136"); rect(67, 26, 13, 12, "#d9f1ff");
+        rect(16, 44, 68, 4, "#fff3d6"); line("#f2f2f2", 3, [[18, 26], [58, 26]]); line("#f2f2f2", 3, [[18, 20], [58, 20]]);
+        [24, 34, 44, 54].forEach(x => line("#f2f2f2", 2.4, [[x, 20], [x, 26]]));
+        rect(70, 16, 8, 6, "#58b7ff");
+        [30, 70].forEach(x => { ellipse(x, 58, 9, 9, "#23262d"); ellipse(x, 58, 4, 4, "#d5dade"); });
+      }],
+      townhall: ["AYUNTAMIENTO", "#5a3f86", () => {
+        shape("#ffe9b8", [[50, 12], [82, 32], [18, 32]]);
+        rect(20, 34, 60, 5, "#ffe9b8");
+        [24, 37, 56, 69].forEach(x => rect(x, 40, 7, 20, "#fff8e6"));
+        rect(18, 61, 64, 7, "#ffe9b8");
+        ellipse(50, 25, 4.4, 4.4, "#5a3f86");
+      }],
+      cinema: ["CINE", "#23233a", () => {
+        rect(20, 34, 60, 34, "#f7f3ea");
+        ctx.save(); ctx.translate(20, 32); ctx.rotate(-0.16); rect(0, -11, 61, 11, "#f7f3ea");
+        [4, 20, 36, 52].forEach(x => shape("#23233a", [[x, -11], [x + 8, -11], [x + 3, 0], [x - 5, 0]])); ctx.restore();
+        shape("#e23d3d", [[43, 40], [43, 62], [62, 51]]);
+      }],
       mine: ["MINA", "#4b4038", () => {
         line("#c08a4e", 6, [[34, 68], [62, 26]]);
         ctx.strokeStyle = "#dfe5ea";
@@ -3516,11 +3538,11 @@
         shape("#6fd3ef", [[18, 58], [25, 50], [32, 57], [25, 70]]);
       }]
     };
-    const cell = size / 4;
+    const cell = size / 5;
     Object.entries(signs).forEach(([key, [name, color, drawLogo]]) => {
       const index = SIGN_CELLS[key];
       ctx.save();
-      ctx.translate((index % 4) * cell, Math.floor(index / 4) * cell);
+      ctx.translate((index % 5) * cell, Math.floor(index / 5) * cell);
       ctx.scale(cell / 100, cell / 100);
       rect(0, 0, 100, 100, "#fff3d6");
       ctx.fillStyle = color;
@@ -3565,7 +3587,7 @@
       drawSphere(x, y + size / 2 + 0.06, z, 0.18, 0.18, 0.18, [0.96, 0.8, 0.35]);
     }
     setMaterial(MAT.sign);
-    gl.uniform3f(locations.sign, index % 4, 3 - Math.floor(index / 4), nightLights ? 0.85 : 0);
+    gl.uniform3f(locations.sign, index % 5, 4 - Math.floor(index / 5), nightLights ? 0.85 : 0);
     drawBox(x + Math.sin(angle) * 0.09, y, z + Math.cos(angle) * 0.09, size, size, 0.1, [1, 1, 1], angle);
     setMaterial(MAT.plain);
   }
@@ -3596,7 +3618,7 @@
       m[13] = ly * scale;
       m[14] = z + (-lx * sy + lz * cy) * scale;
       m[15] = 1;
-      drawModel(mesh, m, color, true);
+      drawModel(lighter(mesh, wx, wh, wz), m, color, true);
     };
     const limb = (x0, y0, x1, y1, lz, width, color) => {
       const dx = x1 - x0;
@@ -4055,18 +4077,38 @@
     }
   }
 
-  function drawShopkeeper(x, z, shirtColor, hatColor, now, phase) {
+  // Añade al modelo que se está preparando las piezas esculpidas en js/models.js.
+  const buildFigure = parts => parts.forEach(({ geometry, color, y = 0 }) => drawMesh({ source: geometry }, 0, y, 0, 1, 1, 1, color));
+
+  function drawShopkeeper(x, z, kind, now, phase) {
     if (!onScreen(x, z)) return;
-    // El saludo se dibuja con cinco posturas ya preparadas
-    const wave = Math.round(Math.max(0, Math.sin(now / 260 + phase)) * 4) / 4;
-    groundLift = Math.sin(now / 320 + phase) * 0.02;
-    drawBaked(`keeper-${shirtColor}-${hatColor}-${wave}`, x, z, () => drawPerson(0, 0, 0, {
-      shirt: shirtColor,
-      pants: [0.22, 0.28, 0.38],
-      hair: [0.36, 0.23, 0.15],
-      hat: hatColor,
-      apron: [0.98, 0.97, 0.93]
-    }, 0, wave * 0.14), -Math.PI / 2 + 0.55);
+    // Cada pocos segundos saluda a quien pasa
+    const cycle = (now / 1000 + phase * 2) % 6;
+    const frame = cycle < 2.4 ? Math.floor(cycle * 10) : 0;
+    const lite = { lite: true, rest: "stand" };
+    const angle = -Math.PI / 2 + 0.55 + Math.sin(now / 1900 + phase) * 0.08;
+    drawBaked(`keeper-${kind}`, x, z, () => buildFigure([...bodyParts(KEEPERS[kind], lite), ...headParts(KEEPERS[kind], lite)]), angle);
+    drawBaked(`keeper-arms-${kind}-${frame}`, x, z, () => buildFigure(poseParts(KEEPERS[kind], "greet", frame / 24, lite)), angle);
+  }
+
+  // Dependiente visto dentro de su tienda: respira, parpadea, mira alrededor, trabaja y saluda.
+  function drawKeeperInside(kind, now, busy) {
+    const look = KEEPERS[kind];
+    const x = 1 + Math.sin(now / 3400) * 0.1;
+    const size = 1.2;
+    const z = 0.85;
+    const angle = Math.sin(now / 3400) * 0.08;
+    const cycle = (now / 1000) % 9;
+    const greeting = !busy && cycle < 2.6;
+    const blink = now % 3900 < 130;
+    const frame = busy ? Math.floor(now / 55) % 24 : greeting ? Math.floor(cycle / 2.6 * 48) : 0;
+    const pose = busy ? "work" : "greet";
+    const gaze = busy ? Math.sin(now / 2100) * 0.12 : Math.sin(now / 1900) * 0.3 * (greeting ? 0.2 : 1);
+    // Se agranda desde la altura del mostrador, para que las manos sigan apoyadas
+    groundLift = 1.05 * (1 - size) + Math.sin(now / 900) * 0.004;
+    drawBaked(`inside-body-${kind}`, x, z, () => buildFigure(bodyParts(look)), angle, size);
+    drawBaked(`inside-head-${kind}-${blink}`, x, z, () => buildFigure(headParts(look, { blink })), angle + gaze, size);
+    drawBaked(`inside-arms-${kind}-${pose}-${frame}`, x, z, () => buildFigure(poseParts(look, pose, frame / (busy ? 24 : 48))), angle, size);
     groundLift = 0;
   }
 
@@ -4262,16 +4304,16 @@
 
   function drawTownShop(kind, now = 0) {
     const shop = CITY_SHOPS[kind];
-    const { shirt, hat, phase, signY } = {
-      bakery: { shirt: [0.97, 0.96, 0.92], hat: [0.99, 0.99, 0.99], phase: 0, signY: 2.75 },
-      restaurant: { shirt: [0.85, 0.26, 0.22], hat: [0.98, 0.98, 0.98], phase: 1.5, signY: 2.65 },
-      clothing: { shirt: [0.58, 0.38, 0.76], hat: [0.38, 0.24, 0.54], phase: 3.1, signY: 2.75 },
-      florist: { shirt: [0.92, 0.36, 0.58], hat: [0.35, 0.7, 0.36], phase: 4.4, signY: 2.6 }
+    const { phase, signY } = {
+      bakery: { phase: 0, signY: 2.75 },
+      restaurant: { phase: 1.5, signY: 2.65 },
+      clothing: { phase: 3.1, signY: 2.75 },
+      florist: { phase: 4.4, signY: 2.6 }
     }[kind];
     const { x, z } = shop;
     drawShadow(x, z, 4.3, 3.6);
     drawBaked(`shop-${kind}-${nightLights}`, x, z, SHOP_BUILDERS[kind]);
-    drawShopkeeper(x - 2.25, z + 0.55, shirt, hat, now, phase);
+    drawShopkeeper(x - 2.25, z + 0.55, kind, now, phase);
     drawSign(kind, x - 0.1, signY, z + 1.98, 1.7, -0.16 + Math.sin(now / 1500 + phase) * 0.02);
     if (kind === "bakery") {
       drawSmoke(x + 1.95, 3.9, z - 0.6, now);
@@ -4315,7 +4357,7 @@
     drawBox(x, 0.98, z - 0.82, 0.72, 0.4, 0.42, [0.96, 0.73, 0.2]);
     drawSphere(x - 0.58, 0.93, z - 0.4, 0.36, 0.34, 0.36, CROPS.verduras.color);
     drawSphere(x + 0.53, 0.95, z - 0.4, 0.35, 0.32, 0.35, CROPS.rosas.color);
-    drawShopkeeper(x, z - 0.55, [0.24, 0.62, 0.34], [0.92, 0.78, 0.38], now, 0.7);
+    drawShopkeeper(x, z - 0.55, "mill", now, 0.7);
     drawSign("market", x, 2.55, z + 1.25, 1.15, -0.16);
   }
 
@@ -4791,7 +4833,7 @@
     drawBox(41, -0.085, 0, 37, 0.08, 4.2, paving);
     drawBox(41, -0.088, LANE_Z, 37, 0.08, 2.6, paving);
     STREETS_X.forEach(x => drawBox(x, -0.092, 10.5, 2.8, 0.08, 49, paving));
-    [...Object.keys(CITY_SHOPS), "library", "burger", "hotel"].filter(isOnMap).forEach(id => {
+    [...Object.keys(CITY_SHOPS), ...CIVIC, "burger", "hotel"].filter(isOnMap).forEach(id => {
       drawBox(MOVABLE[id].x - 0.4, -0.1, MOVABLE[id].z + 0.1, 6.2, 0.1, 5.0, [0.84, 0.78, 0.68]);
     });
     setMaterial(MAT.plain);
@@ -5128,20 +5170,10 @@
   }
 
   function drawLandscape(now) {
-    // Mountains with snow caps along the northern & western horizon
-    const peaks = [
-      [-42, -30, 14, 15], [-26, -33, 16, 18], [-8, -35, 18, 20],
-      [12, -34, 15, 17], [32, -32, 16, 19], [48, -28, 14, 16],
-      [-48, -10, 13, 14], [-50, 10, 14, 15]
-    ];
-    setMaterial(MAT.mountain);
-    peaks.forEach(([mx, mz, w, h], index) => {
-      drawMesh(meshes.mountains[index % 3], mx, -0.3, mz, w * 1.35, h * 0.95, w * 1.2, [0.5, 0.52, 0.55], index * 1.3);
-    });
-    // Cordillera lejana para dar profundidad
-    for (let i = 0; i < 9; i += 1) {
-      drawMesh(meshes.mountains[(i + 1) % 3], -96 + i * 24, -0.3, -66 - (i % 2) * 9, 38, 19 + (i % 3) * 5, 28, [0.48, 0.52, 0.58], i * 2.1);
-    }
+    // Pinares en las faldas de la cordillera
+    shadowless = true;
+    meshes.rangePines.forEach(layer => drawMesh(layer.mesh, 0, 0, 0, 1, 1, 1, layer.color));
+    shadowless = false;
 
     // Río animado con orillas de arena, desde la cascada hasta el mar
     const seaZ = SEA_Z;
@@ -5267,7 +5299,138 @@
     }
   }
 
+  // Edificios públicos vistos desde fuera
+  const CIVIC_BUILDERS = {
+    school() {
+      drawBuildingShell(0, 0, 4.4, 2.9, 3.6, [0.93, 0.7, 0.42], [0.62, 0.25, 0.2], 0.9, meshes.hipRoof, false);
+      drawBox(0, 1.5, 0, 4.48, 0.1, 3.68, [0.99, 0.96, 0.88]);
+      [0.85, 2.2].forEach(y => [-1.6, -0.55, 0.55, 1.6].forEach(dx => drawWindow(dx, y, 1.82, 0.66, 0.72, "south")));
+      [-1.25, 1.25].forEach(dz => drawWindow(-2.22, 0.95, dz, 0.7, 0.75, "west"));
+      drawDoor(-2.22, 0, [0.2, 0.42, 0.5], 1.4);
+      // Torre del reloj
+      drawBox(0, 3.75, 0.3, 1.15, 1.5, 1.15, [0.97, 0.78, 0.5]);
+      setMaterial(MAT.roof);
+      drawMesh(meshes.pyramid, 0, 4.85, 0.3, 1.5, 0.8, 1.5, [0.62, 0.25, 0.2]);
+      setMaterial(MAT.plain);
+      drawMesh(meshes.wheel, 0, 3.9, 0.9, 0.72, 0.72, 0.06, [0.35, 0.25, 0.2]);
+      drawMesh(meshes.wheel, 0, 3.9, 0.93, 0.62, 0.62, 0.06, [0.99, 0.98, 0.94]);
+      drawBox(0, 4.0, 0.97, 0.05, 0.22, 0.02, [0.15, 0.13, 0.13]);
+      drawBox(0.08, 3.9, 0.97, 0.18, 0.05, 0.02, [0.15, 0.13, 0.13]);
+      // Patio: rayuela y tobogán
+      [0, 1, 2, 3].forEach(i => drawBox(-1.7 + i * 0.42, 0.02, 2.45, 0.38, 0.04, 0.38, PETALS[i]));
+      drawBox(1.5, 0.62, 2.4, 0.08, 1.2, 0.08, STEEL);
+      drawBox(1.5, 0.62, 2.1, 0.08, 1.2, 0.08, STEEL);
+      drawBox(1.5, 1.2, 2.25, 0.5, 0.08, 0.5, [0.95, 0.75, 0.2]);
+      for (let i = 0; i < 6; i += 1) drawBox(1.24 - i * 0.17, 1.12 - i * 0.18, 2.25, 0.2, 0.07, 0.42, [0.9, 0.3, 0.25]);
+    },
+    hospital() {
+      drawBuildingShell(0, 0, 4.6, 3.6, 3.6, [0.95, 0.97, 0.98], [0.3, 0.58, 0.7], 0.35, meshes.hipRoof, false);
+      [1.25, 2.45].forEach(y => drawBox(0, y, 0, 4.68, 0.12, 3.68, [0.36, 0.68, 0.78]));
+      [0.72, 1.85, 3.0].forEach(y => [-1.65, -0.55, 0.55, 1.65].forEach(dx => drawWindow(dx, y, 1.82, 0.78, 0.62, "south")));
+      [1.85, 3.0].forEach(y => [-1.1, 0, 1.1].forEach(dz => drawWindow(-2.32, y, dz, 0.7, 0.62, "west")));
+      drawDoor(-2.32, 0, [0.45, 0.75, 0.85], 1.45);
+      drawBox(-2.75, 1.72, 0, 1.1, 0.12, 2.0, [0.88, 0.25, 0.27]);
+      [-0.85, 0.85].forEach(dz => drawMesh(meshes.cylinder, -3.15, 0.86, dz, 0.1, 1.7, 0.1, STEEL));
+      // Cruz en la azotea
+      drawBox(0.9, 4.4, 0.3, 0.42, 1.25, 0.3, [0.88, 0.22, 0.24]);
+      drawBox(0.9, 4.4, 0.3, 1.25, 0.42, 0.3, [0.88, 0.22, 0.24]);
+      // Ambulancia
+      drawBox(-0.9, 0.58, 2.42, 1.5, 0.7, 0.72, [0.98, 0.98, 0.98]);
+      drawBox(-1.85, 0.46, 2.42, 0.5, 0.46, 0.68, [0.98, 0.98, 0.98]);
+      drawBox(-1.72, 0.76, 2.42, 0.3, 0.26, 0.62, [0.4, 0.62, 0.75]);
+      drawBox(-1.1, 0.5, 2.42, 1.96, 0.14, 0.75, [0.88, 0.25, 0.27]);
+      drawBox(-1.2, 1.0, 2.42, 0.2, 0.12, 0.4, [0.3, 0.6, 0.98]);
+      [-1.7, -0.55].forEach(dx => [2.08, 2.76].forEach(dz => drawMesh(meshes.wheel, dx, 0.2, dz, 0.36, 0.36, 0.1, [0.14, 0.14, 0.16])));
+    },
+    fire() {
+      drawBuildingShell(0, 0, 4.6, 2.4, 3.6, [0.8, 0.28, 0.22], [0.36, 0.36, 0.4], 0.4, meshes.hipRoof, false);
+      // Dos cocheras; de una asoma el camión
+      [-1.15, 1.0].forEach((dx, i) => {
+        drawBox(dx, 0.95, 1.82, 1.75, 1.8, 0.08, [0.98, 0.96, 0.92]);
+        drawBox(dx, 0.92, 1.86, 1.5, 1.6, 0.06, i ? [0.93, 0.93, 0.95] : [0.12, 0.12, 0.15]);
+        if (i) [0.4, 0.8, 1.2].forEach(y => drawBox(dx, y, 1.9, 1.5, 0.05, 0.04, [0.7, 0.72, 0.76]));
+      });
+      drawBox(-1.15, 0.72, 2.15, 1.05, 0.95, 1.1, [0.9, 0.16, 0.14]);
+      drawBox(-1.15, 0.96, 2.72, 0.9, 0.4, 0.05, [0.45, 0.68, 0.8]);
+      drawBox(-1.15, 0.42, 2.72, 1.1, 0.12, 0.08, [0.95, 0.95, 0.95]);
+      [-0.36, 0.36].forEach(d => drawSphere(-1.15 + d, 0.56, 2.72, 0.16, 0.16, 0.08, [1, 0.95, 0.7]));
+      drawBox(-1.15, 1.25, 2.4, 0.5, 0.12, 0.18, [0.3, 0.6, 0.98]);
+      [-0.55, 0.55].forEach(d => drawBox(-1.15 + d, 0.22, 2.4, 0.14, 0.42, 0.42, [0.13, 0.13, 0.15]));
+      drawDoor(-2.32, 0.2, [0.2, 0.24, 0.3], 1.35);
+      drawWindow(-2.32, 1.3, -1.1, 0.7, 0.7, "west");
+      // Torre de mangueras
+      drawBox(1.5, 2.7, -0.9, 1.25, 5.2, 1.25, [0.72, 0.24, 0.19]);
+      drawWindow(1.5, 4.5, -0.26, 0.6, 0.7, "south");
+      setMaterial(MAT.roof);
+      drawMesh(meshes.pyramid, 1.5, 5.65, -0.9, 1.6, 0.75, 1.6, [0.36, 0.36, 0.4]);
+      setMaterial(MAT.plain);
+    },
+    townhall() {
+      const stone = [0.95, 0.9, 0.8], white = [0.99, 0.97, 0.92];
+      drawBuildingShell(0, 0, 4.4, 2.9, 3.4, stone, [0.35, 0.48, 0.52], 0.8, meshes.hipRoof, false);
+      // Pórtico con columnas en la fachada
+      drawBox(0, 0.1, 2.15, 3.6, 0.2, 1.0, [0.82, 0.79, 0.73]);
+      [-1.45, -0.5, 0.5, 1.45].forEach(dx => {
+        drawMesh(meshes.cylinder, dx, 1.3, 2.35, 0.26, 2.3, 0.26, white);
+        drawBox(dx, 2.42, 2.35, 0.38, 0.14, 0.38, white);
+      });
+      drawBox(0, 2.6, 2.12, 3.7, 0.26, 0.95, white);
+      drawMesh(meshes.gableRoof, 0, 3.02, 2.12, 3.9, 0.62, 1.05, stone);
+      drawBox(0, 0.9, 1.74, 0.9, 1.5, 0.1, [0.42, 0.25, 0.16]);
+      [-1.0, 1.0].forEach(dx => drawWindow(dx, 1.35, 1.72, 0.55, 1.1, "south"));
+      drawDoor(-2.22, 0, [0.42, 0.25, 0.16], 1.5);
+      [-1.1, 1.1].forEach(dz => drawWindow(-2.22, 1.5, dz, 0.6, 1.1, "west"));
+      // Torre con reloj y cúpula
+      drawBox(0, 4.0, 0, 1.3, 1.6, 1.3, stone);
+      drawBox(0, 4.82, 0, 1.5, 0.12, 1.5, white);
+      drawSphere(0, 4.95, 0, 1.25, 1.25, 1.25, [0.36, 0.6, 0.58]);
+      drawMesh(meshes.cylinder, 0, 5.85, 0, 0.06, 0.8, 0.06, [0.9, 0.75, 0.35]);
+      drawMesh(meshes.wheel, 0, 4.1, 0.67, 0.82, 0.82, 0.06, [0.9, 0.75, 0.35]);
+      drawMesh(meshes.wheel, 0, 4.1, 0.7, 0.7, 0.7, 0.06, [0.99, 0.98, 0.94]);
+      drawBox(0, 4.22, 0.75, 0.05, 0.26, 0.02, [0.15, 0.13, 0.13]);
+      drawBox(-0.1, 4.1, 0.75, 0.22, 0.05, 0.02, [0.15, 0.13, 0.13]);
+    },
+    cinema() {
+      drawBuildingShell(0, 0, 4.4, 3.2, 3.6, [0.29, 0.25, 0.44], [0.2, 0.18, 0.3], 0.3, meshes.hipRoof, false);
+      // Marquesina con bombillas y torre luminosa
+      drawBox(0, 1.75, 2.2, 3.9, 0.5, 0.9, [0.86, 0.2, 0.26]);
+      drawBox(0, 1.75, 2.67, 3.6, 0.34, 0.05, [0.99, 0.97, 0.9]);
+      setMaterial(MAT.glow);
+      for (let i = 0; i < 13; i += 1) [1.53, 1.97].forEach(y => drawSphere(-1.86 + i * 0.31, y, 2.68, 0.1, 0.1, 0.1, [1, 0.88, 0.45]));
+      for (let i = 0; i < 7; i += 1) [-0.42, 0.42].forEach(d => drawSphere(1.65 + d, 2.4 + i * 0.36, 1.98, 0.11, 0.11, 0.11, [1, 0.88, 0.45]));
+      setMaterial(MAT.plain);
+      drawBox(1.65, 3.2, 1.7, 0.95, 2.8, 0.5, [0.86, 0.2, 0.26]);
+      drawBox(1.65, 4.72, 1.7, 0.6, 0.3, 0.5, [0.98, 0.8, 0.3]);
+      [-0.55, 0.55].forEach(dx => drawBox(dx, 0.75, 1.84, 0.95, 1.35, 0.08, [0.55, 0.78, 0.9]));
+      [-1.6, 1.65].forEach((dx, i) => {
+        drawBox(dx, 0.85, 1.83, 0.72, 1.0, 0.08, [0.95, 0.8, 0.35]);
+        drawBox(dx, 0.85, 1.88, 0.6, 0.88, 0.04, i ? [0.3, 0.6, 0.45] : [0.35, 0.5, 0.8]);
+        drawSphere(dx, 0.9, 1.92, 0.34, 0.34, 0.06, i ? [0.95, 0.75, 0.2] : [0.98, 0.85, 0.6]);
+      });
+      drawDoor(-2.22, 0, [0.86, 0.2, 0.26], 1.4);
+    }
+  };
+  const CIVIC_SIGNS = { school: [2.75, 0.4], hospital: [4.45, -1.1], fire: [2.75, 0], townhall: [2.0, 0], cinema: [3.05, -0.75] };
+
+  function drawCivicBuildings(now) {
+    Object.keys(CIVIC_BUILDERS).filter(isOnMap).forEach((kind, i) => {
+      const b = TOWN_BUILDINGS[kind];
+      if (!onScreen(b.x, b.z)) return;
+      drawShadow(b.x, b.z, 4.6, 3.8);
+      drawBaked(`civic-${kind}-${nightLights}`, b.x, b.z, CIVIC_BUILDERS[kind]);
+      const [height, dx] = CIVIC_SIGNS[kind];
+      drawSign(kind, b.x + dx, height, b.z + (kind === "townhall" ? 2.62 : 1.98), kind === "townhall" ? 0.95 : 1.4, -0.16);
+      if (kind === "fire" && city.status(kind) === "todo" && now % 700 < 350) {
+        setMaterial(MAT.glow);
+        drawSphere(b.x - 1.15, 1.5, b.z + 2.4, 0.55, 0.4, 0.4, [0.5, 0.78, 1]);
+        setMaterial(MAT.plain);
+      }
+      if (state.buildings[kind]) drawShopkeeper(b.x - 2.9, b.z + 0.9, kind, now, 0.8 + i * 1.3);
+    });
+  }
+
   function drawConstructedBuildings(now) {
+    drawCivicBuildings(now);
     if (isOnMap("library")) {
       const b = TOWN_BUILDINGS.library;
       drawBaked(`library-${nightLights}`, b.x, b.z, () => {
@@ -5297,7 +5460,7 @@
         drawBox(0, 3.36, 0, 1.45, 0.07, 1.45, [0.99, 0.78, 0.22], 0.6);
         drawSphere(0, 3.42, 0, 1.85, 1.1, 1.85, [0.92, 0.64, 0.3]);
       });
-      drawShopkeeper(b.x - 2.3, b.z + 0.55, [0.9, 0.22, 0.18], [0.98, 0.82, 0.2], now, 2.1);
+      drawShopkeeper(b.x - 2.3, b.z + 0.55, "burger", now, 2.1);
     }
     if (isOnMap("hotel")) {
       const b = TOWN_BUILDINGS.hotel;
@@ -5313,7 +5476,7 @@
         drawBox(0, 1.86, 0, 4.28, 0.1, 3.68, [0.98, 0.97, 0.93]);
       });
       drawSign("hotel", b.x, 4.35, b.z + 1.98, 1.6, -0.16);
-      drawShopkeeper(b.x - 2.4, b.z + 0.65, [0.18, 0.42, 0.52], [0.95, 0.8, 0.28], now, 3.6);
+      drawShopkeeper(b.x - 2.4, b.z + 0.65, "hotel", now, 3.6);
     }
     if (isOnMap("helipad")) {
       const b = TOWN_BUILDINGS.helipad;
@@ -5332,7 +5495,7 @@
       [-0.52, 0.52].forEach(dz => drawBox(b.x + 0.1, 0.25 + hover, b.z + dz, 1.9, 0.08, 0.1, [0.25, 0.28, 0.32]));
       drawBox(b.x + 0.2, 1.7 + hover, b.z, 3.6, 0.05, 0.18, [0.18, 0.2, 0.24], now / 80);
       drawBox(b.x + 0.2, 1.7 + hover, b.z, 0.18, 0.05, 3.6, [0.18, 0.2, 0.24], now / 80);
-      drawShopkeeper(b.x - 2.5, b.z + 0.8, [0.22, 0.38, 0.62], [0.95, 0.8, 0.2], now, 5.0);
+      drawShopkeeper(b.x - 2.5, b.z + 0.8, "helipad", now, 5.0);
     }
   }
 
@@ -5505,6 +5668,9 @@
 
     const zoneDepth = 8.2;
     const zoneCenterZ = 9.25;
+    // La cordillera va primero: tapa la pradera que hay detrás y ahorra pintarla
+    setMaterial(MAT.mountain);
+    drawMesh(meshes.range, 0, 0, 0, 1, 1, 1, [0.5, 0.52, 0.55]);
     setMaterial(MAT.grass);
     drawBox(0, -0.38, 0, 520, 0.5, 520, [0.39, 0.68, 0.31]);
     drawBox(-26, -0.12, 7, 26, 0.05, 48, [0.36, 0.64, 0.27]);
@@ -5530,10 +5696,10 @@
       drawBox(px, -0.04, pz, 1.7, 0.06, 1.7, active ? [0.28 + pulse, 0.86, 0.36] : [0.85, 0.82, 0.58]);
       drawBox(px, -0.01, pz, 1.2, 0.04, 1.2, active ? [0.82, 0.99, 0.72] : [0.95, 0.92, 0.78]);
     };
-    ["burger", "hotel", "helipad"].forEach(key => {
+    ["burger", "hotel", "helipad", ...CIVIC].forEach(key => {
       if (!state.buildings[key]) return;
       const b = TOWN_BUILDINGS[key];
-      drawPad(b.x - 2.6, b.z, shopShelf(key).length > 0 || craftableRecipes(key).length > 0);
+      drawPad(b.x - 2.6, b.z, isCivic(key) ? ["ready", "todo"].includes(city.status(key)) : shopShelf(key).length > 0 || craftableRecipes(key).length > 0);
     });
     const coopLayout = getCoopLayout();
     drawPad(coopLayout.x, coopLayout.front + 0.45, state.eggs > 0);
@@ -5773,6 +5939,8 @@
     saveGame();
   }
 
+  const productionMs = kind => Math.round(BUSINESS_PRODUCTION_MS[kind] / city.boost("craft"));
+
   function startShopProduction(kind, recipe) {
     if (state.businesses[kind].queue.length >= queueSlots(kind) || !craftableRecipes(kind).includes(recipe)) return false;
     const deductedParts = [];
@@ -5785,7 +5953,7 @@
         deductedParts.push(`-${qty} ${RESOURCE_ICONS[key] || ""}`);
       }
     });
-    const durationMs = BUSINESS_PRODUCTION_MS[kind];
+    const durationMs = productionMs(kind);
     state.businesses[kind].queue.push({
       name: recipe.name,
       productKey: recipe.animal || productionProductKey(kind, recipe),
@@ -5939,6 +6107,8 @@
         addLine(animalSummary(animal), ready > 0);
         if (ready > 0) addBtn("🧺 Recoger", false, () => attendAnimals(id), "action-button secondary-action");
         else if (hungry > 0 && feed > 0) addBtn("🌾 Dar de comer", false, () => attendAnimals(id), "action-button secondary-action");
+      } else if (isCivic(id)) {
+        addLine(city.summary(id), city.status(id) === "ready");
       } else {
         const craftable = craftableRecipes(id);
         const queued = state.businesses[id].queue.length;
@@ -6163,6 +6333,10 @@
   }
 
   function shopNeedBubbleHtml(kind) {
+    if (isCivic(kind)) {
+      const mark = { ready: ["done", "✅"], todo: ["ok", kind === "fire" ? "🚨" : "❗"], busy: ["queue", "⏳"] }[city.status(kind)];
+      return `<span class="ts-need-chip train-tag">${TOWN_BUILDINGS[kind].icon}</span>${mark ? `<span class="ts-need-chip ${mark[0]}">${mark[1]}</span>` : ""}`;
+    }
     const place = kind === "mill" ? FEED_MILL : (CITY_SHOPS[kind] || TOWN_BUILDINGS[kind]);
     const queued = state.businesses[kind].queue.length;
     const done = kind === "mill" ? 0 : shopShelf(kind).length;
@@ -6203,7 +6377,7 @@
 
   // ---------------------------------------------------------------- Interiores
   const INTERIOR_ZONES = { coop: "coop", cowPen: "cows", sheepPen: "sheep", cows: "cows", sheep: "sheep", mill: "mill" };
-  const interiorForTarget = kind => INTERIOR_ZONES[kind] || (SHOP_RECIPES[kind] ? kind : null);
+  const interiorForTarget = kind => INTERIOR_ZONES[kind] || (SHOP_RECIPES[kind] || isCivic(kind) ? kind : null);
 
   function interiorTitle(kind) {
     const names = { coop: "🐔 Gallinero", cows: "🐄 Establo de vacas", sheep: "🐑 Refugio de ovejas" };
@@ -6230,6 +6404,8 @@
   const ROOM_ACCENTS = {
     bakery: [[0.86, 0.36, 0.3], [0.98, 0.82, 0.5]], restaurant: [[0.75, 0.24, 0.2], [0.96, 0.93, 0.86]],
     clothing: [[0.6, 0.4, 0.78], [0.96, 0.72, 0.84]], florist: [[0.95, 0.55, 0.7], [0.55, 0.78, 0.5]],
+    school: [[0.88, 0.55, 0.25], [0.35, 0.6, 0.72]], hospital: [[0.35, 0.68, 0.78], [0.97, 0.98, 0.98]], fire: [[0.82, 0.2, 0.16], [0.98, 0.8, 0.3]],
+    townhall: [[0.45, 0.32, 0.62], [0.95, 0.82, 0.45]], cinema: [[0.7, 0.14, 0.2], [0.98, 0.8, 0.35]], library: [[0.25, 0.42, 0.55], [0.9, 0.75, 0.45]],
     burger: [[0.86, 0.22, 0.17], [0.99, 0.97, 0.9]], hotel: [[0.2, 0.48, 0.47], [0.93, 0.8, 0.52]],
     helipad: [[0.98, 0.78, 0.22], [0.3, 0.46, 0.66]], mill: [[0.5, 0.62, 0.32], [0.93, 0.78, 0.4]]
   };
@@ -6308,9 +6484,9 @@
       drawRolled(meshes.box, CLOCK.x, CLOCK.y, back + 0.19, 0.012, 0.25, 0.015, [0.82, 0.18, 0.14], -time.getSeconds() * Math.PI / 30, 0.08);
       drawMesh(meshes.wheel, CLOCK.x, CLOCK.y, back + 0.2, 0.05, 0.05, 0.02, [0.82, 0.18, 0.14]);
       if (kind !== "mill") {
-        const look = Object.keys(ROOM_ACCENTS).indexOf(kind) % CITIZEN_LOOKS.length;
+        const look = Object.keys(ROOM_ACCENTS).indexOf(kind) % CUSTOMERS.length;
         const sway = Math.sin(now / 1700) * 0.12;
-        drawBaked(`citizen-${look}-0`, -3.1, 3.0, () => drawPerson(0, 0, 0, CITIZEN_LOOKS[look], 0), Math.PI - 0.55 + sway);
+        drawBaked(`customer-inside-${look}`, -3.1, 3.0, () => buildFigure([...bodyParts(CUSTOMERS[look]), ...headParts(CUSTOMERS[look]), ...poseParts(CUSTOMERS[look], "stand")]), Math.PI - 0.55 + sway);
       }
     }
     if (nightLights) return;
@@ -6473,9 +6649,305 @@
   const FEED_MARKS = { hen: [0.95, 0.65, 0.2], sheep: [0.45, 0.68, 0.92], cow: [0.45, 0.7, 0.36] };
 
   // Cada interior: medidas y colores de la sala, muebles fijos (build) y lo que se mueve (live).
+  const personFigure = (look, pose = "stand") => buildFigure([...bodyParts(look), ...headParts(look), ...poseParts(look, pose)]);
+  // Fila de libros de colores en una estantería
+  function drawBooks(x, y, z, width, seed = 0) {
+    let at = x - width / 2;
+    for (let i = 0; at < x + width / 2 - 0.08; i += 1) {
+      const thick = 0.07 + ((i * 7 + seed) % 4) * 0.014;
+      const tall = 0.3 + ((i * 5 + seed) % 5) * 0.022;
+      drawBox(at + thick / 2, y + tall / 2, z, thick * 0.9, tall, 0.24, [[0.72, 0.24, 0.2], [0.22, 0.42, 0.6], [0.85, 0.65, 0.28], [0.3, 0.52, 0.36], [0.5, 0.34, 0.56], [0.9, 0.86, 0.76]][(i * 11 + seed) % 6]);
+      at += thick;
+    }
+  }
+  function drawBookcase(x, z, width, shelves) {
+    matBox(MAT.wood, x, shelves * 0.24 + 0.06, z - 0.16, width, shelves * 0.48 + 0.12, 0.06, DARK_WOOD);
+    [-1, 1].forEach(side => matBox(MAT.wood, x + side * width / 2, shelves * 0.24 + 0.06, z, 0.07, shelves * 0.48 + 0.12, 0.38, DARK_WOOD));
+    for (let i = 0; i <= shelves; i += 1) {
+      matBox(MAT.wood, x, 0.06 + i * 0.48, z, width, 0.06, 0.38, WOOD);
+      if (i < shelves) drawBooks(x, 0.09 + i * 0.48, z + 0.02, width - 0.14, i * 5 + Math.round(Math.abs(x) * 3));
+    }
+  }
+
   const INTERIORS = {
+    school: {
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.95, 0.9, 0.74], wallMaterial: MAT.plain, floor: [0.74, 0.54, 0.36], floorMaterial: MAT.wood, trim: [0.99, 0.97, 0.9], windows: [2.6] },
+      build() {
+        // Pizarra con cuentas y dibujos
+        matBox(MAT.wood, -0.75, 2.05, -2.72, 3.3, 1.55, 0.08, WOOD);
+        drawBox(-0.75, 2.05, -2.67, 3.1, 1.35, 0.05, [0.14, 0.33, 0.25]);
+        const chalk = [0.93, 0.95, 0.92];
+        const stroke = (x, y, w, h) => drawBox(x, y, -2.63, w, h, 0.02, chalk);
+        [-1.95, -1.55].forEach(x => { stroke(x, 2.42, 0.2, 0.035); stroke(x + 0.09, 2.34, 0.035, 0.18); stroke(x, 2.25, 0.2, 0.035); stroke(x - 0.09, 2.17, 0.035, 0.16); stroke(x, 2.09, 0.2, 0.035); });
+        stroke(-1.75, 2.25, 0.13, 0.03); stroke(-1.75, 2.25, 0.03, 0.13);
+        stroke(-1.3, 2.29, 0.13, 0.03); stroke(-1.3, 2.21, 0.13, 0.03);
+        stroke(-1.1, 2.33, 0.03, 0.18); stroke(-1.03, 2.25, 0.18, 0.03); stroke(-0.96, 2.25, 0.03, 0.34);
+        for (let i = 0; i < 12; i += 1) { const angle = i * Math.PI / 6; drawSphere(0.2 + Math.cos(angle) * 0.27, 2.2 + Math.sin(angle) * 0.27, -2.63, 0.07, 0.07, 0.02, [0.98, 0.85, 0.4]); }
+        for (let i = 0; i < 5; i += 1) stroke(-1.9 + i * 0.28, 1.72, 0.2, 0.025);
+        matBox(MAT.wood, -0.75, 1.27, -2.6, 3.3, 0.06, 0.16, WOOD);
+        [-0.9, -0.6, -0.3].forEach((x, i) => drawBox(x, 1.32, -2.58, 0.13, 0.04, 0.04, [[1, 1, 1], [0.98, 0.8, 0.4], [0.95, 0.6, 0.65]][i]));
+        // Pupitres
+        [-2.9, -1.35, 2.6].forEach(x => {
+          drawTableAt(x, -0.55, 1.15, 0.6, 0.78, PALE_WOOD, [0.45, 0.5, 0.56]);
+          drawBox(x - 0.2, 0.8, -0.5, 0.36, 0.03, 0.26, [0.98, 0.97, 0.93]);
+          drawBox(x + 0.25, 0.81, -0.5, 0.2, 0.03, 0.03, [0.95, 0.7, 0.2]);
+        });
+        drawBookcase(3.55, -2.3, 1.2, 2);
+        drawFrontCounter([0.62, 0.42, 0.25], [0.86, 0.68, 0.46]);
+        // Globo terráqueo, libros y manzana
+        drawMesh(meshes.cylinder, -2.1, 1.05, 1.5, 0.34, 0.06, 0.34, DARK_WOOD);
+        drawMesh(meshes.cylinder, -2.1, 1.14, 1.5, 0.06, 0.2, 0.06, [0.9, 0.75, 0.35]);
+        drawSphere(-2.1, 1.42, 1.5, 0.52, 0.52, 0.52, [0.25, 0.55, 0.82]);
+        [[0.4, 0.3, 0.24], [1.6, -0.1, 0.28], [2.8, 0.25, 0.2], [4.6, 0.05, 0.3], [5.6, 0.45, 0.22]].forEach(([a2, lift, s]) => drawSphere(-2.1 + Math.cos(a2) * 0.21, 1.42 + lift * 0.4, 1.5 + Math.sin(a2) * 0.21, s, s * 0.8, s, [0.4, 0.68, 0.36]));
+        [[0.72, 0.24, 0.2], [0.22, 0.42, 0.6], [0.85, 0.65, 0.28]].forEach((color, i) => drawBox(-0.9, 1.06 + i * 0.09, 1.5, 0.62 - i * 0.05, 0.085, 0.42, color, i * 0.12));
+        drawSphere(-0.9, 1.38, 1.5, 0.2, 0.19, 0.2, [0.86, 0.16, 0.16]);
+        drawBox(-0.88, 1.49, 1.5, 0.02, 0.07, 0.02, DARK_WOOD);
+      },
+      live(now) {
+        [-2.9, -1.35, 2.6].forEach((x, i) => drawBaked(`pupil-${i}`, x, -1.15, () => personFigure(CUSTOMERS[[1, 5, 2][i]], "counter"), Math.sin(now / 1500 + i * 2) * 0.14, 0.72));
+      }
+    },
+    hospital: {
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.86, 0.94, 0.95], wallMaterial: MAT.plain, floor: [0.88, 0.93, 0.94], floorMaterial: MAT.tile, trim: [0.98, 0.99, 1], windows: [2.6] },
+      build() {
+        [-3.1, -0.75, 2.4].forEach(x => {
+          // Cama con ruedas, cabecero y almohada
+          drawBox(x, 0.42, -1.55, 1.15, 0.12, 2.1, [0.72, 0.78, 0.83]);
+          drawBox(x, 0.58, -1.55, 1.1, 0.22, 2.05, [0.99, 0.99, 1]);
+          drawBox(x, 0.82, -2.6, 1.2, 0.85, 0.08, [0.5, 0.74, 0.82]);
+          drawSphere(x, 0.76, -2.25, 0.85, 0.22, 0.5, [1, 1, 1]);
+          [-0.48, 0.48].forEach(dx => [-2.4, -0.7].forEach(z => drawMesh(meshes.cylinder, x + dx, 0.2, z, 0.07, 0.4, 0.07, STEEL)));
+          // Gotero
+          drawMesh(meshes.cylinder, x - 0.8, 0.95, -2.3, 0.045, 1.9, 0.045, STEEL);
+          drawBox(x - 0.8, 1.88, -2.3, 0.36, 0.04, 0.04, STEEL);
+          drawSphere(x - 0.68, 1.68, -2.3, 0.18, 0.32, 0.1, [0.75, 0.9, 0.98]);
+        });
+        // Botiquín
+        drawBox(3.55, 1.85, -2.62, 1.0, 0.95, 0.28, [0.99, 0.99, 1]);
+        drawBox(3.55, 1.85, -2.46, 0.14, 0.46, 0.04, [0.88, 0.22, 0.24]);
+        drawBox(3.55, 1.85, -2.46, 0.46, 0.14, 0.04, [0.88, 0.22, 0.24]);
+        drawTableAt(3.55, -2.0, 1.1, 0.8, 0.85, [0.9, 0.95, 0.97], STEEL);
+        [[3.2, [0.35, 0.65, 0.85]], [3.45, [0.9, 0.55, 0.3]], [3.7, [0.45, 0.72, 0.45]]].forEach(([x, color]) => {
+          drawMesh(meshes.cylinder, x, 0.98, -2.0, 0.16, 0.26, 0.16, color);
+          drawMesh(meshes.cylinder, x, 1.14, -2.0, 0.11, 0.07, 0.11, [0.98, 0.98, 0.98]);
+        });
+        drawFrontCounter([0.45, 0.72, 0.78], [0.97, 0.98, 0.99]);
+        // Pantalla de pulsaciones y flores
+        drawBox(-1.45, 1.38, 1.5, 0.85, 0.6, 0.08, [0.2, 0.24, 0.28]);
+        drawBox(-1.45, 1.06, 1.5, 0.3, 0.1, 0.24, [0.2, 0.24, 0.28]);
+        matBox(MAT.glow, -1.45, 1.38, 1.55, 0.76, 0.5, 0.02, [0.05, 0.16, 0.16]);
+        [[-0.3, 0, 0.16, 0.025], [-0.17, 0.05, 0.025, 0.14], [-0.1, 0, 0.025, 0.28], [-0.03, -0.05, 0.025, 0.2], [0.16, 0, 0.34, 0.025]].forEach(([dx, dy, w, h]) => matBox(MAT.glow, -1.45 + dx, 1.38 + dy, 1.57, w, h, 0.01, [0.35, 1, 0.6]));
+        drawMesh(meshes.cylinder, 2.45, 1.16, 1.5, 0.2, 0.28, 0.2, [0.55, 0.78, 0.9]);
+        PETALS.slice(0, 4).forEach((color, i) => drawSphere(2.45 + Math.cos(i * 1.6) * 0.13, 1.42 + (i % 2) * 0.08, 1.5 + Math.sin(i * 1.6) * 0.13, 0.18, 0.18, 0.18, color));
+      },
+      live(now) {
+        state.city.patients.forEach((patient, i) => {
+          const x = [-3.1, -0.75, 2.4][i];
+          const look = patient.look % CUSTOMERS.length;
+          const well = patient.until > 0 && Date.now() >= patient.until;
+          if (well) {
+            // Ya de pie junto a la cama
+            drawBaked(`well-${look}`, x, -0.35, () => personFigure(CUSTOMERS[look], "stand"), Math.sin(now / 1300 + i) * 0.15, 0.95);
+            return;
+          }
+          drawBaked(`patient-${look}`, x, -1.95, () => {
+            // La cabeza tumbada sobre la almohada: mira hacia arriba
+            headParts({ ...CUSTOMERS[look], hat: "", style: "" }, { blink: true }).forEach(({ geometry, color }) => {
+              const turn = list => list.flatMap((_, k) => (k % 3 ? [] : [list[k], list[k + 2] * 0.8 + list[k + 1] * 0.6, list[k + 2] * 0.6 - list[k + 1] * 0.8]));
+              drawMesh({ source: { vertices: turn(geometry.vertices), normals: turn(geometry.normals), indices: geometry.indices } }, 0, 1.0, -0.18, 1, 1, 1, color);
+            });
+            setMaterial(MAT.wool);
+            drawSphere(0, 0.72, 0.75, 0.95, 0.42, 1.75, [0.45, 0.72, 0.82]);
+            drawBox(0, 0.72, 0.62, 1.14, 0.12, 1.5, [0.45, 0.72, 0.82]);
+            setMaterial(MAT.plain);
+            drawBox(0, 0.79, 0.0, 1.12, 0.06, 0.24, [0.99, 0.99, 1]);
+          });
+        });
+      }
+    },
+    fire: {
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.86, 0.5, 0.4], wallMaterial: MAT.roof, floor: [0.62, 0.64, 0.67], floorMaterial: MAT.tile, trim: [0.95, 0.94, 0.9], windows: [] },
+      build() {
+        const red = [0.86, 0.15, 0.12], white = [0.97, 0.97, 0.97];
+        // Camión de bomberos de lado
+        drawBox(-1.3, 0.95, -1.7, 3.6, 1.1, 1.5, red);
+        drawBox(1.05, 1.05, -1.7, 1.15, 1.3, 1.5, red);
+        drawBox(1.2, 1.4, -0.93, 0.7, 0.5, 0.05, [0.55, 0.78, 0.9]);
+        drawBox(1.64, 1.4, -1.7, 0.05, 0.5, 1.2, [0.55, 0.78, 0.9]);
+        drawBox(-0.7, 0.68, -0.93, 4.7, 0.14, 0.05, white);
+        [-2.6, -1.75, -0.9, -0.05].forEach(x => { drawBox(x, 1.1, -0.94, 0.72, 0.55, 0.04, [0.75, 0.78, 0.82]); drawBox(x, 1.1, -0.9, 0.2, 0.05, 0.04, [0.3, 0.32, 0.36]); });
+        [1.75, 2.02].forEach(y => drawBox(-1.2, y - 0.1, -1.7 + (y > 1.9 ? 0.0 : 0), 3.5, 0.07, 0.07, STEEL));
+        for (let i = 0; i < 9; i += 1) drawBox(-2.8 + i * 0.4, 1.78, -1.7, 0.05, 0.27, 0.06, STEEL);
+        [-2.3, -1.2, 1.05].forEach(x => { drawMesh(meshes.wheel, x, 0.42, -0.95, 0.82, 0.82, 0.24, [0.12, 0.12, 0.14]); drawMesh(meshes.wheel, x, 0.42, -0.86, 0.42, 0.42, 0.12, [0.8, 0.82, 0.85]); });
+        drawSphere(1.6, 0.72, -1.15, 0.12, 0.2, 0.2, [1, 0.95, 0.7]);
+        // Barra para bajar deprisa
+        drawMesh(meshes.cylinder, 2.55, 2.4, -1.6, 0.11, 4.8, 0.11, [0.95, 0.8, 0.4]);
+        drawMesh(meshes.cylinder, 2.55, 0.05, -1.6, 0.95, 0.08, 0.95, [0.3, 0.32, 0.36]);
+        // Percheros con cascos y chaquetas
+        matBox(MAT.wood, 3.7, 1.95, -2.7, 1.1, 0.12, 0.08, DARK_WOOD);
+        [3.4, 4.0].forEach(x => {
+          drawSphere(x, 1.98, -2.55, 0.42, 0.34, 0.42, [0.97, 0.8, 0.22]);
+          drawBox(x, 1.9, -2.5, 0.52, 0.05, 0.5, [0.97, 0.8, 0.22]);
+          drawBox(x, 1.25, -2.6, 0.46, 0.9, 0.16, [0.3, 0.27, 0.24]);
+          [1.0, 1.35].forEach(y => drawBox(x, y, -2.51, 0.47, 0.08, 0.02, [0.95, 0.9, 0.35]));
+        });
+        drawFrontCounter([0.7, 0.18, 0.15], [0.95, 0.94, 0.9]);
+        // Manguera enrollada, extintor y teléfono
+        [0.5, 0.36, 0.22].forEach((s, i) => drawMesh(meshes.cylinder, -2.2, 1.06 + i * 0.05, 1.5, s, 0.09, s, i % 2 ? [0.9, 0.85, 0.7] : [0.82, 0.76, 0.6]));
+        drawMesh(meshes.cylinder, -1.3, 1.24, 1.5, 0.22, 0.44, 0.22, red);
+        drawSphere(-1.3, 1.46, 1.5, 0.22, 0.14, 0.22, red);
+        drawBox(-1.3, 1.56, 1.5, 0.09, 0.12, 0.09, [0.15, 0.15, 0.17]);
+        drawBox(2.3, 1.08, 1.5, 0.42, 0.14, 0.32, red);
+        drawBox(2.3, 1.19, 1.5, 0.5, 0.09, 0.12, red);
+      },
+      live(now) {
+        const alarm = city.status("fire") === "todo";
+        setMaterial(alarm ? MAT.glow : MAT.plain);
+        const flash = alarm && now % 600 < 300;
+        drawBox(1.05, 1.78, -1.7, 0.7, 0.16, 0.3, flash ? [0.55, 0.85, 1] : [0.2, 0.42, 0.72]);
+        setMaterial(MAT.plain);
+      }
+    },
+    townhall: {
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.93, 0.87, 0.76], wallMaterial: MAT.plain, floor: [0.8, 0.76, 0.7], floorMaterial: MAT.tile, trim: [0.99, 0.96, 0.88], windows: [-0.9, 2.2] },
+      build() {
+        const marble = [0.96, 0.94, 0.9], gold = [0.93, 0.76, 0.34];
+        [-4.2, 0.65, 4.25].forEach(x => {
+          drawMesh(meshes.cylinder, x, 2.3, -2.5, 0.42, 4.6, 0.42, marble);
+          drawBox(x, 0.16, -2.5, 0.62, 0.32, 0.62, marble);
+        });
+        matBox(MAT.wool, 0, 0.02, 0.2, 2.4, 0.04, 5.2, [0.6, 0.16, 0.2]);
+        [-1.2, 1.2].forEach(x => drawBox(x, 0.03, 0.2, 0.1, 0.05, 5.2, gold));
+        // Bandera del pueblo: verde con un girasol
+        drawMesh(meshes.cylinder, 3.35, 1.5, -1.9, 0.06, 3.0, 0.06, gold);
+        drawSphere(3.35, 3.02, -1.9, 0.16, 0.16, 0.16, gold);
+        [0, 1, 2, 3, 4].forEach(i => drawBox(2.95 - (i % 2) * 0.02, 2.35 - i * 0.02, -1.85 + (i % 2) * 0.05 - i * 0.005, 0.8 - i * 0.02, 1.0 - i * 0.18, 0.04, [0.3, 0.56 + i * 0.012, 0.32]));
+        for (let i = 0; i < 9; i += 1) drawSphere(2.95 + Math.cos(i * 0.7) * 0.17, 2.35 + Math.sin(i * 0.7) * 0.17, -1.76, 0.13, 0.13, 0.04, [0.99, 0.8, 0.22]);
+        drawSphere(2.95, 2.35, -1.74, 0.2, 0.2, 0.05, [0.42, 0.26, 0.15]);
+        drawBookcase(-2.9, -2.35, 1.6, 3);
+        // Maqueta del pueblo
+        drawTableAt(-2.75, -0.7, 1.9, 1.2, 0.8, WOOD, DARK_WOOD);
+        drawBox(-2.75, 0.83, -0.7, 1.75, 0.05, 1.05, [0.42, 0.68, 0.36]);
+        drawBox(-2.75, 0.86, -0.7, 0.16, 0.03, 1.05, [0.35, 0.65, 0.9]);
+        [[-0.6, -0.25, 0], [-0.55, 0.25, 1], [0.35, -0.28, 2], [0.7, 0.05, 3], [0.35, 0.3, 1]].forEach(([dx, dz, c]) => {
+          drawBox(-2.75 + dx, 0.95, -0.7 + dz, 0.22, 0.2, 0.2, [0.98, 0.95, 0.86]);
+          drawMesh(meshes.pyramid, -2.75 + dx, 1.11, -0.7 + dz, 0.28, 0.13, 0.26, PETALS[c]);
+        });
+        drawFrontCounter([0.4, 0.26, 0.17], [0.9, 0.86, 0.78]);
+        // Sello, papeles y campana
+        [0, 0.1, 0.2].forEach(turn => drawBox(-2.0 + turn, 1.03 + turn * 0.05, 1.5, 0.42, 0.015, 0.56, [0.99, 0.98, 0.94], turn));
+        drawMesh(meshes.cylinder, -1.35, 1.1, 1.5, 0.18, 0.14, 0.18, DARK_WOOD);
+        drawSphere(-1.35, 1.24, 1.5, 0.15, 0.2, 0.15, WOOD);
+        drawSphere(2.3, 1.05, 1.5, 0.34, 0.32, 0.34, gold);
+        drawSphere(2.3, 1.23, 1.5, 0.07, 0.07, 0.07, [0.7, 0.52, 0.2]);
+      },
+      live() {}
+    },
+    cinema: {
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.42, 0.2, 0.27], wallMaterial: MAT.plain, floor: [0.45, 0.16, 0.2], floorMaterial: MAT.wool, trim: [0.86, 0.68, 0.34], windows: [] },
+      build() {
+        drawBox(0, 2.0, -2.72, 4.9, 2.2, 0.08, [0.1, 0.09, 0.12]);
+        // Telón recogido
+        setMaterial(MAT.wool);
+        [-1, 1].forEach(side => [0, 1, 2, 3].forEach(i => drawMesh(meshes.cylinder, side * (2.55 + i * 0.2), 1.9, -2.5 + (i % 2) * 0.08, 0.26, 3.8, 0.24, [0.72, 0.12, 0.17])));
+        setMaterial(MAT.plain);
+        // Butacas
+        [-0.35, -1.35].forEach((z, row) => [-2.4, -1.6, -0.8, 0, 0.8, 1.6, 2.4].forEach(x => {
+          const lift = row * 0.0;
+          drawBox(x, 0.36 + lift, z, 0.62, 0.2, 0.5, [0.8, 0.16, 0.2]);
+          matBox(MAT.wool, x, 0.68 + lift, z + 0.24, 0.62, 0.62, 0.14, [0.72, 0.13, 0.18]);
+          [-0.35, 0.35].forEach(dx => drawBox(x + dx, 0.42 + lift, z, 0.07, 0.38, 0.5, [0.2, 0.14, 0.14]));
+        }));
+        // Máquina de palomitas
+        drawBox(3.55, 0.45, -0.9, 1.0, 0.9, 0.8, [0.86, 0.16, 0.18]);
+        drawBox(3.55, 1.35, -0.9, 0.95, 0.9, 0.75, [0.95, 0.9, 0.72]);
+        drawBox(3.55, 1.9, -0.9, 1.08, 0.2, 0.88, [0.86, 0.16, 0.18]);
+        [-0.44, 0.44].forEach(dx => [-0.35, 0.35].forEach(dz => drawBox(3.55 + dx, 1.35, -0.9 + dz, 0.08, 0.92, 0.08, [0.93, 0.76, 0.34])));
+        for (let i = 0; i < 26; i += 1) drawSphere(3.2 + (i * 0.37 % 0.72), 1.0 + (i * 0.23 % 0.42), -0.52 + (i % 3) * 0.02, 0.13, 0.12, 0.12, i % 3 ? [1, 0.97, 0.85] : [1, 0.88, 0.5]);
+        drawFrontCounter([0.5, 0.12, 0.17], [0.93, 0.78, 0.42]);
+        // Cubos de palomitas, refresco y entradas
+        [-2.3, -1.7].forEach(x => {
+          [0, 1, 2, 3].forEach(i => drawBox(x - 0.15 + i * 0.1, 1.2, 1.5, 0.1, 0.36, 0.34, i % 2 ? [0.98, 0.98, 0.96] : [0.86, 0.16, 0.18]));
+          for (let i = 0; i < 9; i += 1) drawSphere(x + Math.cos(i * 2.4) * 0.12, 1.41 + (i % 3) * 0.045, 1.5 + Math.sin(i * 2.4) * 0.11, 0.13, 0.11, 0.13, [1, 0.96, 0.8]);
+        });
+        drawMesh(meshes.cylinder, -1.15, 1.2, 1.5, 0.22, 0.36, 0.22, [0.25, 0.5, 0.78]);
+        drawBox(-1.12, 1.46, 1.5, 0.03, 0.3, 0.03, [0.98, 0.98, 0.98]);
+        [0, 0.09].forEach(dx => drawBox(2.3 + dx, 1.03 + dx * 0.1, 1.5 + dx, 0.4, 0.015, 0.2, [0.98, 0.82, 0.4], dx * 3));
+      },
+      live(now) {
+        const { show } = state.city;
+        const playing = show && Date.now() < show.until;
+        setMaterial(MAT.glow);
+        if (!playing) {
+          drawBox(0, 2.0, -2.66, 4.6, 1.95, 0.04, [0.8, 0.79, 0.76]);
+        } else {
+          // Película en la pantalla: paisaje que pasa y protagonista que avanza
+          const night = show.film === 2;
+          drawBox(0, 2.0, -2.66, 4.6, 1.95, 0.04, night ? [0.14, 0.18, 0.38] : [0.55, 0.82, 0.96]);
+          drawBox(0, 1.27, -2.63, 4.6, 0.48, 0.03, night ? [0.16, 0.32, 0.22] : [0.47, 0.74, 0.36]);
+          drawSphere(1.5, 2.6, -2.62, 0.42, 0.42, 0.03, night ? [0.96, 0.95, 0.82] : [1, 0.86, 0.35]);
+          for (let i = 0; i < 5; i += 1) {
+            const x = 2.1 - ((now / 1400 + i * 0.9) % 4.3);
+            drawBox(x, 1.62, -2.6, 0.06, 0.3, 0.02, [0.42, 0.27, 0.16]);
+            drawSphere(x, 1.86, -2.6, 0.38, 0.42, 0.03, night ? [0.2, 0.42, 0.3] : [0.28, 0.58, 0.28]);
+          }
+          const hop = Math.abs(Math.sin(now / 190)) * 0.12;
+          if (show.film === 0) {
+            drawSphere(-0.3, 1.5 + hop, -2.57, 0.46, 0.4, 0.03, [1, 0.84, 0.3]);
+            drawSphere(-0.05, 1.76 + hop, -2.55, 0.28, 0.28, 0.03, [1, 0.88, 0.4]);
+            drawSphere(0.12, 1.75 + hop, -2.54, 0.12, 0.07, 0.03, [0.95, 0.5, 0.15]);
+            drawSphere(0.0, 1.8 + hop, -2.53, 0.04, 0.05, 0.03, [0.1, 0.1, 0.1]);
+          } else if (show.film === 1) {
+            drawBox(-0.2, 1.62 + hop, -2.57, 0.24, 0.42, 0.03, [0.85, 0.35, 0.25]);
+            drawSphere(-0.2, 1.95 + hop, -2.56, 0.26, 0.28, 0.03, [0.95, 0.74, 0.57]);
+            drawBox(-0.2, 2.05 + hop, -2.55, 0.48, 0.05, 0.03, [0.45, 0.28, 0.16]);
+            drawBox(-0.2, 2.13 + hop, -2.55, 0.26, 0.14, 0.03, [0.45, 0.28, 0.16]);
+          } else {
+            const shake = Math.sin(now / 60) * 0.01;
+            drawBox(-0.2, 1.62 + shake, -2.57, 0.8, 0.28, 0.03, [0.85, 0.2, 0.18]);
+            drawBox(-0.42, 1.9 + shake, -2.56, 0.36, 0.36, 0.03, [0.62, 0.82, 0.92]);
+            drawSphere(-0.45, 1.5, -2.54, 0.42, 0.42, 0.03, [0.12, 0.12, 0.14]);
+            drawSphere(0.12, 1.42, -2.54, 0.26, 0.26, 0.03, [0.12, 0.12, 0.14]);
+            drawSphere(0.95, 1.6, -2.55, 1.2, 0.24, 0.02, [0.95, 0.9, 0.55]);
+          }
+        }
+        setMaterial(MAT.plain);
+        if (playing) {
+          [[-1.6, 1], [0, 4], [0.8, 6], [2.4, 3]].forEach(([x, look], i) => drawBaked(`viewer-${look}`, x, -0.5, () => buildFigure([...bodyParts(CUSTOMERS[look]), ...headParts(CUSTOMERS[look])]), Math.PI + Math.sin(now / 1700 + i) * 0.06, 0.72));
+        }
+      }
+    },
+    library: {
+      room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.8, 0.84, 0.78], wallMaterial: MAT.plain, floor: [0.55, 0.36, 0.24], floorMaterial: MAT.wood, trim: [0.95, 0.88, 0.72], windows: [] },
+      build() {
+        [-3.2, -1.35, 2.05].forEach(x => drawBookcase(x, -2.45, 1.7, 5));
+        drawBookcase(3.75, -2.45, 1.0, 5);
+        // Escalera de mano
+        [-0.18, 0.18].forEach(dx => matBox(MAT.wood, 2.75 + dx, 1.3, -1.95, 0.06, 2.6, 0.06, WOOD));
+        for (let i = 0; i < 6; i += 1) drawBox(2.75, 0.35 + i * 0.4, -1.95, 0.4, 0.05, 0.05, WOOD);
+        // Rincón de lectura: mesa, lámpara y sillón
+        matBox(MAT.wool, -2.5, 0.02, -0.7, 2.7, 0.05, 1.8, [0.3, 0.45, 0.55]);
+        drawTableAt(-2.0, -0.8, 1.0, 0.8, 0.68, WOOD, DARK_WOOD);
+        drawMesh(meshes.cylinder, -1.75, 0.72, -0.9, 0.22, 0.05, 0.22, [0.9, 0.75, 0.35]);
+        drawMesh(meshes.cylinder, -1.75, 0.9, -0.9, 0.05, 0.36, 0.05, [0.9, 0.75, 0.35]);
+        drawMesh(meshes.pine, -1.75, 1.15, -0.9, 0.46, 0.3, 0.46, [0.3, 0.55, 0.42]);
+        [-1, 1].forEach(side => drawBox(-2.15 + side * 0.13, 0.72, -0.65, 0.26, 0.03, 0.34, [0.99, 0.97, 0.9], side * 0.05));
+        setMaterial(MAT.wool);
+        const seat = [0.68, 0.28, 0.24];
+        drawBox(-3.35, 0.35, -0.8, 0.95, 0.42, 0.9, seat);
+        drawBox(-3.35, 0.85, -1.2, 0.95, 1.0, 0.24, seat);
+        [-0.5, 0.5].forEach(dx => drawBox(-3.35 + dx, 0.55, -0.8, 0.2, 0.5, 0.95, seat));
+        setMaterial(MAT.plain);
+        drawFrontCounter([0.42, 0.28, 0.18], [0.72, 0.5, 0.31]);
+        [[-2.2, 4], [-1.45, 3]].forEach(([x, count], pile) => {
+          for (let i = 0; i < count; i += 1) drawBox(x, 1.06 + i * 0.085, 1.5, 0.56 - (i % 2) * 0.06, 0.08, 0.4, [[0.72, 0.24, 0.2], [0.22, 0.42, 0.6], [0.85, 0.65, 0.28], [0.3, 0.52, 0.36]][(i + pile) % 4], (i - 1) * 0.12);
+        });
+        drawSphere(2.35, 1.2, 1.5, 0.36, 0.36, 0.36, [0.25, 0.55, 0.82]);
+        drawMesh(meshes.cylinder, 2.35, 1.04, 1.5, 0.26, 0.05, 0.26, DARK_WOOD);
+      },
+      live() {}
+    },
     bakery: {
-      keeper: { shirt: [0.97, 0.96, 0.92], hat: [0.99, 0.99, 0.99] },
       room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.98, 0.87, 0.7], wallMaterial: MAT.plain, floor: [0.86, 0.68, 0.5], floorMaterial: MAT.tile, trim: [0.99, 0.96, 0.9], windows: [0.35] },
       build() {
         setMaterial(MAT.roof);
@@ -6510,7 +6982,6 @@
       }
     },
     restaurant: {
-      keeper: { shirt: [0.98, 0.98, 0.98], hat: [0.99, 0.99, 0.99] },
       room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.95, 0.93, 0.88], wallMaterial: MAT.tile, floor: [0.72, 0.38, 0.32], floorMaterial: MAT.tile, trim: [0.72, 0.26, 0.2], windows: [2.6] },
       build() {
         drawBox(-1.9, 0.5, -2.2, 3.6, 1.0, 1.1, STEEL);
@@ -6539,7 +7010,6 @@
       }
     },
     clothing: {
-      keeper: { shirt: [0.58, 0.38, 0.76], hat: [0.38, 0.24, 0.54] },
       room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.86, 0.79, 0.93], wallMaterial: MAT.plain, floor: [0.72, 0.52, 0.36], floorMaterial: MAT.wood, trim: [0.99, 0.97, 1], windows: [0.2] },
       build() {
         matBox(MAT.wool, 0, 0.02, 0.1, 4.6, 0.05, 2.2, [0.78, 0.5, 0.66]);
@@ -6567,7 +7037,6 @@
       }
     },
     florist: {
-      keeper: { shirt: [0.92, 0.36, 0.58], hat: [0.35, 0.7, 0.36] },
       room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.82, 0.94, 0.86], wallMaterial: MAT.wood, floor: [0.82, 0.76, 0.66], floorMaterial: MAT.tile, trim: [0.99, 0.99, 0.97], windows: [-1.35, 1.35], windowY: 2.1 },
       build() {
         [[-2.55, 0.35, 0], [-2.55, 0.8, 0.55]].forEach(([z, h], row) => {
@@ -6604,7 +7073,6 @@
       }
     },
     burger: {
-      keeper: { shirt: [0.88, 0.22, 0.17], hat: [0.98, 0.8, 0.22] },
       room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.99, 0.84, 0.42], wallMaterial: MAT.tile, floor: [0.88, 0.86, 0.83], floorMaterial: MAT.tile, trim: [0.82, 0.2, 0.15], windows: [] },
       build() {
         drawBox(-2.4, 0.5, -2.15, 2.7, 1.0, 1.1, STEEL);
@@ -6627,7 +7095,6 @@
       }
     },
     hotel: {
-      keeper: { shirt: [0.15, 0.42, 0.44], hat: [0.86, 0.68, 0.3] },
       room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.74, 0.86, 0.84], wallMaterial: MAT.plain, floor: [0.58, 0.38, 0.26], floorMaterial: MAT.wood, trim: [0.93, 0.8, 0.52], windows: [-2.6] },
       build() {
         matBox(MAT.wool, 0, 0.02, 0.1, 6.4, 0.05, 2.0, [0.66, 0.2, 0.22]);
@@ -6650,7 +7117,6 @@
       live(now, busy) { if (busy) drawSmoke(3.45, 1.2, -1.7, now, 6, 0.42); }
     },
     helipad: {
-      keeper: { shirt: [0.2, 0.36, 0.6], hat: [0.98, 0.8, 0.22] },
       room: { width: 8.6, height: 3.5, depth: 5.6, wall: [0.66, 0.73, 0.8], wallMaterial: MAT.wall, floor: [0.62, 0.64, 0.67], floorMaterial: MAT.tile, trim: [0.98, 0.78, 0.22], windows: [2.6] },
       build() {
         [[-3.4, 0], [-2.4, 0], [-2.9, 0.82], [-1.5, 0]].forEach(([x, y]) => {
@@ -6674,7 +7140,6 @@
       }
     },
     mill: {
-      keeper: { shirt: [0.36, 0.58, 0.34], hat: [0.92, 0.78, 0.38] },
       room: { width: 8.6, height: 3.7, depth: 5.6, wall: [0.78, 0.58, 0.38], wallMaterial: MAT.wood, floor: [0.66, 0.48, 0.32], floorMaterial: MAT.wood, trim: [0.45, 0.3, 0.19], windows: [3.3] },
       build() {
         // Tolva, muelas y salida de pienso
@@ -6808,12 +7273,13 @@
     resetShadowCasters();
     renderInteriorPanel();
     interiorUi.close.focus({ preventScroll: true });
-    playSfx("harvest");
+    window.GranjaSound.enter(kind, ZONE_ANIMAL[kind] ? state[ANIMALS[ZONE_ANIMAL[kind]].count] : 0);
   }
 
   function closeInterior() {
     if (!interiorKind) return;
     interiorKind = null;
+    window.GranjaSound.leave();
     document.getElementById("world-stage").classList.remove("inside");
     document.body.classList.remove("interior-open");
     interiorUi.root.hidden = true;
@@ -6850,6 +7316,7 @@
       if (!fed) return false;
       text = `🌾 ${fed} a comer`;
       announce(`${fed} ${fed === 1 ? info.one : info.many} comiendo.`);
+      playSfx(zone);
     }
     playSfx("harvest");
     if (sx !== undefined) spawnHarvestFx(sx, sy, text);
@@ -6900,7 +7367,7 @@
     const missing = Object.entries(recipe.items)
       .filter(([key, qty]) => haveForRecipeKey(key) < qty)
       .map(([key, qty]) => `${qty - haveForRecipeKey(key)} ${ingredientName(key, qty - haveForRecipeKey(key))}`);
-    const seconds = Math.round(BUSINESS_PRODUCTION_MS[kind] / 1000);
+    const seconds = Math.round(productionMs(kind) / 1000);
     const gain = kind === "mill" ? `da ${recipe.yields} sacos` : `se vende por ${euro(withBonuses(comandaReward(recipe, kind)))}`;
     const stored = Object.entries(recipe.items).filter(([key]) => key !== "cow");
     const loose = withBonuses(stored.reduce((sum, [key, qty]) => sum + marketValue(key, qty), 0));
@@ -6970,7 +7437,9 @@
       content.push(extra);
       content.push(makeNode("p", "interior-note", count === 0
         ? `Todavía no tienes ${info.many}.`
-        : `Cada saco alimenta a un animal, que te da ${formatResourceCount(info.resource, 1)} en ${info.ms / 1000} s. También puedes pulsar los globos de cada animal.`));
+        : `Cada saco alimenta a un animal, que te da ${formatResourceCount(info.resource, 1)} en ${Math.round(info.ms / city.boost("animals") / 1000)} s. También puedes pulsar los globos de cada animal.`));
+    } else if (isCivic(kind)) {
+      content.push(...city.panel(kind));
     } else {
       const queue = state.businesses[kind].queue;
       const slots = makeNode("div", "interior-queue");
@@ -7050,6 +7519,10 @@
 
   function updateInteriorTimers() {
     if (!interiorKind) return;
+    if (isCivic(interiorKind)) {
+      city.refresh(interiorUi.body);
+      return;
+    }
     const animalBar = interiorUi.body.querySelector("[data-animal-progress]");
     if (animalBar) {
       const info = ANIMALS[animalBar.dataset.animalProgress];
@@ -7208,9 +7681,10 @@
       drawRoomDecor(kind, room);
     });
     const signKey = { coop: "hen", cows: "cow" }[kind] || kind;
-    const signX = { burger: 0.55, restaurant: 0.95, clothing: -1.7, hotel: 0.6, helipad: -1.55, mill: 0.6, cows: 0, sheep: -1.4, coop: -1.2 }[kind] || (kind === "florist" ? 0 : -1.05);
+    const signX = { school: -0.75, hospital: 0.4, fire: -0.6, townhall: -0.9, cinema: 0.02, library: 0.35, burger: 0.55, restaurant: 0.95, clothing: -1.7, hotel: 0.6, helipad: -1.55, mill: 0.6, cows: 0, sheep: -1.4, coop: -1.2 }[kind] || (kind === "florist" ? 0 : -1.05);
     const signSize = kind === "coop" ? 0.6 : 0.95;
-    const signY = room.height - signSize / 2 - (kind === "cows" ? 0.3 : 0.12);
+    const signLift = { school: 0.32, townhall: 0.3, cinema: 0.68 }[kind] || 0;
+    const signY = room.height - signSize / 2 - (kind === "cows" ? 0.3 : 0.12) + signLift;
     drawSign(signKey, signX, signY, -room.depth / 2 + 0.05, signSize, 0);
     drawRoomLife(kind, room, now);
     shadowless = false;
@@ -7218,12 +7692,12 @@
     if (scene.animal) {
       drawInteriorAnimals(kind, now);
     } else {
-      const busy = state.businesses[kind].queue.length > 0;
+      const busy = isCivic(kind) ? city.status(kind) === "busy" && kind !== "cinema" : state.businesses[kind].queue.length > 0;
       scene.live(now, busy);
-      drawPerson(-0.4 + Math.sin(now / 2600) * 0.25, 0.45, Math.sin(now / 2600) * 0.2, {
-        ...scene.keeper, pants: [0.22, 0.28, 0.38], hair: [0.36, 0.23, 0.15], apron: [0.98, 0.97, 0.93], bob: Math.sin(now / 320) * 0.02
-      }, 0, busy ? Math.abs(Math.sin(now / 190)) * 0.16 : Math.max(0, Math.sin(now / 700)) * 0.1);
-      if (kind === "mill") {
+      drawKeeperInside(kind, now, busy);
+      if (isCivic(kind)) {
+        // Lo que hay sobre el mostrador ya es parte de la sala
+      } else if (kind === "mill") {
         Object.keys(ANIMALS).forEach((animal, index) => {
           for (let i = 0; i < Math.min(3, Math.ceil(state.feed[animal] / 6)); i += 1) {
             drawBaked(`sack-${animal}`, -2.3 + index * 1.75 + i * 0.5, 1.55, () => drawSack(0, 1.02, 0, 0.8, FEED_MARKS[animal]));
@@ -7257,7 +7731,7 @@
     if (id.startsWith("house-")) return "la vivienda";
     if (CITY_SHOPS[id]) return `la ${CITY_SHOPS[id].name}`.replace("la restaurante", "el restaurante");
     return {
-      library: "la biblioteca", burger: "la hamburguesería", hotel: "el hotel", helipad: "el helipuerto",
+      library: "la biblioteca", school: "el colegio", hospital: "el hospital", fire: "el parque de bomberos", townhall: "el ayuntamiento", cinema: "el cine", burger: "la hamburguesería", hotel: "el hotel", helipad: "el helipuerto",
       mill: "el molino", coop: "el gallinero", cows: "el establo de vacas", sheep: "el refugio de ovejas"
     }[id];
   }
@@ -7508,7 +7982,7 @@
     const coop = getCoopLayout();
     const targets = [
       ...Object.entries(CITY_SHOPS).map(([id, shop]) => [id, shop.x, shop.z, 1.4, 2.1]),
-      ...["burger", "hotel", "helipad"].filter(id => state.buildings[id]).map(id => [id, TOWN_BUILDINGS[id].x, TOWN_BUILDINGS[id].z, 1.4, 2.1]),
+      ...["burger", "hotel", "helipad", ...CIVIC].filter(id => state.buildings[id]).map(id => [id, TOWN_BUILDINGS[id].x, TOWN_BUILDINGS[id].z, 1.4, 2.1]),
       ["mill", FEED_MILL.x, FEED_MILL.z, 1.6, 2.1],
       ["coop", coop.x, coop.z + 0.8, 1.2, 2.2],
       ["cows", COW_PEN.x + 0.4, COW_PEN.z - 1, 0.8, 2.6],
@@ -7640,10 +8114,10 @@
       });
     });
 
-    ["burger", "hotel", "helipad"].forEach(kind => {
+    ["burger", "hotel", "helipad", ...CIVIC].forEach(kind => {
       if (!state.buildings[kind]) return;
       const b = TOWN_BUILDINGS[kind];
-      const ready = shopShelf(kind).length > 0;
+      const ready = isCivic(kind) ? city.status(kind) === "ready" : shopShelf(kind).length > 0;
       defs.push({
         id: kind,
         x: b.x - 4.6,
@@ -7807,6 +8281,10 @@
     });
 
     updateMarket(now);
+    if (city.tick(now)) {
+      if (interiorKind) renderInteriorPanel();
+      else if (isCivic(openPopoverZoneId)) renderZonePopover();
+    }
     const businessChanged = processBusinessQueues(elapsed);
     if (businessChanged) changed = true;
     const hasActiveQueue = Object.values(state.businesses).some(business => business.queue.length > 0);
@@ -7855,6 +8333,7 @@
   elements.sellCowButton.addEventListener("click", sellCowForMeat);
   elements.buyWatering.addEventListener("click", () => buyUpgrade("watering", 150));
   elements.buyTractor.addEventListener("click", buyTractor);
+  CIVIC.filter(key => key !== "library").forEach(key => document.getElementById(`buy-${key}`).addEventListener("click", () => buyBuilding(key)));
   if (elements.buyLibrary) elements.buyLibrary.addEventListener("click", () => buyBuilding("library"));
   if (elements.buyBurger) elements.buyBurger.addEventListener("click", () => buyBuilding("burger"));
   if (elements.buyHotel) elements.buyHotel.addEventListener("click", () => buyBuilding("hotel"));
@@ -7949,7 +8428,8 @@
     state.businessTick = 0; state.businessElapsed = 0;
     state.watering = false;
     state.tractor = false; state.tractorVehicle = null;
-    state.buildings = { library: false, burger: false, hotel: false, helipad: false };
+    state.buildings = emptyBuildings();
+    state.city = city.fresh();
     state.unlockedZones = { river: false, mountain: false, district: false };
     state.township = createTownshipState();
     state.missions = createMissionsState();
@@ -8913,12 +9393,32 @@
   }
 
   // --- SOUND, CAMERA CONTROLS & EXPORT/IMPORT BACKUP ---
+  const showToggle = (button, on, icons) => {
+    button.textContent = icons[on ? 0 : 1];
+    button.setAttribute("aria-pressed", String(on));
+  };
   const soundToggleBtn = document.getElementById("sound-toggle");
-  if (soundToggleBtn) {
+  const musicToggleBtn = document.getElementById("music-toggle");
+  if (soundToggleBtn && musicToggleBtn) {
+    const refresh = () => {
+      showToggle(soundToggleBtn, window.GranjaSound.soundOn, ["🔊", "🔇"]);
+      showToggle(musicToggleBtn, window.GranjaSound.soundOn && window.GranjaSound.musicOn, ["🎵", "🎵"]);
+    };
     soundToggleBtn.addEventListener("click", () => {
-      soundEnabled = !soundEnabled;
-      soundToggleBtn.textContent = soundEnabled ? "🔊" : "🔇";
+      window.GranjaSound.toggleSound();
+      refresh();
     });
+    musicToggleBtn.addEventListener("click", () => {
+      // Con todo en silencio, pulsar la nota vuelve a activar sonido y música
+      if (!window.GranjaSound.soundOn) {
+        window.GranjaSound.toggleSound();
+        if (!window.GranjaSound.musicOn) window.GranjaSound.toggleMusic();
+      } else {
+        window.GranjaSound.toggleMusic();
+      }
+      refresh();
+    });
+    refresh();
   }
   const zoomInBtn = document.getElementById("zoom-in");
   const zoomOutBtn = document.getElementById("zoom-out");

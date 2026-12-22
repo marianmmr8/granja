@@ -30,7 +30,7 @@
   <title>La granjita feliz</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=37">
+  <link rel="stylesheet" href="style.css?v=38">
 </head>
 <body>
   <header class="topbar">
@@ -43,7 +43,8 @@
         <span aria-hidden="true">👤</span>
         <span id="account-label">Perfiles</span>
       </button>
-      <button type="button" class="stat-pill sound-pill" id="sound-toggle" aria-label="Activar o silenciar sonido">🔊</button>
+      <button type="button" class="stat-pill sound-pill" id="sound-toggle" aria-label="Todo el sonido" title="Todo el sonido">🔊</button>
+      <button type="button" class="stat-pill sound-pill" id="music-toggle" aria-label="Música" title="Música">🎵</button>
     </div>
     <div class="top-stats" aria-label="Estado de la granja">
       <div class="stat-pill money-pill">
@@ -430,9 +431,49 @@
               <div class="upgrade-icon" aria-hidden="true">📚</div>
               <div class="upgrade-info">
                 <strong>Biblioteca</strong>
-                <span>+30% al valor de todas tus ventas y encargos.</span>
+                <span>+30% a todos tus ingresos. Dentro hay preguntas con premio.</span>
               </div>
               <button class="upgrade-button" id="buy-library">3.000 €</button>
+            </article>
+            <article class="upgrade-card">
+              <div class="upgrade-icon" aria-hidden="true">🏛️</div>
+              <div class="upgrade-info">
+                <strong>Ayuntamiento</strong>
+                <span>Recauda impuestos y elige una medida para el pueblo.</span>
+              </div>
+              <button class="upgrade-button" id="buy-townhall">6.000 €</button>
+            </article>
+            <article class="upgrade-card">
+              <div class="upgrade-icon" aria-hidden="true">🏫</div>
+              <div class="upgrade-info">
+                <strong>Colegio</strong>
+                <span>Cursos que mejoran tu granja para siempre.</span>
+              </div>
+              <button class="upgrade-button" id="buy-school">5.000 €</button>
+            </article>
+            <article class="upgrade-card">
+              <div class="upgrade-icon" aria-hidden="true">🏥</div>
+              <div class="upgrade-info">
+                <strong>Hospital</strong>
+                <span>Cura pacientes con los productos de tu granero.</span>
+              </div>
+              <button class="upgrade-button" id="buy-hospital">9.000 €</button>
+            </article>
+            <article class="upgrade-card">
+              <div class="upgrade-icon" aria-hidden="true">🚒</div>
+              <div class="upgrade-info">
+                <strong>Parque de bomberos</strong>
+                <span>Atiende emergencias: elige bien el equipo.</span>
+              </div>
+              <button class="upgrade-button" id="buy-fire">8.000 €</button>
+            </article>
+            <article class="upgrade-card">
+              <div class="upgrade-icon" aria-hidden="true">🎬</div>
+              <div class="upgrade-info">
+                <strong>Cine</strong>
+                <span>Proyecta películas y vende palomitas de tu maíz.</span>
+              </div>
+              <button class="upgrade-button" id="buy-cinema">12.000 €</button>
             </article>
             <article class="upgrade-card">
               <div class="upgrade-icon" aria-hidden="true">🍔</div>
@@ -626,8 +667,11 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="/api/config.js"></script>
   <script src="js/supabase.js"></script>
-  <script src="js/data.js?v=25"></script>
+  <script src="js/data.js?v=26"></script>
   <script src="js/math3d.js?v=22"></script>
-  <script src="script.js?v=52"></script>
+  <script src="js/models.js?v=1"></script>
+  <script src="js/sound.js?v=1"></script>
+  <script src="js/city.js?v=1"></script>
+  <script src="script.js?v=53"></script>
 </body>
 </html>

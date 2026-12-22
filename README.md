@@ -23,7 +23,7 @@
 
 ## 🌾 De qué trata
 
-Empiezas con **500 €** y **2 parcelas**. A partir de ahí plantas, cosechas, crías animales, fabricas productos y atiendes a los vecinos hasta convertir una pequeña granja en un pueblo con tiendas, hotel, tren y helipuerto. Está inspirado en *Township* y *Farm Valley*.
+Empiezas con **500 €** y **2 parcelas**. A partir de ahí plantas, cosechas, crías animales, fabricas productos y atiendes a los vecinos hasta convertir una pequeña granja en un pueblo con tiendas, colegio, hospital, bomberos, ayuntamiento, cine, tren y helipuerto. Está inspirado en *Township* y *Farm Valley*.
 
 El ciclo del juego es siempre el mismo, y crece contigo:
 
@@ -99,9 +99,9 @@ Casi todo lo que haces da **experiencia (XP)**. Cada nivel cuesta más que el an
 | Nivel | Cultivos y flores | Animales | Edificios y zonas | Recetas nuevas |
 |:---:|---|---|---|---|
 | **1** | Verduras, cereales, rosas, margaritas | Gallinas | — | Pan campesino, Tortilla y verduras, Abrigo de lana, Ramo Silvestre |
-| **2** | Maíz, lechugas, claveles | Ovejas | Biblioteca, Ribera del Río | Tarta de la abuela, Ensalada campera, Manta de lana |
-| **3** | Tomates, papas, tulipanes | Vacas | Hamburguesería | Pan de maíz, Hamburguesa con papas, Ramo Primaveral |
-| **4** | Algodón, girasoles, amapolas | — | Hotel Rural, Mirador de Montaña | Estofado, Bufanda de algodón, Ramo del Sol |
+| **2** | Maíz, lechugas, claveles | Ovejas | Biblioteca, Colegio, Ayuntamiento, Ribera del Río | Tarta de la abuela, Ensalada campera, Manta de lana |
+| **3** | Tomates, papas, tulipanes | Vacas | Hamburguesería, Hospital, Bomberos | Pan de maíz, Hamburguesa con papas, Ramo Primaveral |
+| **4** | Algodón, girasoles, amapolas | — | Hotel Rural, Cine, Mirador de Montaña | Estofado, Bufanda de algodón, Ramo del Sol |
 | **5** | Lavanda, lirios | — | Helipuerto, Distrito Urbano Sur | Ramo Real |
 | **6** | Orquídeas | — | — | — |
 
@@ -215,6 +215,11 @@ Hay **3 pedidos** a la vez, cada uno con **3 minutos** de límite (**5 minutos**
 |---|:---:|---:|:---:|---|
 | 🌉 Ribera del Río | 2 | 2.500 € | 2 / 0 / 2 | +15 % de ingresos |
 | 📚 Biblioteca | 2 | 3.000 € | 3 / 2 / 0 | +30 % de ingresos |
+| 🏫 Colegio | 2 | 5.000 € | 4 / 2 / 1 | Cursos con mejoras permanentes |
+| 🏛️ Ayuntamiento | 2 | 6.000 € | 4 / 2 / 2 | Impuestos y medidas para el pueblo |
+| 🚒 Parque de bomberos | 3 | 8.000 € | 5 / 2 / 3 | Emergencias con premio |
+| 🏥 Hospital | 3 | 9.000 € | 5 / 4 / 2 | Pacientes que curar |
+| 🎬 Cine | 4 | 12.000 € | 6 / 5 / 3 | Taquilla de cada película |
 | 🍔 Hamburguesería | 3 | 4.500 € | 4 / 3 / 1 | Nueva tienda |
 | 🏔️ Mirador de Montaña | 4 | 6.000 € | 4 / 2 / 3 | +20 % de ingresos |
 | 🏨 Hotel Rural | 4 | 7.000 € | 6 / 5 / 2 | Nueva tienda |
@@ -224,6 +229,19 @@ Hay **3 pedidos** a la vez, cada uno con **3 minutos** de límite (**5 minutos**
 **Tú eliges el sitio.** Al comprar un edificio o una vivienda aparece en el mapa: arrástralo hasta donde quieras y confirma. El recuadro se pone rojo si no cabe, y no se cobra nada hasta colocarlo. Con el botón 🏗️ también puedes mover las tiendas, los corrales, el molino y las casas que ya tienes.
 
 **🏡 Viviendas:** cada una suma 10 habitantes y un 10 % de ingresos. También aumenta la demanda, así que llegan más pedidos grandes. La primera que construyes cuesta 400 €, y el precio sube 400 € con cada una. En el mapa se ven hasta 16.
+
+### 🏫 Edificios públicos
+
+Se entra en ellos tocándolos en el mapa, y en cada uno se hace algo distinto:
+
+| Edificio | Qué se hace dentro |
+|---|---|
+| 🏫 **Colegio** | Pagas un curso (dinero, verduras y huevos para el comedor) y la mejora es para siempre: cultivos, animales, fabricación o ventas, un **5 %** por nivel y hasta 5 niveles de cada uno. Solo hay un aula, así que hay que elegir. |
+| 🏥 **Hospital** | Llegan pacientes a sus **3 camas**. Cada dolencia necesita productos concretos del granero, tarda 30 segundos en curarse y paga un **70 % más** que el mercado, más 60 €. |
+| 🚒 **Bomberos** | Cada 3 minutos hay un aviso y tres equipos para elegir. Si aciertas, cobras el premio completo y un material de obra; si no, una cuarta parte. |
+| 🏛️ **Ayuntamiento** | Recoges 20 € por vivienda y minuto (se acumulan 30 minutos) y apruebas **una** medida: ventas, cultivos, fabricación o animales, con un 10 % de mejora. |
+| 🎬 **Cine** | Alquilas una película de 2, 5 o 10 minutos. La taquilla crece con los habitantes, y las palomitas (con tu maíz) la suben un 50 %. |
+| 📚 **Biblioteca** | Una pregunta de cultura general con premio, además de su +30 % de ingresos. |
 
 ### 🚂 Tren y ✈️ avión
 
@@ -269,6 +287,10 @@ Al completar una misión aparece otra igual con un objetivo un 80 % mayor.
 
 Al ganar 50.000 € puedes reiniciar la granja a cambio de **Semillas Doradas**: una por cada 50.000 € ganados. Cada semilla suma **un 25 % de ingresos para siempre**. Pierdes el dinero, los animales, los edificios y el nivel, pero conservas las semillas.
 
+### 🎵 Música y sonido
+
+Suena una melodía de granja propia, compuesta para el juego y generada por código. Al entrar en una tienda se oye la campanilla, y en un corral, la verja y los animales que viven en él. El botón 🎵 quita solo la música y 🔊 todo el sonido.
+
 ### 💾 Cuentas y guardado
 
 - **Sin cuenta:** la partida se guarda en el navegador.
@@ -287,6 +309,9 @@ Al ganar 50.000 € puedes reiniciar la granja a cambio de **Semillas Doradas**:
 | [`style.css`](style.css) | El diseño visual y la adaptación a móvil |
 | [`script.js`](script.js) | La lógica del juego, el motor 3D, el guardado y el inicio de sesión |
 | [`js/data.js`](js/data.js) | Los datos del juego: cultivos, recetas, edificios, zonas y misiones |
+| [`js/city.js`](js/city.js) | Qué se puede hacer en cada edificio público |
+| [`js/models.js`](js/models.js) | Las formas de las montañas y de las personas |
+| [`js/sound.js`](js/sound.js) | La música, los efectos y las voces de los animales |
 | [`js/math3d.js`](js/math3d.js) | Las matemáticas de la cámara y los objetos 3D |
 | [`js/supabase.js`](js/supabase.js) | La conexión con Supabase |
 | [`api/config.js`](api/config.js) | Función de Vercel que entrega la configuración pública |
@@ -303,7 +328,9 @@ El mundo se construye con piezas sencillas (cajas, esferas, conos y montañas ge
 - **Césped, tierra y roca** con textura generada por fórmulas, sin imágenes.
 - **Agua animada** con reflejos, espuma en las orillas y una cascada.
 - **Un valle con vida:** vecinos y perros que pasean por las calles, familias de patos y una barca que recorre el río hasta el mar.
-- **Interiores en 3D** de las tiendas, el molino y los corrales.
+- **Montañas con relieve:** crestas, roca, pradera y nieve donde se posa.
+- **Personas modeladas** con cara, peinado, manos y el uniforme de su oficio.
+- **Interiores en 3D** de las tiendas, los edificios públicos, el molino y los corrales.
 - **Día, atardecer, noche y lluvia**, cada uno con su luz.
 - **Ajuste automático:** si el equipo va muy lento, el juego quita las sombras para ganar fluidez.
 

@@ -1990,3 +1990,16 @@ body.interior-open { overflow: hidden; }
 .plot-seed-btn { display: grid; text-align: left; }
 .plot-seed-btn small { font-weight: 600; opacity: .85; }
 .recipe-card-trade { opacity: .8; }
+
+.sound-pill[aria-pressed="false"] { background: #ece9e2; border-color: #cfc8ba; opacity: .6; }
+#music-toggle[aria-pressed="false"] { text-decoration: line-through; }
+
+.civic-wait { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 10px; margin: 8px 0; padding: 10px 12px; border-radius: 14px; background: #fff7e2; border: 2px solid #eccb8a; }
+.civic-wait small { grid-column: 1 / -1; font-size: 13px; font-weight: 700; }
+.civic-clock { font-variant-numeric: tabular-nums; }
+.civic-story { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; margin: 0; padding: 12px; border-radius: 14px; background: #fde4d8; color: #7d2611; font-size: 15px; }
+.civic-story span { font-size: 38px; }
+.civic-result { margin: 0 0 8px; padding: 9px 12px; border-radius: 12px; background: #fde4d8; color: #8a2a12; font-weight: 800; }
+.civic-result.right { background: #dcf3cd; color: #225c1d; }
+.civic-answers .interior-button { flex-basis: 100%; }
+.interior-panel .recipe-cards + .recipe-cards { margin-top: 8px; }
