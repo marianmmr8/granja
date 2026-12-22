@@ -556,6 +556,7 @@ footer { display: grid; gap: 5px; padding: 25px 0 22px; color: #9aa493; text-ali
   .interaction-panel { align-items: flex-start; flex-wrap: wrap; }
   .cow-sale-button { margin-left: auto; }
   .world-label-town { right: 11px; top: 42px; }
+  .world-label-customers { top: 73px; }
 }
 
 @media (max-width: 650px) {

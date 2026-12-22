@@ -158,6 +158,8 @@ La primera parcela que compras cuesta 50 €, y cada una de las siguientes, 50 �
 
 Cuando el corral se llena, la producción se detiene hasta que recoges. Se pueden comprar de 1 en 1, de 5 en 5, de 10 en 10 o al máximo.
 
+Los animales están vivos: caminan por su corral, se paran a pastar, mueven la cola y las gallinas picotean con sus pollitos. Para que el juego vaya fluido se dibujan como máximo 14 gallinas, 10 vacas y 10 ovejas, aunque todas las que tengas siguen produciendo.
+
 ### 🧺 Granero
 
 Guarda todo lo que recoges. Empieza con **150 espacios** y se amplía de 30 en 30 con ladrillos, cristales y herramientas. Si está lleno, no puedes recoger más.
@@ -165,6 +167,8 @@ Guarda todo lo que recoges. Empieza con **150 espacios** y se amplía de 30 en 3
 ### 🏘️ Tiendas: fabricar y vender
 
 Cada tienda transforma tus productos en artículos que valen más: la mayoría de los encargos pagan **un 80 % más** que sus ingredientes por separado. Las recetas de mayor nivel añaden un 8 % por cada nivel de desbloqueo.
+
+Cada edificio tiene su propia forma y un letrero con su logotipo: una tarta en la panadería, un plato en el restaurante, una camiseta en la tienda de ropa, una flor en la floristería, etc.
 
 | Tienda | Qué fabrica | Tiempo |
 |---|---|---:|

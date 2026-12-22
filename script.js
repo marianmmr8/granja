@@ -762,12 +762,12 @@
   }
 
   function getCoopLayout() {
-    const groups = Math.max(1, Math.ceil(Math.max(1, state.hens) / 5));
+    const groups = Math.max(1, Math.ceil(Math.min(20, Math.max(1, state.hens)) / 5));
     const x = -20;
     const z = -12;
     const back = z + 1.55;
     const width = 4.8 + (groups - 1) * 0.9;
-    const depth = 2.15;
+    const depth = 3;
     return {
       x,
       z,
@@ -2151,7 +2151,7 @@
   }
 
   // Materiales del sombreador principal
-  const MAT = { plain: 0, grass: 1, river: 2, sea: 3, mountain: 4, cloud: 5, glow: 6, dirt: 7, waterfall: 8, roof: 9, wall: 10 };
+  const MAT = { plain: 0, grass: 1, river: 2, sea: 3, mountain: 4, cloud: 5, glow: 6, dirt: 7, waterfall: 8, roof: 9, wall: 10, sign: 11, hide: 12, wool: 13 };
   const LIGHT_DIR = normalize([-0.45, 0.85, 0.5]);
   const SHADOW_HALF_SIZE = 44;
   const MAX_SHADOW_CASTERS = 4000;
@@ -2162,6 +2162,11 @@
   let slowFrameScore = 0;
   let lastRenderAt = 0;
   let nightLights = false;
+  let signTexture = null;
+  let recorder = null;
+  const bakedModels = new Map();
+  let plotBedsKey = "";
+  const pitchedMatrix = new Float32Array(16);
 
   function linkProgram(vertexSource, fragmentSource) {
     const linked = gl.createProgram();
@@ -2220,6 +2225,8 @@
       uniform float uMaterial;
       uniform float uShadowOn;
       uniform sampler2D uShadowMap;
+      uniform sampler2D uSignMap;
+      uniform vec3 uSign;
       varying vec3 vNormal;
       varying vec3 vWorld;
       varying vec3 vLocal;
@@ -2268,6 +2275,14 @@
           lit = base * mix(vec3(0.8, 0.86, 0.95), vec3(1.04), smoothstep(-0.7, 0.5, normal.y)) * uLightTint;
         } else if (uMaterial > 5.5 && uMaterial < 6.5) {
           lit = base;
+        } else if (uMaterial > 10.5 && uMaterial < 11.5) {
+          // Letrero: esquinas redondeadas y logotipo por las dos caras
+          vec2 corner = max(abs(vLocal.xy) - 0.36, 0.0);
+          if (length(corner) > 0.141) discard;
+          vec2 uv = vec2(vLocal.x * (normal.z < -0.5 ? -1.0 : 1.0), vLocal.y) + 0.5;
+          vec3 art = texture2D(uSignMap, (uSign.xy + clamp(uv, 0.01, 0.99)) * 0.25).rgb;
+          float sunFace = 0.78 + 0.3 * max(dot(normal, SUN), 0.0) * (normal.y > 0.5 ? 1.0 : shade);
+          lit = mix(art * sunFace * uLightTint, art, uSign.z);
         } else if (uMaterial > 1.5 && uMaterial < 3.5) {
           bool sea = uMaterial > 2.5;
           vec2 flow = sea ? vec2(uTime * 0.25, -uTime * 0.35) : vec2(0.0, -uTime * 1.1);
@@ -2289,7 +2304,13 @@
           foam = max(foam, smoothstep(0.74, 0.86, waves) * 0.35 * (1.0 - far));
           lit = mix(water, vec3(0.94, 0.98, 1.0), foam) * uLightTint + glint * vec3(0.55, 0.52, 0.42);
         } else {
-          if (uMaterial > 9.5) {
+          if (uMaterial > 12.5) {
+            base *= 0.8 + 0.36 * noise(vLocal.xy * 11.0 + vLocal.z * 9.0);
+          } else if (uMaterial > 11.5) {
+            float seed = fract(uColor.r * 97.0) * 23.0;
+            float patches = noise(vLocal.xy * vec2(3.6, 3.2) + vec2(seed, abs(vLocal.z) * 1.6 + step(0.0, vLocal.z) * 5.0));
+            base = mix(base, vec3(0.17, 0.14, 0.13), smoothstep(0.56, 0.6, patches));
+          } else if (uMaterial > 9.5) {
             float plank = smoothstep(0.84, 0.95, fract(vWorld.y * 3.4)) * (1.0 - abs(normal.y)) * (1.0 - far);
             base *= 1.0 - plank * 0.13;
           } else if (uMaterial > 8.5) {
@@ -2333,6 +2354,7 @@
       ["viewProjection", "uViewProjection"], ["model", "uModel"], ["color", "uColor"],
       ["fogColor", "uFogColor"], ["lightTint", "uLightTint"], ["eye", "uEye"], ["sun", "uSun"],
       ["time", "uTime"], ["material", "uMaterial"], ["shadowOn", "uShadowOn"],
+      ["signMap", "uSignMap"], ["sign", "uSign"],
       ["shadowMap", "uShadowMap"], ["shadowMatrix", "uShadowMatrix"]
     ].forEach(([key, name]) => { locations[key] = gl.getUniformLocation(program, name); });
     gl.enableVertexAttribArray(0);
@@ -2354,6 +2376,8 @@
       wheel: createCylinderMesh(14, true)
     };
     meshes.scenery = createScenery();
+    bakedModels.clear();
+    signTexture = createSignTexture();
     initializeSky();
     shadow = hasHighp ? createShadowMap(shadowSize) : null;
   }
@@ -2488,7 +2512,7 @@
 
   function setMaterial(material) {
     currentMaterial = material;
-    gl.uniform1f(locations.material, material);
+    if (!recorder) gl.uniform1f(locations.material, material);
   }
 
   function compileShader(type, source) {
@@ -2866,6 +2890,10 @@
 
   function drawMesh(mesh, x, y, z, sx, sy, sz, color, angle) {
     if (!gl || !mesh) return;
+    if (recorder) {
+      recorder.push({ part: [mesh, x, y, z, sx, sy, sz, angle || 0], color, material: currentMaterial, tall: y + sy * 0.5 > 0.14 });
+      return;
+    }
     drawModel(mesh, writeModelMatrix(x, y, z, sx, sy, sz, angle || 0), color, y + sy * 0.5 > 0.14);
   }
 
@@ -2880,6 +2908,364 @@
       shadow.casterModels.set(model, shadow.casterMeshes.length * 16);
       shadow.casterMeshes.push(mesh);
     }
+  }
+
+  // Dibuja algo fijo. La primera vez une sus piezas por color; después cuesta muy poco.
+  function drawBaked(key, x, z, build) {
+    let layers = bakedModels.get(key);
+    const previous = currentMaterial;
+    if (!layers) {
+      recorder = [];
+      currentMaterial = MAT.plain;
+      const parts = recorder;
+      try {
+        build();
+      } finally {
+        recorder = null;
+      }
+      const groups = new Map();
+      parts.forEach(({ part, color, material, tall }) => {
+        const base = `${color.join(",")}|${material}|${tall}`;
+        let group = groups.get(base);
+        const size = part[0].source.vertices.length / 3;
+        if (!group || group.size + size > 60000) {
+          if (group) groups.set(`${base}|${groups.size}`, group);
+          group = { color, material, tall, size: 0, parts: [] };
+          groups.set(base, group);
+        }
+        group.size += size;
+        group.parts.push(part);
+      });
+      layers = [...groups.values()].map(group => {
+        const mesh = mergeParts(group.parts);
+        mesh.source = null;
+        return { mesh, color: group.color, material: group.material, tall: group.tall };
+      });
+      bakedModels.set(key, layers);
+    }
+    layers.forEach(layer => {
+      setMaterial(layer.material);
+      drawModel(layer.mesh, writeModelMatrix(x, 0, z, 1, 1, 1, 0), layer.color, layer.tall);
+    });
+    setMaterial(previous);
+  }
+
+  const SIGN_CELLS = {
+    bakery: 0, restaurant: 1, clothing: 2, florist: 3,
+    burger: 4, hotel: 5, library: 6, helipad: 7,
+    hen: 8, cow: 9, sheep: 10, market: 11,
+    train: 12, mine: 13
+  };
+
+  // Dibuja todos los letreros en una sola textura de 4 x 4 casillas.
+  function createSignTexture() {
+    const size = window.matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    const ellipse = (x, y, rx, ry, color, turn = 0) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, turn, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    const rect = (x, y, w, h, color) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w, h);
+    };
+    const shape = (color, points) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.closePath();
+      ctx.fill();
+    };
+    const line = (color, width, points) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+    };
+    const face = (skin, muzzle) => {
+      ellipse(50, 42, 19, 23, skin);
+      ellipse(50, 55, 14, 10, muzzle);
+      [43, 57].forEach(x => ellipse(x, 38, 2.8, 3.6, "#1d1a18"));
+      [45, 55].forEach(x => ellipse(x, 55, 1.8, 2.4, "#6b4038"));
+    };
+    const signs = {
+      bakery: ["PANADERÍA", "#b4532a", () => {
+        ellipse(50, 66, 34, 5, "#f3e3c8");
+        rect(22, 47, 56, 18, "#f6c98b");
+        rect(22, 53, 56, 4, "#e2557a");
+        rect(30, 31, 40, 17, "#fbe3bd");
+        rect(22, 45, 56, 5, "#fff6ec");
+        rect(30, 29, 40, 5, "#ff9bb5");
+        [26, 34, 42, 50, 58, 66, 74].forEach(x => ellipse(x, 50, 4, 4.5, "#fff6ec"));
+        [34, 42, 50, 58, 66].forEach(x => ellipse(x, 34, 4, 4.5, "#ff9bb5"));
+        ellipse(50, 23, 6, 6, "#d7263d");
+        line("#4d8a3a", 1.8, [[50, 18], [54, 11]]);
+      }],
+      restaurant: ["RESTAURANTE", "#9c2f26", () => {
+        ellipse(50, 42, 23, 23, "#ffffff");
+        ellipse(50, 42, 16, 16, "#f1e7da");
+        ellipse(46, 43, 8, 6, "#d9622b", 0.4);
+        ellipse(56, 39, 5, 5, "#5fa845");
+        ellipse(54, 48, 4, 4, "#e53b34");
+        line("#ffe9b8", 3.4, [[17, 34], [17, 66]]);
+        [12.5, 17, 21.5].forEach(x => line("#ffe9b8", 2, [[x, 18], [x, 31]]));
+        line("#ffe9b8", 2.4, [[12.5, 32], [21.5, 32]]);
+        line("#ffe9b8", 3.4, [[83, 40], [83, 66]]);
+        ellipse(83, 29, 4.4, 12, "#ffe9b8");
+      }],
+      clothing: ["MODA", "#5d3b8c", () => {
+        shape("#ffd166", [[36, 20], [20, 31], [27, 43], [34, 39], [34, 67], [66, 67], [66, 39], [73, 43], [80, 31], [64, 20]]);
+        ellipse(50, 20, 10, 7, "#5d3b8c");
+        [46, 54].forEach(y => rect(34, y, 32, 4, "#ef476f"));
+        line("#ffffff", 2, [[50, 9], [50, 13]]);
+      }],
+      florist: ["FLORISTERÍA", "#2f7d4f", () => {
+        line("#a6e08a", 4, [[50, 44], [50, 73]]);
+        ellipse(41, 64, 9, 4, "#a6e08a", 0.5);
+        ellipse(59, 60, 9, 4, "#a6e08a", -0.5);
+        for (let i = 0; i < 8; i += 1) {
+          const angle = i * Math.PI / 4;
+          ellipse(50 + Math.cos(angle) * 15, 35 + Math.sin(angle) * 15, 11, 7, i % 2 ? "#ff7aa8" : "#ff9dc0", angle);
+        }
+        ellipse(50, 35, 8.5, 8.5, "#ffd23f");
+      }],
+      burger: ["BURGER", "#d1342c", () => {
+        ctx.fillStyle = "#f0a23e";
+        ctx.beginPath();
+        ctx.ellipse(50, 38, 28, 22, 0, Math.PI, 0);
+        ctx.fill();
+        [[38, 27], [50, 22], [62, 27], [45, 32], [57, 32]].forEach(([x, y]) => ellipse(x, y, 2, 1.3, "#fff1cc"));
+        line("#63b548", 6, [[24, 43], [34, 40], [44, 44], [54, 40], [64, 44], [76, 41]]);
+        rect(23, 46, 54, 8, "#6b3a20");
+        shape("#ffd23f", [[25, 45], [75, 45], [60, 53], [52, 46]]);
+        rect(24, 56, 52, 9, "#f0a23e");
+      }],
+      hotel: ["HOTEL", "#1d5f63", () => {
+        [32, 50, 68].forEach(x => {
+          const star = [];
+          for (let i = 0; i < 10; i += 1) {
+            const radius = i % 2 ? 3 : 7;
+            const angle = i * Math.PI / 5 - Math.PI / 2;
+            star.push([x + Math.cos(angle) * radius, 19 + Math.sin(angle) * radius]);
+          }
+          shape("#ffd23f", star);
+        });
+        rect(20, 34, 5, 34, "#ffe9c9");
+        rect(75, 48, 5, 20, "#ffe9c9");
+        rect(24, 52, 52, 9, "#ffffff");
+        ellipse(35, 48, 9, 5, "#ffffff");
+        rect(44, 45, 32, 11, "#ff8c61");
+      }],
+      library: ["BIBLIOTECA", "#33507c", () => {
+        shape("#e0b35a", [[17, 28], [50, 35], [83, 28], [83, 65], [50, 71], [17, 65]]);
+        shape("#fffaf0", [[20, 24], [49, 32], [49, 67], [20, 60]]);
+        shape("#f3ead8", [[80, 24], [51, 32], [51, 67], [80, 60]]);
+        [34, 41, 48].forEach(y => {
+          line("#9aa7ba", 1.6, [[25, y], [44, y + 5]]);
+          line("#9aa7ba", 1.6, [[75, y], [56, y + 5]]);
+        });
+      }],
+      helipad: ["HELIPUERTO", "#2b3f57", () => {
+        ellipse(50, 42, 27, 27, "#ffd23f");
+        ellipse(50, 42, 22, 22, "#2b3f57");
+        rect(38, 28, 6, 28, "#ffffff");
+        rect(56, 28, 6, 28, "#ffffff");
+        rect(42, 39, 16, 6, "#ffffff");
+      }],
+      hen: ["GALLINAS", "#c9792b", () => {
+        ellipse(46, 48, 22, 17, "#fffaf0");
+        shape("#fffaf0", [[28, 44], [15, 24], [38, 36]]);
+        ellipse(65, 31, 10, 11, "#fffaf0");
+        [59, 65, 71].forEach(x => ellipse(x, 19, 3.6, 4.6, "#d7263d"));
+        shape("#f4a024", [[74, 29], [84, 33], [74, 36]]);
+        ellipse(74, 41, 2.8, 4.4, "#d7263d");
+        ellipse(67, 29, 1.9, 2.3, "#1d1a18");
+        ellipse(43, 49, 11, 7, "#ecdcbf");
+        [42, 51].forEach(x => line("#f4a024", 2.6, [[x, 64], [x, 72]]));
+      }],
+      cow: ["VACAS", "#3f7d3a", () => {
+        ellipse(26, 32, 10, 5.5, "#3a302c", 0.4);
+        ellipse(74, 32, 10, 5.5, "#3a302c", -0.4);
+        [[36, 1], [64, -1]].forEach(([x, d]) => shape("#f2e2b8", [[x - 4, 23], [x + 4, 23], [x - d * 5, 10]]));
+        face("#ffffff", "#f3a9a4");
+        ellipse(41, 35, 7, 10, "#3a302c", 0.3);
+        ellipse(42, 38, 2.4, 3, "#ffffff");
+        ellipse(42, 38, 1.4, 2, "#1d1a18");
+      }],
+      sheep: ["OVEJAS", "#3d78a8", () => {
+        for (let i = 0; i < 11; i += 1) {
+          const angle = i * Math.PI * 2 / 11;
+          ellipse(50 + Math.cos(angle) * 21, 40 + Math.sin(angle) * 19, 10, 10, "#ffffff");
+        }
+        ellipse(50, 40, 21, 19, "#ffffff");
+        ellipse(32, 41, 8, 4, "#4a403c", 0.4);
+        ellipse(68, 41, 8, 4, "#4a403c", -0.4);
+        ellipse(50, 45, 13, 17, "#4a403c");
+        ellipse(50, 28, 13, 8, "#ffffff");
+        [45, 55].forEach(x => {
+          ellipse(x, 42, 3, 3.6, "#ffffff");
+          ellipse(x, 42.6, 1.6, 2.2, "#1d1a18");
+        });
+        ellipse(50, 55, 4, 2.4, "#e59a96");
+      }],
+      market: ["MERCADO", "#b8322c", () => {
+        ellipse(36, 38, 11, 11, "#e53b34");
+        ellipse(52, 33, 12, 12, "#f59a23");
+        ellipse(66, 39, 10, 10, "#7bbf4a");
+        line("#4d8a3a", 2.4, [[52, 22], [57, 14]]);
+        shape("#d9a55b", [[18, 44], [82, 44], [74, 70], [26, 70]]);
+        [51, 58, 65].forEach(y => line("#a9743a", 2, [[22, y], [78, y]]));
+      }],
+      train: ["ESTACIÓN", "#7a2a22", () => {
+        rect(24, 34, 36, 22, "#3d8ad8");
+        rect(56, 20, 20, 36, "#2d6cb3");
+        rect(60, 25, 12, 12, "#d9f1ff");
+        rect(29, 20, 8, 15, "#2b2f36");
+        rect(53, 16, 26, 5, "#f2b632");
+        [33, 49, 67].forEach(x => {
+          ellipse(x, 60, 8, 8, "#2b2f36");
+          ellipse(x, 60, 3.4, 3.4, "#f2b632");
+        });
+        ellipse(32, 14, 5, 4, "#ffffff");
+        ellipse(41, 10, 6, 5, "#ffffff");
+      }],
+      mine: ["MINA", "#4b4038", () => {
+        line("#c08a4e", 6, [[34, 68], [62, 26]]);
+        ctx.strokeStyle = "#dfe5ea";
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(45, 50, 34, -1.45, -0.15);
+        ctx.stroke();
+        shape("#ffd23f", [[62, 58], [70, 52], [79, 58], [76, 69], [65, 69]]);
+        shape("#6fd3ef", [[18, 58], [25, 50], [32, 57], [25, 70]]);
+      }]
+    };
+    const cell = size / 4;
+    Object.entries(signs).forEach(([key, [name, color, drawLogo]]) => {
+      const index = SIGN_CELLS[key];
+      ctx.save();
+      ctx.translate((index % 4) * cell, Math.floor(index / 4) * cell);
+      ctx.scale(cell / 100, cell / 100);
+      rect(0, 0, 100, 100, "#fff3d6");
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(18, 5);
+      ctx.arcTo(95, 5, 95, 95, 12);
+      ctx.arcTo(95, 95, 5, 95, 12);
+      ctx.arcTo(5, 95, 5, 5, 12);
+      ctx.arcTo(5, 5, 95, 5, 12);
+      ctx.closePath();
+      ctx.fill();
+      drawLogo();
+      ctx.fillStyle = "#fff8e6";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "900 15px 'Trebuchet MS', Arial, sans-serif";
+      const scale = Math.min(1.15, 82 / ctx.measureText(name).width);
+      ctx.translate(50, 84);
+      ctx.scale(scale, Math.min(1.15, scale * 1.25));
+      ctx.fillText(name, 0, 0);
+      ctx.restore();
+    });
+    const texture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
+    return texture;
+  }
+
+  function drawSign(key, x, y, z, size, angle = -0.2, post = false) {
+    const index = SIGN_CELLS[key];
+    if (post) {
+      drawMesh(meshes.cylinder, x, y / 2, z, 0.13, y, 0.13, [0.45, 0.28, 0.17]);
+      drawSphere(x, y + size / 2 + 0.06, z, 0.18, 0.18, 0.18, [0.96, 0.8, 0.35]);
+    }
+    setMaterial(MAT.sign);
+    gl.uniform3f(locations.sign, index % 4, 3 - Math.floor(index / 4), nightLights ? 0.85 : 0);
+    drawBox(x + Math.sin(angle) * 0.09, y, z + Math.cos(angle) * 0.09, size, size, 0.1, [1, 1, 1], angle);
+    setMaterial(MAT.plain);
+  }
+
+  function drawSmoke(x, y, z, now, amount = 4) {
+    setMaterial(MAT.cloud);
+    for (let i = 0; i < amount; i += 1) {
+      const life = (now / 3200 + i / amount) % 1;
+      const size = (0.22 + life * 0.5) * (1 - Math.pow(life, 5));
+      drawSphere(x + Math.sin(life * 5 + i) * 0.16 + life * 0.35, y + life * 1.9, z, size, size * 0.9, size, [0.93, 0.93, 0.95]);
+    }
+    setMaterial(MAT.plain);
+  }
+
+  // Piezas de un animal: x local hacia delante, con cabeceo opcional.
+  function createCreature(x, z, yaw, scale = 1) {
+    const cy = Math.cos(yaw);
+    const sy = Math.sin(yaw);
+    const part = (mesh, lx, ly, lz, sx, sh, sz, color, pitch = 0) => {
+      const cp = Math.cos(pitch);
+      const sp = Math.sin(pitch);
+      const m = pitchedMatrix;
+      const wx = sx * scale, wh = sh * scale, wz = sz * scale;
+      m[0] = wx * cp * cy; m[1] = wx * sp; m[2] = -wx * cp * sy; m[3] = 0;
+      m[4] = -wh * sp * cy; m[5] = wh * cp; m[6] = wh * sp * sy; m[7] = 0;
+      m[8] = wz * sy; m[9] = 0; m[10] = wz * cy; m[11] = 0;
+      m[12] = x + (lx * cy + lz * sy) * scale;
+      m[13] = ly * scale;
+      m[14] = z + (-lx * sy + lz * cy) * scale;
+      m[15] = 1;
+      drawModel(mesh, m, color, true);
+    };
+    const limb = (x0, y0, x1, y1, lz, width, color) => {
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      part(meshes.cylinder, (x0 + x1) / 2, (y0 + y1) / 2, lz, width, Math.hypot(dx, dy), width, color, Math.atan2(-dx, dy));
+    };
+    return { part, limb };
+  }
+
+  // Comportamiento: girarse, caminar a otro punto y pararse a comer.
+  function animalPose(id, now, period, rangeX, rangeZ) {
+    const random = (a, b) => {
+      const value = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+      return value - Math.floor(value);
+    };
+    const smooth = value => {
+      const t = Math.max(0, Math.min(1, value));
+      return t * t * (3 - 2 * t);
+    };
+    const time = now / 1000 / period + random(id, 1) * 40 + 2;
+    const step = Math.floor(time);
+    const f = time - step;
+    const point = k => [(random(id, k) - 0.5) * 2 * rangeX, (random(id + 0.5, k) - 0.5) * 2 * rangeZ];
+    const heading = (from, to) => Math.atan2(-(to[1] - from[1]), to[0] - from[0]);
+    const a = point(step);
+    const b = point(step + 1);
+    const previous = heading(point(step - 1), a);
+    let turn = heading(a, b) - previous;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const progress = smooth((f - 0.1) / 0.36);
+    return {
+      x: a[0] + (b[0] - a[0]) * progress,
+      z: a[1] + (b[1] - a[1]) * progress,
+      angle: previous + turn * smooth(f / 0.14),
+      walk: f > 0.02 && f < 0.46 ? Math.sin(Math.PI * (f - 0.02) / 0.44) : 0,
+      graze: smooth((f - 0.52) / 0.07) * (1 - smooth((f - 0.92) / 0.07))
+    };
   }
 
   // Pieza que gira alrededor de un eje horizontal, como un aspa.
@@ -3024,109 +3410,277 @@
     drawSphere(x - 0.12 * size, 2.05 * size, z + 0.1 * size, 0.9 * size, 0.72 * size, 0.86 * size, [0.36, 0.73, 0.32]);
   }
 
-  function drawChicken(x, z, scale) {
-    const size = scale || 1;
-    drawSphere(x, 0.36 * size, z, 0.68 * size, 0.5 * size, 0.55 * size, [0.97, 0.94, 0.83]);
-    drawSphere(x + 0.25 * size, 0.64 * size, z - 0.05 * size, 0.35 * size, 0.34 * size, 0.34 * size, [0.98, 0.96, 0.87]);
-    drawCone(x + 0.42 * size, 0.61 * size, z - 0.05 * size, 0.2 * size, 0.17 * size, 0.2 * size, [0.95, 0.58, 0.13]);
-    [-0.17, 0.11].forEach(dz => drawSphere(x + 0.36 * size, 0.7 * size, z + dz * size, 0.06 * size, 0.07 * size, 0.06 * size, [0.12, 0.1, 0.08]));
-    [0.16, 0.26, 0.35].forEach(dx => drawSphere(x + dx * size, 0.84 * size, z - 0.05 * size, 0.12 * size, 0.15 * size, 0.08 * size, [0.88, 0.2, 0.17]));
-    drawSphere(x - 0.32 * size, 0.52 * size, z, 0.3 * size, 0.4 * size, 0.2 * size, [0.9, 0.84, 0.7]);
-    [-0.1, 0.1].forEach(dz => drawBox(x, 0.09 * size, z + dz * size, 0.05 * size, 0.2 * size, 0.05 * size, [0.95, 0.6, 0.18]));
+  function drawChicken(x, z, pose, id, now) {
+    const { part, limb } = createCreature(x, z, pose.angle, 0.92);
+    const feathers = [[0.98, 0.96, 0.9], [0.76, 0.44, 0.24], [0.93, 0.8, 0.58]][id % 3];
+    const wing = [[0.9, 0.86, 0.76], [0.56, 0.3, 0.17], [0.8, 0.62, 0.38]][id % 3];
+    const step = Math.sin(now / 85 + id) * pose.walk;
+    const peck = pose.graze * (0.35 + 0.65 * Math.abs(Math.sin(now / 170 + id * 2)));
+    const flap = Math.max(0, Math.sin(now / 1900 + id * 1.7) - 0.93) * 14 * Math.abs(Math.sin(now / 55));
+    [-1, 1].forEach(side => {
+      limb(0, 0.3, step * side * 0.1, 0.04, side * 0.1, 0.045, [0.95, 0.62, 0.18]);
+      part(meshes.box, step * side * 0.1 + 0.04, 0.03, side * 0.1, 0.17, 0.03, 0.11, [0.95, 0.62, 0.18]);
+    });
+    setMaterial(MAT.wool);
+    part(meshes.sphere, 0, 0.45, 0, 0.62, 0.46, 0.44, feathers, 0.18 - peck * 0.35);
+    part(meshes.sphere, 0.17, 0.46, 0, 0.34, 0.4, 0.36, feathers);
+    [-0.3, 0, 0.3].forEach((spread, i) => {
+      part(meshes.sphere, -0.32, 0.62 + (i === 1 ? 0.05 : 0), spread * 0.3, 0.14, 0.4, 0.1, wing, 0.62);
+    });
+    [-1, 1].forEach(side => part(meshes.sphere, -0.03, 0.48 + flap * 0.12, side * (0.21 + flap * 0.1), 0.42, 0.28, 0.09 + flap * 0.16, wing, 0.12));
+    const hx = 0.3 + peck * 0.12;
+    const hy = 0.84 - peck * 0.62;
+    limb(0.18, 0.52, hx, hy, 0, 0.17, feathers);
+    part(meshes.sphere, hx, hy, 0, 0.23, 0.23, 0.21, feathers);
+    setMaterial(MAT.plain);
+    part(meshes.pine, hx + 0.15, hy - 0.02, 0, 0.09, 0.15, 0.09, [0.97, 0.66, 0.16], -Math.PI / 2 - peck * 0.7);
+    [[-0.07, 0.1], [0, 0.13], [0.07, 0.11]].forEach(([dx, dy]) => part(meshes.sphere, hx + dx, hy + dy, 0, 0.09, 0.11, 0.05, [0.87, 0.16, 0.15]));
+    part(meshes.sphere, hx + 0.1, hy - 0.11, 0, 0.06, 0.1, 0.05, [0.87, 0.16, 0.15]);
+    [-1, 1].forEach(side => part(meshes.sphere, hx + 0.06, hy + 0.03, side * 0.095, 0.045, 0.05, 0.03, [0.08, 0.07, 0.06]));
   }
 
+  function drawChick(x, z, angle, id, now) {
+    const { part } = createCreature(x, z, angle, 0.85);
+    const hop = Math.abs(Math.sin(now / 130 + id * 2)) * 0.05;
+    setMaterial(MAT.wool);
+    part(meshes.sphere, 0, 0.16 + hop, 0, 0.26, 0.22, 0.22, [1, 0.86, 0.3]);
+    part(meshes.sphere, 0.1, 0.3 + hop, 0, 0.17, 0.17, 0.16, [1, 0.88, 0.36]);
+    setMaterial(MAT.plain);
+    part(meshes.pine, 0.2, 0.29 + hop, 0, 0.05, 0.08, 0.05, [0.96, 0.55, 0.15], -Math.PI / 2);
+    [-1, 1].forEach(side => part(meshes.sphere, 0.15, 0.33 + hop, side * 0.06, 0.03, 0.035, 0.02, [0.08, 0.07, 0.06]));
+  }
+
+  const MAX_VISIBLE_LIVESTOCK = 10;
+  const MAX_VISIBLE_HENS = 14;
+
   function getAnimalPenLayout(anchor, count) {
-    const groups = Math.max(1, Math.ceil(Math.max(1, count) / 3));
-    const width = 5 + (groups - 1) * 1.25;
-    const left = anchor.growRight ? anchor.x - 2.5 : anchor.x + 2.5 - width;
-    const right = left + width;
+    const visible = Math.min(MAX_VISIBLE_LIVESTOCK, Math.max(1, count));
+    const frontColumns = Math.ceil(visible / 2);
+    const backColumns = Math.floor(visible / 2);
+    const width = Math.max(6.4, 3.3 + (frontColumns - 1) * 2.2, 5.7 + (backColumns - 1) * 2.2);
+    const right = anchor.x + 2.5;
     return {
-      left,
+      left: right - width,
       right,
       width,
-      back: anchor.z - 2.1,
+      back: anchor.z - 3.6,
       front: anchor.z + 2.1,
-      depth: 4.2
+      depth: 5.7
     };
   }
 
-  function drawCow(x, z) {
-    drawSphere(x, 0.72, z, 1.18, 0.82, 0.82, [0.94, 0.92, 0.84]);
-    drawSphere(x - 0.28, 0.78, z + 0.14, 0.42, 0.42, 0.12, [0.25, 0.24, 0.22]);
-    drawSphere(x + 0.23, 0.58, z - 0.17, 0.38, 0.32, 0.12, [0.25, 0.24, 0.22]);
-    drawSphere(x + 0.55, 1.02, z + 0.12, 0.55, 0.55, 0.52, [0.92, 0.9, 0.82]);
-    drawSphere(x + 0.65, 0.83, z + 0.38, 0.42, 0.24, 0.28, [0.86, 0.65, 0.58]);
-    drawCone(x + 0.38, 1.35, z - 0.1, 0.18, 0.35, 0.18, [0.91, 0.84, 0.61], 6);
-    drawCone(x + 0.73, 1.35, z - 0.1, 0.18, 0.35, 0.18, [0.91, 0.84, 0.61], 6);
-    [-0.38, 0.38].forEach(dx => [-0.26, 0.26].forEach(dz => {
-      drawBox(x + dx, 0.27, z + dz, 0.16, 0.52, 0.16, [0.45, 0.38, 0.31]);
-    }));
-    drawSphere(x + 0.68, 1.1, z + 0.34, 0.08, 0.09, 0.08, [0.12, 0.1, 0.09]);
-    drawSphere(x + 0.42, 1.1, z + 0.36, 0.08, 0.09, 0.08, [0.12, 0.1, 0.09]);
-    [0.24, 0.88].forEach(dx => drawSphere(x + dx, 1.14, z + 0.08, 0.24, 0.13, 0.12, [0.42, 0.36, 0.32]));
-    drawBox(x - 0.6, 0.62, z, 0.06, 0.55, 0.06, [0.86, 0.82, 0.74]);
-    drawSphere(x - 0.05, 0.36, z, 0.36, 0.24, 0.3, [0.95, 0.68, 0.66]);
+  function drawCow(x, z, pose, id, now) {
+    const { part, limb } = createCreature(x, z, pose.angle, 0.84);
+    const brown = id % 4 === 2;
+    const coat = brown ? [0.68, 0.42, 0.25] : [0.96 + (id % 5) * 0.007, 0.95, 0.92];
+    const skin = brown ? MAT.wool : MAT.hide;
+    const breathe = Math.sin(now / 700 + id) * 0.012;
+    const stride = Math.sin(now / 210 + id * 2) * pose.walk * 0.24;
+    [[0.5, 1], [0.5, -1], [-0.55, -1], [-0.55, 1]].forEach(([lx, side], i) => {
+      const swing = (i % 2 ? -1 : 1) * (i > 1 ? -1 : 1) * stride;
+      const lift = Math.max(0, swing) * 0.25;
+      limb(lx, 0.85, lx + swing * 0.5, 0.42 + lift, side * 0.23, 0.2, coat);
+      limb(lx + swing * 0.5, 0.45 + lift, lx + swing, 0.1 + lift, side * 0.23, 0.14, coat);
+      part(meshes.cylinder, lx + swing, 0.06 + lift, side * 0.23, 0.18, 0.12, 0.18, [0.2, 0.16, 0.14]);
+    });
+    setMaterial(skin);
+    part(meshes.sphere, 0, 1.0 + breathe, 0, 1.62, 0.84, 0.8 + breathe * 2, coat);
+    part(meshes.sphere, -0.48, 1.05, 0, 0.72, 0.78, 0.74, coat);
+    part(meshes.sphere, 0.48, 1.05, 0, 0.7, 0.82, 0.7, coat);
+    const chew = Math.sin(now / 150 + id) * 0.018 * (pose.walk > 0 ? 0 : 1);
+    const headX = 1.08 + pose.graze * 0.1;
+    const headY = 1.42 - pose.graze * 1.08 + Math.sin(now / 900 + id) * 0.03;
+    const tilt = -0.42 - pose.graze * 0.65;
+    limb(0.52, 1.14, headX - 0.1, headY, 0, 0.36, coat);
+    part(meshes.sphere, headX, headY, 0, 0.54, 0.36, 0.35, coat, tilt);
+    setMaterial(MAT.plain);
+    const along = (distance, up) => [headX + Math.cos(tilt) * distance - Math.sin(tilt) * up, headY + Math.sin(tilt) * distance + Math.cos(tilt) * up];
+    const [mx, my] = along(0.23, -0.03);
+    part(meshes.sphere, mx, my + chew, 0, 0.26, 0.24, 0.29, [0.94, 0.7, 0.66], tilt);
+    [-1, 1].forEach(side => {
+      const [nx, ny] = along(0.34, 0);
+      part(meshes.sphere, nx, ny + chew, side * 0.07, 0.04, 0.05, 0.04, [0.45, 0.24, 0.22]);
+      const [ex, ey] = along(0.07, 0.08);
+      part(meshes.sphere, ex, ey, side * 0.155, 0.08, 0.09, 0.05, [0.07, 0.06, 0.06]);
+      const [earX, earY] = along(-0.14, 0.08 + Math.sin(now / 420 + id + side) * 0.02);
+      part(meshes.sphere, earX, earY, side * 0.27, 0.13, 0.12, 0.26, brown ? [0.55, 0.32, 0.18] : [0.24, 0.2, 0.18]);
+      const [hornX, hornY] = along(-0.12, 0.22);
+      part(meshes.pine, hornX, hornY, side * 0.12, 0.08, 0.2, 0.08, [0.93, 0.87, 0.7]);
+    });
+    part(meshes.sphere, -0.36, 0.62, 0, 0.38, 0.26, 0.34, [0.95, 0.7, 0.67]);
+    const tail = Math.sin(now / 380 + id * 1.4) * 0.16;
+    limb(-0.8, 1.25, -0.93 + tail * 0.4, 0.62, 0, 0.055, coat);
+    part(meshes.sphere, -0.94 + tail * 0.5, 0.55, tail * 0.6, 0.12, 0.24, 0.12, [0.2, 0.16, 0.14]);
+    if (id === 0) {
+      part(meshes.cylinder, 0.8 + pose.graze * 0.1, 0.98 - pose.graze * 0.4, 0, 0.14, 0.17, 0.14, [0.95, 0.76, 0.25]);
+    }
   }
 
-  function drawSheep(x, z) {
-    [[0, 0, 0.88], [-0.31, 0.12, 0.62], [0.31, 0.12, 0.62], [0, 0.31, 0.58]]
-      .forEach(([dx, dy, size]) => drawSphere(x + dx, 0.67 + dy, z, size, size * 0.9, size, [0.96, 0.94, 0.86]));
-    drawSphere(x + 0.48, 0.79, z + 0.07, 0.42, 0.48, 0.4, [0.39, 0.34, 0.31]);
-    [-0.28, 0.28].forEach(dx => [-0.23, 0.23].forEach(dz => {
-      drawBox(x + dx, 0.25, z + dz, 0.13, 0.46, 0.13, [0.42, 0.37, 0.34]);
-    }));
-    drawSphere(x + 0.6, 0.86, z + 0.22, 0.09, 0.1, 0.08, [0.98, 0.98, 0.96]);
-    drawSphere(x + 0.62, 0.86, z + 0.25, 0.05, 0.06, 0.05, [0.08, 0.07, 0.06]);
-    [-0.16, 0.3].forEach(dz => drawSphere(x + 0.42, 0.95, z + dz, 0.16, 0.1, 0.2, [0.34, 0.29, 0.27]));
-    drawSphere(x + 0.38, 1.05, z + 0.07, 0.34, 0.24, 0.34, [0.98, 0.96, 0.9]);
+  function drawSheep(x, z, pose, id, now) {
+    const { part, limb } = createCreature(x, z, pose.angle, 0.9);
+    const fleece = id % 5 === 3 ? [0.42, 0.36, 0.33] : [0.98, 0.96, 0.9];
+    const dark = [0.27, 0.23, 0.21];
+    const stride = Math.sin(now / 170 + id * 2) * pose.walk * 0.18;
+    [[0.3, 1], [0.3, -1], [-0.34, -1], [-0.34, 1]].forEach(([lx, side], i) => {
+      const swing = (i % 2 ? -1 : 1) * (i > 1 ? -1 : 1) * stride;
+      limb(lx, 0.5, lx + swing, 0.06, side * 0.19, 0.11, dark);
+    });
+    setMaterial(MAT.wool);
+    const breathe = Math.sin(now / 620 + id) * 0.015;
+    part(meshes.sphere, 0, 0.8, 0, 1.12, 0.78 + breathe, 0.8 + breathe, fleece);
+    [[-0.38, 0.9, 0.16], [-0.38, 0.88, -0.18], [-0.05, 1.06, 0.12], [0.02, 1.04, -0.16], [0.32, 0.95, 0.17], [0.32, 0.93, -0.17],
+      [-0.2, 0.74, 0.3], [0.18, 0.74, 0.31], [-0.2, 0.74, -0.3], [0.18, 0.74, -0.31]].forEach(([lx, ly, lz]) => {
+      part(meshes.sphere, lx, ly, lz, 0.44, 0.4, 0.4, fleece);
+    });
+    part(meshes.sphere, -0.6, 0.84, Math.sin(now / 160 + id) * 0.03, 0.2, 0.22, 0.18, fleece);
+    const headX = 0.72 + pose.graze * 0.04;
+    const headY = 1.06 - pose.graze * 0.78 + Math.sin(now / 800 + id) * 0.02;
+    const tilt = -0.5 - pose.graze * 0.55;
+    limb(0.36, 0.86, headX - 0.08, headY, 0, 0.3, fleece);
+    part(meshes.sphere, headX - 0.1, headY + 0.14, 0, 0.3, 0.24, 0.3, fleece);
+    setMaterial(MAT.plain);
+    part(meshes.sphere, headX, headY, 0, 0.42, 0.26, 0.25, dark, tilt);
+    const along = (distance, up) => [headX + Math.cos(tilt) * distance - Math.sin(tilt) * up, headY + Math.sin(tilt) * distance + Math.cos(tilt) * up];
+    [-1, 1].forEach(side => {
+      const [ex, ey] = along(0.06, 0.06);
+      part(meshes.sphere, ex, ey, side * 0.105, 0.08, 0.085, 0.05, [0.98, 0.97, 0.92]);
+      part(meshes.sphere, ex + 0.015, ey, side * 0.125, 0.045, 0.05, 0.03, [0.05, 0.05, 0.05]);
+      const [earX, earY] = along(-0.12, 0.04);
+      part(meshes.sphere, earX, earY + Math.sin(now / 390 + id * side) * 0.015, side * 0.21, 0.12, 0.08, 0.22, dark);
+    });
+    const [nx, ny] = along(0.2, 0);
+    part(meshes.sphere, nx, ny, 0, 0.06, 0.06, 0.09, [0.85, 0.55, 0.53]);
   }
 
-  function drawAnimalPen(anchor, count, animalType) {
+  // Valla de madera con postes redondos y una puerta abierta en el frente.
+  function drawFence(layout, gateCenter, gateHalf) {
+    const wood = [0.68, 0.49, 0.3];
+    const light = [0.8, 0.61, 0.39];
+    const post = (x, z) => {
+      drawMesh(meshes.cylinder, x, 0.4, z, 0.16, 0.9, 0.16, wood);
+      drawSphere(x, 0.86, z, 0.19, 0.12, 0.19, light);
+    };
+    const run = (x0, z0, x1, z1) => {
+      const length = Math.hypot(x1 - x0, z1 - z0);
+      if (length < 0.1) return;
+      const count = Math.max(1, Math.round(length / 1.15));
+      for (let i = 0; i <= count; i += 1) post(x0 + (x1 - x0) * i / count, z0 + (z1 - z0) * i / count);
+      [0.26, 0.48, 0.7].forEach(y => {
+        const alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+        drawBox((x0 + x1) / 2, y, (z0 + z1) / 2, alongX ? length : 0.06, 0.1, alongX ? 0.06 : length, light);
+      });
+    };
+    const { left, right, back, front } = layout;
+    run(left, back, right, back);
+    run(left, back, left, front);
+    run(right, back, right, front);
+    run(left, front, gateCenter - gateHalf, front);
+    run(gateCenter + gateHalf, front, right, front);
+    [0.26, 0.48, 0.7].forEach(y => drawBox(gateCenter - gateHalf - 0.05, y, front + 0.42, 0.06, 0.1, 0.84, light));
+    post(gateCenter - gateHalf - 0.05, front + 0.84);
+  }
+
+  function drawGrassTufts(layout, seed, amount) {
+    let value = seed;
+    const random = () => {
+      value = (value * 16807) % 2147483647;
+      return value / 2147483647;
+    };
+    for (let i = 0; i < amount; i += 1) {
+      const x = layout.left + 0.4 + random() * (layout.width - 0.8);
+      const z = layout.back + 0.4 + random() * (layout.depth - 0.8);
+      const color = i % 2 ? [0.36, 0.64, 0.26] : [0.46, 0.72, 0.3];
+      [-0.07, 0, 0.07].forEach((offset, k) => {
+        drawMesh(meshes.pine, x + offset, 0.07 + (k === 1 ? 0.04 : 0), z + offset * 0.6, 0.07, 0.24 + random() * 0.12, 0.07, color);
+      });
+    }
+  }
+
+  function drawHayBale(x, z) {
+    drawMesh(meshes.wheel, x, 0.42, z, 0.9, 0.9, 0.8, [0.9, 0.74, 0.34]);
+    [0.42, -0.42].forEach(dz => {
+      drawMesh(meshes.wheel, x, 0.42, z + dz * 0.96, 0.62, 0.62, 0.03, [0.78, 0.6, 0.24]);
+      drawMesh(meshes.wheel, x, 0.42, z + dz * 0.98, 0.3, 0.3, 0.04, [0.92, 0.78, 0.42]);
+    });
+  }
+
+  function drawTrough(x, z, fill) {
+    drawBox(x, 0.2, z, 1.5, 0.3, 0.56, [0.5, 0.35, 0.22]);
+    drawBox(x, 0.34, z, 1.34, 0.05, 0.42, fill);
+    [-0.68, 0.68].forEach(dx => drawBox(x + dx, 0.24, z, 0.12, 0.42, 0.64, [0.4, 0.27, 0.17]));
+  }
+
+  function drawAnimalPen(anchor, count, animalType, now) {
     const layout = getAnimalPenLayout(anchor, count);
-    const centerX = (layout.left + layout.right) / 2;
-    const fence = [0.73, 0.56, 0.34];
-    drawBox(centerX, -0.06, anchor.z, layout.width, 0.08, layout.depth, [0.58, 0.48, 0.3]);
-    const gateHalfWidth = 0.75;
-    const centerZ = anchor.z;
-    [layout.left, layout.right].forEach(sideX => {
-      for (let z = layout.back; z <= layout.front + 0.01; z += 0.9) {
-        drawBox(sideX, 0.36, z, 0.1, 0.72, 0.1, fence);
+    const isCow = animalType === "cow";
+    const local = {
+      ...layout,
+      left: layout.left - anchor.x,
+      right: layout.right - anchor.x,
+      back: layout.back - anchor.z,
+      front: layout.front - anchor.z
+    };
+    drawBaked(`pen-${animalType}-${layout.width.toFixed(1)}`, anchor.x, anchor.z, () => {
+      const centerX = (local.left + local.right) / 2;
+      const centerZ = (local.back + local.front) / 2;
+      setMaterial(isCow ? MAT.dirt : MAT.grass);
+      drawBox(centerX, -0.06, centerZ, local.width, 0.08, local.depth, isCow ? [0.62, 0.5, 0.33] : [0.45, 0.66, 0.3]);
+      if (isCow) {
+        setMaterial(MAT.grass);
+        drawSphere(centerX - 0.9, -0.03, 0.5, local.width * 0.66, 0.07, 2.9, [0.42, 0.63, 0.29]);
+        setMaterial(MAT.dirt);
+        drawSphere(0.2, -0.01, 1.7, 1.7, 0.06, 0.9, [0.4, 0.3, 0.2]);
+      } else {
+        setMaterial(MAT.dirt);
+        drawSphere(0.1, -0.03, 1.6, 1.9, 0.07, 1.1, [0.68, 0.56, 0.37]);
       }
-      drawBox(sideX, 0.25, centerZ, 0.08, 0.08, layout.depth, fence);
-      drawBox(sideX, 0.58, centerZ, 0.08, 0.08, layout.depth, fence);
-    });
-    for (let x = layout.left; x <= layout.right + 0.01; x += 0.9) {
-      drawBox(x, 0.36, layout.back, 0.1, 0.72, 0.1, fence);
-      if (x < anchor.x - gateHalfWidth || x > anchor.x + gateHalfWidth) {
-        drawBox(x, 0.36, layout.front, 0.1, 0.72, 0.1, fence);
+      setMaterial(MAT.plain);
+      drawFence(local, 0, 0.8);
+      drawGrassTufts(local, isCow ? 31 : 77, isCow ? 18 : 30);
+      drawTrough(local.left + 1.2, local.back + 0.55, isCow ? [0.36, 0.66, 0.86] : [0.9, 0.76, 0.38]);
+      if (isCow) {
+        // Establo rojo con puerta en aspa y ventana de pajar
+        drawBuildingShell(1.15, -2.3, 2.3, 1.75, 2.1, [0.76, 0.22, 0.17], [0.4, 0.3, 0.28], 1.25, meshes.gableRoof, false);
+        drawBox(1.15, 0.72, -1.23, 1.22, 1.36, 0.08, [0.98, 0.96, 0.9]);
+        drawBox(1.15, 0.7, -1.2, 1.06, 1.22, 0.08, [0.62, 0.17, 0.14]);
+        drawBox(1.15, 0.7, -1.15, 0.07, 1.22, 0.05, [0.98, 0.96, 0.9]);
+        [0.14, 0.7, 1.26].forEach(y => drawBox(1.15, y, -1.15, 1.06, 0.08, 0.05, [0.98, 0.96, 0.9]));
+        drawBox(1.15, 2.15, -0.98, 0.62, 0.52, 0.1, [0.98, 0.96, 0.9]);
+        drawBox(1.15, 2.13, -0.94, 0.46, 0.38, 0.1, [0.9, 0.74, 0.34]);
+        drawHayBale(-0.75, -3.0);
+        // Lechera
+        drawMesh(meshes.cylinder, 2.05, 0.28, -0.75, 0.32, 0.5, 0.32, [0.78, 0.81, 0.85]);
+        drawMesh(meshes.cylinder, 2.05, 0.6, -0.75, 0.2, 0.18, 0.2, [0.7, 0.73, 0.78]);
+      } else {
+        // Refugio abierto con paja
+        setMaterial(MAT.wall);
+        drawBox(1.15, 0.75, -3.25, 2.3, 1.5, 0.12, [0.83, 0.7, 0.48]);
+        drawBox(2.24, 0.75, -2.3, 0.12, 1.5, 1.9, [0.83, 0.7, 0.48]);
+        drawBox(0.06, 0.75, -2.75, 0.12, 1.5, 1.0, [0.83, 0.7, 0.48]);
+        setMaterial(MAT.plain);
+        [0.08, 2.22].forEach(px => drawMesh(meshes.cylinder, px, 0.75, -1.35, 0.15, 1.5, 0.15, [0.58, 0.4, 0.25]));
+        drawBox(1.15, 0.05, -2.3, 2.1, 0.14, 1.8, [0.92, 0.78, 0.42]);
+        setMaterial(MAT.roof);
+        drawMesh(meshes.gableRoof, 1.15, 1.95, -2.3, 2.8, 0.95, 2.5, [0.35, 0.55, 0.42]);
+        setMaterial(MAT.plain);
+        drawHayBale(-0.75, -3.0);
+        // Cesto con ovillos de lana
+        drawMesh(meshes.cylinder, 1.95, 0.18, -0.7, 0.55, 0.36, 0.55, [0.66, 0.46, 0.27]);
+        [[-0.1, 0.05, [0.96, 0.94, 0.9]], [0.12, 0.06, [0.55, 0.72, 0.9]], [0, -0.13, [0.95, 0.66, 0.72]]]
+          .forEach(([dx, dz, color]) => drawSphere(1.95 + dx, 0.42, -0.7 + dz, 0.28, 0.26, 0.28, color));
       }
-    }
-    drawBox(centerX, 0.25, layout.back, layout.width, 0.08, 0.08, fence);
-    drawBox(centerX, 0.58, layout.back, layout.width, 0.08, 0.08, fence);
-    const leftWidth = anchor.x - gateHalfWidth - layout.left;
-    const rightWidth = layout.right - anchor.x - gateHalfWidth;
-    [0.25, 0.58].forEach(y => {
-      drawBox(layout.left + leftWidth / 2, y, layout.front, leftWidth, 0.08, 0.08, fence);
-      drawBox(anchor.x + gateHalfWidth + rightWidth / 2, y, layout.front, rightWidth, 0.08, 0.08, fence);
     });
-
-    if (animalType === "cow") {
-      drawBuildingShell(anchor.x + 1.55, anchor.z - 1.1, 1.6, 1.4, 1.8, [0.74, 0.26, 0.2], [0.42, 0.3, 0.27], 0.9, meshes.gableRoof, false);
-      drawBox(anchor.x + 1.55, 0.62, anchor.z - 0.17, 0.86, 1.1, 0.08, [0.98, 0.96, 0.9]);
-      drawBox(anchor.x + 1.55, 0.6, anchor.z - 0.14, 0.68, 0.96, 0.08, [0.5, 0.2, 0.16]);
-    } else {
-      drawBuildingShell(anchor.x + 1.55, anchor.z - 1.15, 1.5, 0.95, 1.5, [0.82, 0.72, 0.5], [0.45, 0.6, 0.42], 0.7, meshes.gableRoof, false);
-      drawBox(anchor.x + 1.55, 0.42, anchor.z - 0.38, 0.7, 0.72, 0.08, [0.3, 0.22, 0.16]);
-    }
-
-    const animalCount = animalType === "cow" ? state.cows : state.sheep;
-    for (let index = 0; index < animalCount; index += 1) {
-      const group = Math.floor(index / 3);
-      const column = index % 3;
-      const animalX = anchor.x + (anchor.growRight ? group : -group) * 1.25;
-      const animalZ = layout.back + 0.65 + column * 1.2;
-      if (animalType === "cow") drawCow(animalX, animalZ);
-      else drawSheep(animalX, animalZ);
+    drawSign(animalType, layout.right + 0.25, 1.35, layout.front + 0.25, 1.15, -0.2, true);
+    const total = Math.min(MAX_VISIBLE_LIVESTOCK, isCow ? state.cows : state.sheep);
+    for (let index = 0; index < total; index += 1) {
+      const column = Math.floor(index / 2);
+      const back = index % 2 === 1;
+      const id = index + (isCow ? 0 : 50);
+      const pose = animalPose(id, now, isCow ? 11 : 8.5, 0.34, back ? 0.5 : 0.45);
+      const x = layout.right - (back ? 4.2 : 1.5) - column * 2.2 + pose.x;
+      const z = anchor.z + (back ? -1.55 : 0.7) + pose.z;
+      if (isCow) drawCow(x, z, pose, id, now);
+      else drawSheep(x, z, pose, index, now);
     }
   }
 
@@ -3141,48 +3695,234 @@
     }, 0, Math.max(0, Math.sin(now / 260 + phase)) * 0.14);
   }
 
+  function drawAwningSouth(x, y, z, length, color) {
+    const stripes = Math.max(3, Math.round(length / 0.42));
+    const width = length / stripes;
+    for (let i = 0; i < stripes; i += 1) {
+      const stripeX = x - length / 2 + width * (i + 0.5);
+      const stripe = i % 2 ? [0.99, 0.97, 0.93] : color;
+      drawBox(stripeX, y, z, width, 0.09, 0.66, stripe);
+      drawBox(stripeX, y - 0.1, z + 0.33, width, 0.2, 0.06, stripe);
+    }
+  }
+
+  function drawFlower(x, y, z, size, color) {
+    drawBox(x, y / 2, z, 0.05, y, 0.05, [0.3, 0.58, 0.26]);
+    for (let i = 0; i < 5; i += 1) {
+      const angle = i * Math.PI * 2 / 5;
+      drawSphere(x + Math.cos(angle) * size * 0.5, y, z + Math.sin(angle) * size * 0.5, size * 0.62, size * 0.36, size * 0.62, color);
+    }
+    drawSphere(x, y + size * 0.14, z, size * 0.5, size * 0.4, size * 0.5, [0.99, 0.82, 0.25]);
+  }
+
+  function drawFlatRoof(width, height, depth, wall, trim) {
+    drawBox(0, height + 0.05, 0, width + 0.3, 0.14, depth + 0.3, trim);
+    drawBox(0, height + 0.14, 0, width - 0.1, 0.06, depth - 0.1, [0.72, 0.7, 0.68]);
+    [-1, 1].forEach(side => {
+      drawBox(0, height + 0.26, side * (depth / 2 + 0.05), width + 0.3, 0.34, 0.14, wall);
+      drawBox(side * (width / 2 + 0.05), height + 0.26, 0, 0.14, 0.34, depth + 0.3, wall);
+      drawBox(0, height + 0.45, side * (depth / 2 + 0.05), width + 0.4, 0.07, 0.24, trim);
+      drawBox(side * (width / 2 + 0.05), height + 0.45, 0, 0.24, 0.07, depth + 0.4, trim);
+    });
+  }
+
+  function drawShopCounter(color) {
+    drawBox(-2.35, 0.42, -0.85, 0.6, 0.84, 1.2, color);
+    drawBox(-2.35, 0.87, -0.85, 0.72, 0.08, 1.32, [0.93, 0.85, 0.7]);
+  }
+
+  // Cada tienda tiene su propia arquitectura; todo está centrado en (0, 0).
+  const SHOP_BUILDERS = {
+    bakery() {
+      const brick = [0.72, 0.38, 0.26];
+      drawBuildingShell(0, 0, 3.8, 1.9, 3.2, [0.99, 0.88, 0.68], [0.6, 0.32, 0.2], 1.5, meshes.gableRoof, false);
+      drawBox(0, 0.3, 0, 3.9, 0.5, 3.3, brick);
+      // Horno de ladrillo con su chimenea
+      setMaterial(MAT.wall);
+      drawBox(1.95, 1.0, -0.6, 0.9, 2.0, 1.4, brick);
+      drawBox(1.95, 2.6, -0.6, 0.62, 2.3, 0.7, brick);
+      setMaterial(MAT.plain);
+      drawBox(1.95, 3.78, -0.6, 0.8, 0.14, 0.88, [0.5, 0.27, 0.2]);
+      drawDoor(-1.92, 0, [0.5, 0.28, 0.16]);
+      drawWindow(-1.92, 1.05, 1.0, 0.6, 0.66, "west");
+      drawAwning(-2.22, 1.62, 0, 3.0, [0.9, 0.52, 0.2]);
+      // Escaparate con pasteles
+      drawWindow(0, 1.08, 1.62, 2.5, 0.84, "south");
+      drawBox(0, 0.6, 1.86, 2.7, 0.1, 0.5, [0.55, 0.35, 0.2]);
+      [[-0.95, [0.99, 0.74, 0.8]], [0, [0.55, 0.32, 0.2]], [0.95, [0.99, 0.94, 0.8]]].forEach(([dx, cream]) => {
+        drawMesh(meshes.cylinder, dx, 0.74, 1.9, 0.44, 0.2, 0.44, [0.95, 0.77, 0.5]);
+        drawMesh(meshes.cylinder, dx, 0.87, 1.9, 0.47, 0.08, 0.47, cream);
+        drawSphere(dx, 0.96, 1.9, 0.13, 0.13, 0.13, [0.87, 0.16, 0.2]);
+      });
+      [-0.48, 0.48].forEach(dx => [0, 0.14].forEach(dy => drawSphere(dx, 0.71 + dy, 1.9, 0.42, 0.18, 0.22, [0.84, 0.55, 0.25])));
+      drawAwningSouth(0, 1.68, 1.95, 2.9, [0.9, 0.52, 0.2]);
+      drawShopCounter([0.72, 0.45, 0.25]);
+      [-0.3, 0, 0.3].forEach(dz => drawSphere(-2.35, 0.99, -0.85 + dz, 0.4, 0.2, 0.24, [0.84, 0.55, 0.25]));
+      // Tarta gigante en el tejado
+      const y = 3.15;
+      drawMesh(meshes.cylinder, 0, y - 0.12, -0.35, 1.9, 0.1, 1.9, [0.97, 0.97, 0.98]);
+      drawMesh(meshes.cylinder, 0, y + 0.16, -0.35, 1.6, 0.48, 1.6, [0.97, 0.8, 0.52]);
+      drawMesh(meshes.cylinder, 0, y + 0.16, -0.35, 1.63, 0.1, 1.63, [0.88, 0.3, 0.42]);
+      drawMesh(meshes.cylinder, 0, y + 0.44, -0.35, 1.66, 0.12, 1.66, [1, 0.96, 0.92]);
+      drawMesh(meshes.cylinder, 0, y + 0.7, -0.35, 1.05, 0.42, 1.05, [0.97, 0.8, 0.52]);
+      drawMesh(meshes.cylinder, 0, y + 0.94, -0.35, 1.1, 0.12, 1.1, [1, 0.66, 0.76]);
+      for (let i = 0; i < 10; i += 1) {
+        const angle = i * Math.PI / 5;
+        drawSphere(Math.cos(angle) * 0.78, y + 0.36, -0.35 + Math.sin(angle) * 0.78, 0.26, 0.3, 0.26, [1, 0.96, 0.92]);
+        if (i % 2) drawSphere(Math.cos(angle) * 0.5, y + 0.86, -0.35 + Math.sin(angle) * 0.5, 0.22, 0.28, 0.22, [1, 0.66, 0.76]);
+      }
+      drawSphere(0, y + 1.14, -0.35, 0.34, 0.34, 0.34, [0.87, 0.12, 0.2]);
+    },
+    restaurant() {
+      const wall = [0.93, 0.62, 0.43];
+      const trim = [0.99, 0.94, 0.84];
+      drawBox(0, 0.08, 0, 3.96, 0.34, 3.36, [0.55, 0.5, 0.47]);
+      drawBox(0, 1.45, 0, 3.8, 2.9, 3.2, wall);
+      drawBox(0, 1.55, 0, 3.9, 0.12, 3.3, trim);
+      drawFlatRoof(3.8, 2.9, 3.2, wall, trim);
+      drawDoor(-1.92, 0, [0.35, 0.2, 0.14], 1.2);
+      drawWindow(-1.92, 0.95, 1.02, 0.6, 0.7, "west");
+      [-0.95, 0, 0.95].forEach(dz => drawWindow(-1.92, 2.2, dz, 0.5, 0.75, "west"));
+      [-1.15, 0, 1.15].forEach(dx => drawWindow(dx, 0.95, 1.62, 0.75, 0.9, "south"));
+      drawAwning(-2.22, 1.58, 0, 3.0, [0.78, 0.18, 0.16]);
+      drawAwningSouth(0, 1.6, 1.95, 3.6, [0.78, 0.18, 0.16]);
+      drawShopCounter([0.42, 0.24, 0.17]);
+      drawMesh(meshes.cylinder, -2.35, 0.99, -0.85, 0.42, 0.16, 0.42, [0.9, 0.9, 0.92]);
+      drawSphere(-2.35, 1.06, -0.85, 0.34, 0.14, 0.34, [0.86, 0.42, 0.2]);
+      // Terraza con mesas y sombrillas
+      drawBox(0.1, -0.01, 3.0, 3.9, 0.1, 2.0, [0.72, 0.5, 0.33]);
+      [[-0.95, [0.86, 0.2, 0.17]], [1.1, [0.99, 0.94, 0.84]]].forEach(([dx, color]) => {
+        drawMesh(meshes.cylinder, dx, 0.3, 3.05, 0.1, 0.6, 0.1, [0.45, 0.3, 0.2]);
+        drawMesh(meshes.cylinder, dx, 0.6, 3.05, 0.95, 0.07, 0.95, [0.99, 0.97, 0.93]);
+        drawMesh(meshes.cylinder, dx, 1.1, 3.05, 0.06, 1.1, 0.06, [0.5, 0.35, 0.24]);
+        drawMesh(meshes.pine, dx, 1.72, 3.05, 1.7, 0.42, 1.7, color);
+        drawSphere(dx - 0.24, 0.68, 3.2, 0.26, 0.1, 0.26, [0.95, 0.68, 0.3]);
+        drawSphere(dx + 0.22, 0.7, 2.95, 0.16, 0.18, 0.16, [0.75, 0.2, 0.28]);
+        [-0.72, 0.72].forEach(cx => {
+          drawBox(dx + cx, 0.3, 3.05, 0.36, 0.07, 0.4, [0.55, 0.36, 0.22]);
+          drawBox(dx + cx, 0.14, 3.05, 0.26, 0.28, 0.3, [0.42, 0.27, 0.17]);
+          drawBox(dx + cx * 1.24, 0.55, 3.05, 0.06, 0.5, 0.4, [0.55, 0.36, 0.22]);
+        });
+      });
+      // Gorro de cocinero gigante
+      drawMesh(meshes.cylinder, 0, 3.4, -0.35, 1.25, 0.75, 1.25, [0.99, 0.99, 0.99]);
+      drawMesh(meshes.cylinder, 0, 3.18, -0.35, 1.32, 0.16, 1.32, [0.84, 0.2, 0.17]);
+      for (let i = 0; i < 6; i += 1) {
+        const angle = i * Math.PI / 3;
+        drawSphere(Math.cos(angle) * 0.45, 3.95, -0.35 + Math.sin(angle) * 0.45, 0.9, 0.75, 0.9, [0.99, 0.99, 0.99]);
+      }
+      drawSphere(0, 4.15, -0.35, 1.05, 0.75, 1.05, [0.99, 0.99, 0.99]);
+    },
+    clothing() {
+      const wall = [0.64, 0.5, 0.82];
+      const trim = [0.99, 0.97, 1];
+      drawBox(0, 0.08, 0, 3.96, 0.34, 3.36, [0.38, 0.33, 0.45]);
+      drawBox(0, 1.25, 0, 3.8, 2.5, 3.2, wall);
+      drawFlatRoof(3.8, 2.5, 3.2, [0.5, 0.36, 0.7], trim);
+      drawDoor(-1.92, 0, [0.3, 0.2, 0.45], 1.25);
+      drawWindow(-1.92, 1.1, 1.0, 0.7, 1.2, "west");
+      drawAwning(-2.22, 1.72, 0, 3.0, [0.48, 0.32, 0.72]);
+      // Escaparates grandes con maniquíes delante
+      [-0.95, 0.95].forEach(dx => drawWindow(dx, 1.08, 1.62, 1.55, 1.5, "south", trim));
+      drawBox(0, 0.05, 2.15, 3.7, 0.16, 0.95, [0.9, 0.86, 0.95]);
+      const mannequin = (dx, dress, skirt) => {
+        drawMesh(meshes.cylinder, dx, 0.18, 2.15, 0.42, 0.08, 0.42, [0.3, 0.27, 0.35]);
+        drawMesh(meshes.cylinder, dx, 0.45, 2.15, 0.07, 0.5, 0.07, [0.3, 0.27, 0.35]);
+        if (skirt) drawMesh(meshes.pine, dx, 0.82, 2.15, 0.78, 0.75, 0.6, dress);
+        else drawMesh(meshes.cylinder, dx, 0.72, 2.15, 0.36, 0.5, 0.28, [0.25, 0.32, 0.5]);
+        drawMesh(meshes.cylinder, dx, 1.15, 2.15, 0.38, 0.5, 0.26, dress);
+        drawSphere(dx, 1.38, 2.15, 0.46, 0.18, 0.28, dress);
+        drawSphere(dx, 1.62, 2.15, 0.24, 0.3, 0.24, [0.96, 0.88, 0.8]);
+      };
+      mannequin(-1.2, [0.95, 0.35, 0.5], true);
+      mannequin(-0.2, [0.98, 0.78, 0.26], false);
+      mannequin(0.9, [0.26, 0.68, 0.72], true);
+      drawShopCounter([0.42, 0.3, 0.58]);
+      [[-0.3, [0.4, 0.6, 0.88]], [0, [0.95, 0.75, 0.35]], [0.3, [0.85, 0.42, 0.55]]]
+        .forEach(([dz, color]) => drawBox(-2.35, 0.98, -0.85 + dz, 0.42, 0.16, 0.24, color));
+      // Carrete de hilo gigante con su aguja
+      drawMesh(meshes.cylinder, -0.1, 2.85, -0.35, 1.5, 0.16, 1.5, [0.85, 0.64, 0.4]);
+      for (let i = 0; i < 6; i += 1) {
+        drawMesh(meshes.cylinder, -0.1, 3.0 + i * 0.16, -0.35, 1.12 + (i % 2) * 0.06, 0.16, 1.12 + (i % 2) * 0.06, i % 2 ? [0.95, 0.38, 0.55] : [0.86, 0.28, 0.46]);
+      }
+      drawMesh(meshes.cylinder, -0.1, 4.02, -0.35, 1.5, 0.16, 1.5, [0.85, 0.64, 0.4]);
+      drawMesh(meshes.cylinder, 1.05, 3.5, -0.35, 0.09, 1.7, 0.09, [0.85, 0.88, 0.93]);
+      drawSphere(1.05, 4.4, -0.35, 0.18, 0.4, 0.12, [0.85, 0.88, 0.93]);
+    },
+    florist() {
+      const frame = [0.98, 0.98, 0.96];
+      const pane = nightLights ? [1, 0.88, 0.58] : [0.66, 0.89, 0.86];
+      // Invernadero de cristal
+      drawBox(0, 0.28, 0, 3.9, 0.6, 3.3, [0.82, 0.62, 0.5]);
+      setMaterial(nightLights ? MAT.glow : MAT.plain);
+      drawBox(0, 1.2, 0, 3.7, 1.4, 3.1, pane);
+      setMaterial(MAT.plain);
+      [-1.9, -0.95, 0, 0.95, 1.9].forEach(dx => [-1.6, 1.6].forEach(dz => drawBox(dx, 1.2, dz, 0.1, 1.4, 0.1, frame)));
+      [-1.6, -0.55, 0.55, 1.6].forEach(dz => [-1.9, 1.9].forEach(dx => drawBox(dx, 1.2, dz, 0.1, 1.4, 0.1, frame)));
+      [0.6, 1.25, 1.92].forEach(y => {
+        [-1.6, 1.6].forEach(dz => drawBox(0, y, dz, 3.9, 0.08, 0.12, frame));
+        [-1.9, 1.9].forEach(dx => drawBox(dx, y, 0, 0.12, 0.08, 3.3, frame));
+      });
+      drawMesh(meshes.hipRoof, 0, 2.5, 0, 4.1, 1.1, 3.5, [0.56, 0.84, 0.8]);
+      drawBox(0, 3.05, 0, 0.12, 0.1, 1.8, frame);
+      drawDoor(-1.95, 0, [0.35, 0.65, 0.45], 1.2);
+      drawAwning(-2.25, 1.66, 0, 2.6, [0.94, 0.42, 0.62]);
+      drawShopCounter([0.5, 0.68, 0.42]);
+      drawFlowerBox(-2.35, 0.98, -0.85, 1.05, "west");
+      // Jardineras escalonadas llenas de flores
+      const petals = [[0.93, 0.25, 0.4], [0.99, 0.8, 0.2], [0.98, 0.6, 0.78], [0.62, 0.42, 0.9], [0.99, 0.98, 0.96], [0.98, 0.5, 0.2]];
+      [[2.0, 0.3], [2.55, 0.12]].forEach(([dz, height], row) => {
+        drawBox(0, height / 2, dz, 3.8, height + 0.1, 0.5, [0.6, 0.4, 0.26]);
+        for (let i = 0; i < 9; i += 1) {
+          drawFlower(-1.7 + i * 0.425, height + 0.3 + ((i + row) % 2) * 0.1, dz, 0.24, petals[(i + row * 2) % petals.length]);
+        }
+      });
+      [[-2.35, 1.75], [2.2, 1.9]].forEach(([dx, dz], i) => {
+        drawMesh(meshes.cylinder, dx, 0.22, dz, 0.5, 0.44, 0.5, [0.8, 0.43, 0.3]);
+        drawSphere(dx, 0.68, dz, 0.75, 0.7, 0.75, [0.27, 0.6, 0.3]);
+        [0, 1.6, 3.1, 4.6].forEach(angle => drawSphere(dx + Math.cos(angle) * 0.3, 0.78, dz + Math.sin(angle) * 0.3, 0.18, 0.18, 0.18, petals[i * 2]));
+      });
+    }
+  };
+
   function drawTownShop(kind, now = 0) {
     const shop = CITY_SHOPS[kind];
-    const palette = {
-      bakery: { wall: [0.91, 0.69, 0.43], roof: [0.77, 0.3, 0.22], sign: [0.99, 0.83, 0.43], shirt: [0.97, 0.96, 0.92], hat: [0.99, 0.99, 0.99], phase: 0 },
-      restaurant: { wall: [0.91, 0.67, 0.42], roof: [0.68, 0.27, 0.19], sign: [0.9, 0.4, 0.27], shirt: [0.85, 0.26, 0.22], hat: [0.98, 0.98, 0.98], phase: 1.5 },
-      clothing: { wall: [0.78, 0.66, 0.84], roof: [0.48, 0.32, 0.66], sign: [0.95, 0.75, 0.85], shirt: [0.58, 0.38, 0.76], hat: [0.38, 0.24, 0.54], phase: 3.1 },
-      florist: { wall: [0.96, 0.82, 0.88], roof: [0.82, 0.25, 0.48], sign: [0.99, 0.9, 0.55], shirt: [0.92, 0.36, 0.58], hat: [0.35, 0.7, 0.36], phase: 4.4 }
+    const { shirt, hat, phase, signY } = {
+      bakery: { shirt: [0.97, 0.96, 0.92], hat: [0.99, 0.99, 0.99], phase: 0, signY: 2.75 },
+      restaurant: { shirt: [0.85, 0.26, 0.22], hat: [0.98, 0.98, 0.98], phase: 1.5, signY: 2.65 },
+      clothing: { shirt: [0.58, 0.38, 0.76], hat: [0.38, 0.24, 0.54], phase: 3.1, signY: 2.75 },
+      florist: { shirt: [0.92, 0.36, 0.58], hat: [0.35, 0.7, 0.36], phase: 4.4, signY: 2.6 }
     }[kind];
-    const x = shop.x;
-    const z = shop.z;
+    const { x, z } = shop;
     drawShadow(x, z, 4.3, 3.6);
-    drawBuildingShell(x, z, 3.8, 1.9, 3.2, palette.wall, palette.roof, 1.15);
-    drawDoor(x - 1.92, z, [0.45, 0.27, 0.17]);
-    drawWindow(x - 1.92, 0.95, z - 1.02, 0.62, 0.66, "west");
-    drawWindow(x - 1.92, 0.95, z + 1.02, 0.62, 0.66, "west");
-    [-1.0, 1.0].forEach(dx => {
-      drawWindow(x + dx, 1.05, z + 1.62, 0.8, 0.72, "south");
-      drawFlowerBox(x + dx, 0.55, z + 1.78, 0.9, "south");
-    });
-    drawAwning(x - 2.22, 1.62, z, 3.0, palette.roof);
-    drawBox(x - 2.28, 2.02, z, 0.14, 0.46, 1.7, [0.45, 0.28, 0.18]);
-    drawBox(x - 2.34, 2.02, z, 0.12, 0.36, 1.56, palette.sign);
-    drawBox(x - 2.35, 0.42, z - 0.85, 0.6, 0.84, 1.2, [0.64, 0.44, 0.24]);
-    drawBox(x - 2.35, 0.87, z - 0.85, 0.72, 0.08, 1.32, [0.82, 0.62, 0.38]);
-    drawShopkeeper(x - 2.25, z + 0.55, palette.shirt, palette.hat, now, palette.phase);
+    drawBaked(`shop-${kind}-${nightLights}`, x, z, SHOP_BUILDERS[kind]);
+    drawShopkeeper(x - 2.25, z + 0.55, shirt, hat, now, phase);
+    drawSign(kind, x - 0.1, signY, z + 1.98, 1.7, -0.16 + Math.sin(now / 1500 + phase) * 0.02);
     if (kind === "bakery") {
-      drawSphere(x - 2.42, 2.03, z, 0.16, 0.26, 0.7, [0.75, 0.43, 0.18]);
-      [-0.3, 0, 0.3].forEach(dz => drawSphere(x - 2.35, 0.99, z - 0.85 + dz, 0.4, 0.2, 0.24, [0.84, 0.55, 0.25]));
+      drawSmoke(x + 1.95, 3.9, z - 0.6, now);
     } else if (kind === "restaurant") {
-      drawSphere(x - 2.42, 2.02, z - 0.35, 0.14, 0.24, 0.24, [0.88, 0.23, 0.18]);
-      drawSphere(x - 2.42, 2.02, z + 0.35, 0.14, 0.24, 0.24, [0.36, 0.68, 0.29]);
-      drawMesh(meshes.cylinder, x - 2.35, 0.99, z - 0.85, 0.42, 0.16, 0.42, [0.9, 0.9, 0.92]);
-      drawSphere(x - 2.35, 1.06, z - 0.85, 0.34, 0.14, 0.34, [0.86, 0.42, 0.2]);
+      drawSmoke(x + 1.3, 3.3, z - 1.1, now, 3);
     } else if (kind === "florist") {
-      drawSphere(x - 2.42, 2.02, z - 0.4, 0.14, 0.26, 0.26, [0.91, 0.2, 0.36]);
-      drawFlowerBox(x - 2.35, 0.98, z - 0.85, 1.05, "west");
-      drawSphere(x - 2.42, 2.04, z, 0.14, 0.28, 0.28, [0.95, 0.55, 0.12]);
-      drawSphere(x - 2.42, 2.02, z + 0.4, 0.14, 0.26, 0.26, [0.62, 0.42, 0.88]);
-    } else {
-      drawBox(x - 2.4, 2.02, z, 0.12, 0.24, 0.34, [0.62, 0.4, 0.72]);
-      drawBox(x - 2.4, 2.09, z, 0.12, 0.1, 0.66, [0.62, 0.4, 0.72]);
-      [[-0.3, [0.4, 0.6, 0.88]], [0, [0.95, 0.75, 0.35]], [0.3, [0.85, 0.42, 0.55]]].forEach(([dz, color]) => drawBox(x - 2.35, 0.98, z - 0.85 + dz, 0.42, 0.16, 0.24, color));
+      // Flor gigante que gira despacio
+      const spin = now / 2600;
+      const y = 3.95;
+      drawMesh(meshes.cylinder, x, 3.3, z - 0.35, 0.16, 1.0, 0.16, [0.33, 0.65, 0.3]);
+      drawSphere(x + 0.32, 3.35, z - 0.35, 0.6, 0.16, 0.3, [0.4, 0.74, 0.35]);
+      for (let i = 0; i < 8; i += 1) {
+        const angle = spin + i * Math.PI / 4;
+        drawSphere(x + Math.cos(angle) * 0.55, y + Math.sin(angle) * 0.55, z - 0.3, 0.58, 0.58, 0.24, i % 2 ? [0.98, 0.45, 0.65] : [1, 0.62, 0.77]);
+      }
+      drawSphere(x, y, z - 0.22, 0.62, 0.62, 0.34, [1, 0.82, 0.22]);
+      // Mariposas
+      for (let i = 0; i < 3; i += 1) {
+        const t = now / 1100 + i * 2.1;
+        const bx = x + Math.sin(t * 0.7) * 1.7;
+        const by = 1.25 + Math.sin(t * 1.9) * 0.3;
+        const bz = z + 2.4 + Math.cos(t * 0.9) * 0.5;
+        const flap = 0.08 + Math.abs(Math.sin(now / 70 + i)) * 0.16;
+        const color = [[0.98, 0.7, 0.2], [0.4, 0.65, 0.98], [0.98, 0.5, 0.75]][i];
+        [-1, 1].forEach(side => drawSphere(bx + side * flap * 0.6, by, bz, flap, 0.2, 0.14, color));
+      }
     }
   }
 
@@ -3202,57 +3942,75 @@
     drawSphere(x - 0.58, 0.93, z - 0.4, 0.36, 0.34, 0.36, CROPS.verduras.color);
     drawSphere(x + 0.53, 0.95, z - 0.4, 0.35, 0.32, 0.35, CROPS.rosas.color);
     drawShopkeeper(x, z - 0.55, [0.24, 0.62, 0.34], [0.92, 0.78, 0.38], now, 0.7);
+    drawSign("market", x, 2.55, z + 1.25, 1.15, -0.16);
   }
 
-  function drawCoop() {
+  function drawCoop(now) {
     const coop = getCoopLayout();
-    const x = coop.x;
-    const z = coop.z;
-    const fenceColor = [0.76, 0.61, 0.39];
-    const centerX = (coop.left + coop.right) / 2;
-    drawBox(centerX, -0.07, (coop.back + coop.front) / 2, coop.width, 0.08, coop.depth, [0.7, 0.55, 0.35]);
-    drawBuildingShell(x, z, 3.0, 1.35, 2.5, [0.86, 0.66, 0.4], [0.73, 0.3, 0.24], 1.0, meshes.gableRoof, false);
-    [-0.95, 0.95].forEach(dx => drawWindow(x + dx, 0.85, z + 1.27, 0.42, 0.42, "south"));
-    drawBox(x, 0.42, z + 1.39, 0.64, 0.84, 0.08, [0.35, 0.22, 0.13]);
-
-    const centerZ = (coop.back + coop.front) / 2;
-    [-1, 1].forEach(side => {
-      const sideX = side < 0 ? coop.left : coop.right;
-      for (let postZ = coop.back; postZ <= coop.front + 0.01; postZ += 0.85) {
-        drawBox(sideX, 0.36, postZ, 0.1, 0.72, 0.1, fenceColor);
+    const local = {
+      ...coop,
+      left: coop.left - coop.x,
+      right: coop.right - coop.x,
+      back: coop.back - coop.z,
+      front: coop.front - coop.z
+    };
+    drawBaked(`coop-${coop.width.toFixed(1)}-${nightLights}`, coop.x, coop.z, () => {
+      const centerX = (local.left + local.right) / 2;
+      setMaterial(MAT.dirt);
+      drawBox(centerX, -0.07, (local.back + local.front) / 2, local.width, 0.08, local.depth, [0.76, 0.62, 0.4]);
+      setMaterial(MAT.plain);
+      drawFence(local, 0, 0.7);
+      drawGrassTufts(local, 53, 12);
+      // Gallinero elevado sobre patas, con rampa y ponederos
+      [-1.3, 1.3].forEach(dx => [-1.0, 1.0].forEach(dz => drawMesh(meshes.cylinder, dx, 0.25, dz, 0.18, 0.6, 0.18, [0.5, 0.34, 0.21])));
+      setMaterial(MAT.wall);
+      drawBox(0, 1.15, 0, 3.0, 1.25, 2.4, [0.95, 0.78, 0.42]);
+      drawBox(-1.82, 0.95, 0, 0.7, 0.6, 1.8, [0.86, 0.5, 0.28]);
+      setMaterial(MAT.plain);
+      drawBox(-1.86, 1.28, 0, 0.84, 0.08, 1.95, [0.7, 0.28, 0.22]);
+      drawBox(0, 1.8, 0, 3.4, 0.1, 2.8, [0.99, 0.96, 0.9]);
+      setMaterial(MAT.roof);
+      drawMesh(meshes.gableRoof, 0, 2.35, 0, 3.6, 1.05, 3.0, [0.75, 0.27, 0.21]);
+      setMaterial(MAT.plain);
+      drawBox(0, 1.0, 1.22, 0.78, 0.9, 0.08, [0.99, 0.96, 0.9]);
+      drawBox(0, 0.97, 1.25, 0.6, 0.76, 0.08, [0.24, 0.16, 0.12]);
+      [-0.98, 0.98].forEach(dx => drawWindow(dx, 1.2, 1.22, 0.48, 0.46, "south"));
+      for (let i = 0; i < 7; i += 1) {
+        drawBox(0, 0.52 - i * 0.075, 1.36 + i * 0.13, 0.62, 0.06, 0.15, i % 2 ? [0.62, 0.43, 0.26] : [0.74, 0.54, 0.34]);
       }
-      drawBox(sideX, 0.25, centerZ, 0.08, 0.08, coop.depth, fenceColor);
-      drawBox(sideX, 0.58, centerZ, 0.08, 0.08, coop.depth, fenceColor);
+      // Comedero y bebedero
+      drawTrough(local.left + 1.1, local.back + 0.5, [0.95, 0.8, 0.36]);
+      drawMesh(meshes.cylinder, local.right - 0.5, 0.05, local.back + 0.5, 0.6, 0.1, 0.6, [0.86, 0.26, 0.22]);
+      drawMesh(meshes.cylinder, local.right - 0.5, 0.28, local.back + 0.5, 0.36, 0.4, 0.36, [0.75, 0.88, 0.95]);
+      // Nido para los huevos
+      drawMesh(meshes.cylinder, -1.35, 0.06, local.front - 0.55, 1.0, 0.16, 0.8, [0.85, 0.68, 0.3]);
+      drawMesh(meshes.cylinder, -1.35, 0.12, local.front - 0.55, 0.78, 0.08, 0.6, [0.94, 0.8, 0.44]);
     });
-    const gateHalfWidth = 0.8;
-    for (let postX = coop.left; postX <= coop.right + 0.01; postX += 0.9) {
-      drawBox(postX, 0.36, coop.back, 0.1, 0.72, 0.1, fenceColor);
-      if (postX < x - gateHalfWidth || postX > x + gateHalfWidth) {
-        drawBox(postX, 0.36, coop.front, 0.1, 0.72, 0.1, fenceColor);
+    // Veleta
+    const vane = Math.sin(now / 1700) * 0.9;
+    drawMesh(meshes.cylinder, coop.x, 3.15, coop.z + 0.9, 0.05, 0.6, 0.05, [0.25, 0.25, 0.28]);
+    drawBox(coop.x, 3.4, coop.z + 0.9, 0.75, 0.06, 0.05, [0.25, 0.25, 0.28], vane);
+    drawSign("hen", coop.right + 0.25, 1.3, coop.front + 0.25, 1.1, -0.2, true);
+
+    const visible = Math.min(MAX_VISIBLE_HENS, state.hens);
+    for (let index = 0; index < visible; index += 1) {
+      const pose = animalPose(index + 100, now, 5.5, 0.36, 0.36);
+      const column = Math.floor(index / 3);
+      const x = coop.right - 0.95 - column * 1.0 + pose.x;
+      const z = coop.back + 0.75 + (index % 3) * 0.78 + pose.z;
+      drawChicken(x, z, pose, index, now);
+      if (index < 2) {
+        for (let chick = 0; chick < 2; chick += 1) {
+          const orbit = now / 2600 + index * 2 + chick * 2.4;
+          drawChick(x + Math.cos(orbit) * 0.42, z + Math.sin(orbit) * 0.3, -orbit - Math.PI / 2, index * 2 + chick, now);
+        }
       }
     }
-    drawBox(centerX, 0.25, coop.back, coop.width, 0.08, 0.08, fenceColor);
-    drawBox(centerX, 0.58, coop.back, coop.width, 0.08, 0.08, fenceColor);
-    const leftFenceWidth = x - gateHalfWidth - coop.left;
-    const rightFenceWidth = coop.right - x - gateHalfWidth;
-    [0.25, 0.58].forEach(railY => {
-      drawBox(coop.left + leftFenceWidth / 2, railY, coop.front, leftFenceWidth, 0.08, 0.08, fenceColor);
-      drawBox(x + gateHalfWidth + rightFenceWidth / 2, railY, coop.front, rightFenceWidth, 0.08, 0.08, fenceColor);
-    });
-
-    for (let index = 0; index < state.hens; index += 1) {
-      const group = Math.floor(index / 5);
-      const column = index % 5;
-      const henX = x - group * 0.9;
-      const henZ = coop.back + 0.35 + column * (coop.depth - 0.7) / 4;
-      drawChicken(henX, henZ, 0.82);
-    }
-    if (state.eggs > 0) {
-      for (let index = 0; index < Math.min(state.eggs, 8); index += 1) {
-        const eggX = x + (index % 4) * 0.33 - 0.5;
-        const eggZ = coop.front - 0.3 - Math.floor(index / 4) * 0.28;
-        drawSphere(eggX, 0.18, eggZ, 0.2, 0.16, 0.24, [0.99, 0.95, 0.79]);
-      }
+    for (let index = 0; index < Math.min(state.eggs, 8); index += 1) {
+      const angle = index * 2.4;
+      const radius = 0.07 * Math.sqrt(index) * 1.4;
+      drawSphere(coop.x - 1.35 + Math.cos(angle) * radius * 1.2, 0.24, coop.front - 0.55 + Math.sin(angle) * radius,
+        0.15, 0.19, 0.15, index % 3 ? [0.99, 0.94, 0.84] : [0.87, 0.66, 0.46]);
     }
   }
 
@@ -3286,15 +4044,36 @@
     }));
   }
 
+  function releaseBaked(key) {
+    (bakedModels.get(key) || []).forEach(({ mesh }) => {
+      gl.deleteBuffer(mesh.positionBuffer);
+      gl.deleteBuffer(mesh.normalBuffer);
+      gl.deleteBuffer(mesh.indexBuffer);
+    });
+    bakedModels.delete(key);
+    boundMesh = null;
+  }
+
+  // La tierra de todas las parcelas se une en una sola pieza; se rehace al comprar o mover alguna.
+  function drawPlotBeds() {
+    const key = `beds-${state.plots.map(plot => `${plot.x},${plot.z},${plot.zone}`).join(";")}`;
+    if (key !== plotBedsKey) {
+      releaseBaked(plotBedsKey);
+      plotBedsKey = key;
+    }
+    drawBaked(key, 0, 0, () => state.plots.forEach(plot => {
+      const isFlowerZone = plot.zone === "flower";
+      drawBox(plot.x, -0.02, plot.z, 2.8, 0.2, 2.45, isFlowerZone ? [0.58, 0.36, 0.26] : [0.43, 0.28, 0.16]);
+      drawBox(plot.x, 0.09, plot.z, 2.56, 0.05, 2.22, isFlowerZone ? [0.48, 0.3, 0.2] : [0.5, 0.33, 0.18]);
+    }));
+  }
+
   function drawPlot(plot, index, now) {
-    const isFlowerZone = plot.zone === "flower";
     const nearby = nearbyTarget && nearbyTarget.kind === "plot" && nearbyTarget.index === index;
     const dockOpen = floatingDockActive && !plot.crop;
-    drawBox(plot.x, -0.02, plot.z, 2.8, 0.2, 2.45, isFlowerZone ? [0.58, 0.36, 0.26] : [0.43, 0.28, 0.16]);
     if (nearby || dockOpen) {
       drawBox(plot.x, 0.06, plot.z, 2.96, 0.05, 2.62, [0.36, 0.94, 0.32]);
     }
-    drawBox(plot.x, 0.09, plot.z, 2.56, 0.05, 2.22, isFlowerZone ? [0.48, 0.3, 0.2] : [0.5, 0.33, 0.18]);
     if (!plot.crop) {
       [-0.75, -0.25, 0.25, 0.75].forEach(dz => {
         drawBox(plot.x, 0.13, plot.z + dz, 2.32, 0.06, 0.24, [0.37, 0.23, 0.12]);
@@ -3302,8 +4081,15 @@
       return;
     }
 
+    const cropType = plot.crop.type;
+    const stage = Math.max(0, Math.min(14, Math.floor((now - plot.crop.plantedAt) / plot.crop.growMs * 14)));
+    drawBaked(stage < 14 ? `plants-${stage}` : `ripe-${cropType}`, plot.x, plot.z, () => {
+      drawPlants({ x: 0, z: 0, crop: { type: cropType } }, stage / 14);
+    });
+  }
+
+  function drawPlants(plot, progress) {
     const crop = CROPS[plot.crop.type];
-    const progress = Math.min(1, (now - plot.crop.plantedAt) / plot.crop.growMs);
     if (progress >= 1 && (plot.crop.type === "cereales" || plot.crop.type === "maiz")) {
       drawBox(plot.x, 0.36, plot.z, 2.38, 0.52, 2.04, [0.96, 0.78, 0.16]);
     } else if (progress >= 1) {
@@ -3731,8 +4517,10 @@
     });
 
     // Pine forest & pink cherry trees & town streetlights
+    drawBaked("landscape-trees", 0, 0, () => {
     [[-16, -16, 1.15], [-34, -14, 1.25], [-36, 4, 1.2], [16, -15, 1.1], [36, -15, 1.2], [38, 15, 1.15]].forEach(([px, pz, ps]) => drawPineTree(px, pz, ps));
     [[15.5, -6, 1.0], [15.5, 6, 1.05], [22.5, 14, 1.0]].forEach(([cx, cz, cs]) => drawCherryTree(cx, cz, cs));
+    });
     [-10, -3, 4, 11].forEach(lz => {
       drawBox(22.6, 0.95, lz, 0.12, 1.9, 0.12, [0.22, 0.25, 0.28]);
       setMaterial(MAT.glow);
@@ -3830,6 +4618,7 @@
       drawBox(b.x - 2.4, 2.4, b.z, 0.6, 0.24, 3.5, [0.98, 0.97, 0.93]);
       drawBox(b.x - 2.5, 0.06, b.z, 0.9, 0.18, 3.5, [0.8, 0.78, 0.74]);
       [-1.3, 0, 1.3].forEach(dx => drawWindow(b.x + dx, 1.35, b.z + 1.82, 0.7, 1.2, "south"));
+      drawSign("library", b.x, 3.1, b.z + 1.98, 1.6, -0.16);
     }
     if (state.buildings.burger) {
       const b = TOWN_BUILDINGS.burger;
@@ -3837,6 +4626,7 @@
       drawDoor(b.x - 2.02, b.z, [0.72, 0.2, 0.16]);
       drawAwning(b.x - 2.32, 1.62, b.z, 3.0, [0.88, 0.24, 0.18]);
       [-1.05, 1.05].forEach(dx => drawWindow(b.x + dx, 1.05, b.z + 1.62, 1.1, 0.8, "south"));
+      drawSign("burger", b.x, 2.5, b.z + 1.98, 1.55, -0.16);
       // Hamburguesa gigante en el tejado
       drawMesh(meshes.cylinder, b.x, 2.85, b.z, 1.7, 0.3, 1.7, [0.9, 0.62, 0.3]);
       drawMesh(meshes.cylinder, b.x, 3.06, b.z, 1.9, 0.12, 1.9, [0.42, 0.74, 0.3]);
@@ -3856,6 +4646,7 @@
       }));
       [-1.2, 0, 1.2].forEach(dz => drawWindow(b.x - 2.12, 2.7, b.z + dz, 0.62, 0.9, "west"));
       drawBox(b.x, 1.86, b.z, 4.28, 0.1, 3.68, [0.98, 0.97, 0.93]);
+      drawSign("hotel", b.x, 4.35, b.z + 1.98, 1.6, -0.16);
       drawShopkeeper(b.x - 2.4, b.z + 0.65, [0.18, 0.42, 0.52], [0.95, 0.8, 0.28], now, 3.6);
     }
     if (state.buildings.helipad) {
@@ -3864,6 +4655,7 @@
       drawBox(b.x, 0.07, b.z, 0.35, 0.04, 2.0, [0.98, 0.86, 0.22]);
       drawBox(b.x - 0.65, 0.07, b.z, 0.35, 0.04, 2.0, [0.98, 0.86, 0.22]);
       drawBox(b.x - 0.32, 0.07, b.z, 0.95, 0.04, 0.35, [0.98, 0.86, 0.22]);
+      drawSign("helipad", b.x - 0.4, 1.6, b.z + 2.3, 1.3, -0.16, true);
       const hover = 0.15 + Math.sin(now / 350) * 0.08;
       drawSphere(b.x + 0.1, 0.95 + hover, b.z, 2.3, 1.25, 1.3, [0.2, 0.56, 0.86]);
       drawSphere(b.x - 0.5, 1.02 + hover, b.z, 1.25, 0.95, 1.12, [0.62, 0.86, 0.95]);
@@ -3881,6 +4673,7 @@
   function drawHouses() {
     const visibleHouses = Math.min(16, Math.max(1, state.township.houses));
     const roofColors = [[0.78, 0.28, 0.24], [0.26, 0.48, 0.72], [0.85, 0.56, 0.2], [0.34, 0.62, 0.42]];
+    drawBaked(`houses-${visibleHouses}-${nightLights}`, 0, 0, () => {
     for (let i = 0; i < visibleHouses; i += 1) {
       const col = Math.floor(i / 4);
       const row = i % 4;
@@ -3893,6 +4686,7 @@
       drawFlowerBox(hx, 0.44, hz + 1.46, 1.0, "south");
       drawSphere(hx - 1.2, 0.18, hz + 1.55, 0.7, 0.55, 0.6, [0.28, 0.62, 0.28]);
     }
+    });
   }
 
   function drawTrainStation(now) {
@@ -3903,9 +4697,12 @@
     drawBox(20, 0.02, trackZ - 1.5, 7.5, 0.26, 1.0, [0.7, 0.67, 0.62]);
     drawBuildingShell(20, trackZ - 3.1, 5.2, 1.9, 2.2, [0.92, 0.82, 0.64], [0.66, 0.22, 0.18], 1.0);
     [-1.7, 0, 1.7].forEach(dx => drawWindow(20 + dx, 1.05, trackZ - 1.98, 0.8, 0.85, "south"));
+    drawBaked("sleepers", 0, trackZ, () => {
     for (let sleeper = -33; sleeper <= 43; sleeper += 2) {
-      drawBox(sleeper, -0.01, trackZ, 0.3, 0.05, 1.7, [0.38, 0.27, 0.18]);
+      drawBox(sleeper, -0.01, 0, 0.3, 0.05, 1.7, [0.38, 0.27, 0.18]);
     }
+    });
+    drawSign("train", 23.3, 1.9, trackZ - 1.4, 1.3, -0.16, true);
     const ts = state.township;
     let trainX = 20;
     if (ts.trainReturnsAt > now) {
@@ -3930,6 +4727,7 @@
   function drawMineEntrance() {
     const mx = -22;
     const mz = -18.5;
+    drawSign("mine", mx - 2.0, 1.5, mz + 1.6, 1.1, -0.1, true);
     drawSphere(mx, 1.1, mz - 1.2, 5.8, 3.4, 4.2, [0.46, 0.42, 0.38]);
     drawBox(mx, 0.9, mz + 0.8, 2.3, 1.8, 0.8, [0.14, 0.12, 0.12]);
     drawBox(mx - 1.25, 0.95, mz + 1.1, 0.26, 2.0, 0.26, [0.48, 0.3, 0.16]);
@@ -4008,6 +4806,10 @@
     gl.uniform1f(locations.sun, sunPower);
     gl.uniform1f(locations.time, (now / 1000) % 3600);
     gl.uniform1i(locations.shadowMap, 0);
+    gl.uniform1i(locations.signMap, 1);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, signTexture);
+    gl.activeTexture(gl.TEXTURE0);
     gl.uniform1f(locations.shadowOn, shadow && shadow.ready ? 1 : 0);
     if (shadow) {
       gl.bindTexture(gl.TEXTURE_2D, shadow.texture);
@@ -4039,14 +4841,14 @@
     drawBox(COW_PEN.x + 3.5, -0.08, COW_PEN.z, 7.0, 0.08, 1.4, [0.79, 0.68, 0.45]);
     drawBox(SHEEP_PEN.x + 3.5, -0.08, SHEEP_PEN.z, 7.0, 0.08, 1.4, [0.79, 0.68, 0.45]);
     setMaterial(MAT.plain);
-    [
+    drawBaked(`farm-trees-${Boolean(shadow)}`, 0, 0, () => [
       [-32, -18, 1.0], [-32, 18, 1.0], [-15, -21, 0.9], [-15.5, 19, 0.9],
       [16, 17, 0.9], [16, -17, 0.9], [33, -16, 1.0], [33, 16, 1.0]
-    ].forEach(([x, z, size]) => drawTree(x, z, size));
+    ].forEach(([x, z, size]) => drawTree(x, z, size)));
     drawMarket(now);
-    drawCoop();
-    drawAnimalPen(COW_PEN, state.cows, "cow");
-    drawAnimalPen(SHEEP_PEN, state.sheep, "sheep");
+    drawCoop(now);
+    drawAnimalPen(COW_PEN, state.cows, "cow", now);
+    drawAnimalPen(SHEEP_PEN, state.sheep, "sheep", now);
     Object.keys(CITY_SHOPS).forEach(kind => drawTownShop(kind, now));
     drawConstructedBuildings(now);
     drawLandscape(now);
@@ -4065,7 +4867,7 @@
       drawPad(b.x - 2.6, b.z, canFulfillComanda(key));
     });
     const coopLayout = getCoopLayout();
-    drawPad(coopLayout.right - 0.35, coopLayout.front + 0.45, state.eggs > 0);
+    drawPad(coopLayout.x, coopLayout.front + 0.45, state.eggs > 0);
     drawPad(COW_PEN.x, COW_PEN.z + 2.4, state.milk > 0);
     drawPad(SHEEP_PEN.x, SHEEP_PEN.z + 2.4, state.wool > 0);
     drawPad(18, 2.0, inventoryCount() > 0);
@@ -4073,6 +4875,7 @@
       const hasSupply = BUSINESS_SUPPLIES[kind].some(k => (state.inventory[k] || 0) > 0);
       drawPad(shop.x - 2.6, shop.z, hasSupply);
     });
+    drawPlotBeds();
     state.plots.forEach((plot, index) => {
       const x = plot.x;
       const y = 0;
@@ -4838,10 +5641,10 @@
     const trainReadyToSend = !trainTraveling && !trainArrived && hasShipment(trainCargo);
 
     const defs = [
-      { id: "coop", x: coop.x, y: 2.35, z: coop.z, cls: "ts-bubble round-pin", html: `🥚${state.eggs > 0 ? `<span class="ts-count-pill">${state.eggs}</span>` : ""}`, show: state.hens > 0, ready: state.eggs > 0, sx: 50, sy: 50, onClick: (sx, sy) => { if (state.eggs > 0) { const n = state.eggs; handleZoneSignAction("coop"); spawnHarvestFx(sx, sy, `+${n} 🥚`); } else { openPopoverZoneId = "coop"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
-      { id: "cows", x: COW_PEN.x, y: 2.35, z: COW_PEN.z, cls: "ts-bubble round-pin", html: `🥛${state.milk > 0 ? `<span class="ts-count-pill">${state.milk}</span>` : ""}`, show: state.cows > 0, ready: state.milk > 0, onClick: (sx, sy) => { if (state.milk > 0) { const n = state.milk; handleZoneSignAction("cows"); spawnHarvestFx(sx, sy, `+${n} 🥛`); } else { openPopoverZoneId = "cows"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
-      { id: "sheep", x: SHEEP_PEN.x, y: 2.15, z: SHEEP_PEN.z, cls: "ts-bubble round-pin", html: `🧶${state.wool > 0 ? `<span class="ts-count-pill">${state.wool}</span>` : ""}`, show: state.sheep > 0, ready: state.wool > 0, onClick: (sx, sy) => { if (state.wool > 0) { const n = state.wool; handleZoneSignAction("sheep"); spawnHarvestFx(sx, sy, `+${n} 🧶`); } else { openPopoverZoneId = "sheep"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
-      { id: "market", x: 18, y: 2.85, z: 0, cls: `ts-bubble round-pin${invTotal > 0 ? " ready-craft" : ""}`, html: `💰${invTotal > 0 ? `<span class="ts-count-pill">${invTotal}</span>` : ""}`, show: true, ready: invTotal > 0, onClick: (sx, sy) => { if (invTotal > 0) { handleZoneSignAction("market"); spawnHarvestFx(sx, sy, "💰 ¡Vendido!"); } else { openPopoverZoneId = "market"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
+      { id: "coop", x: coop.x, y: 3.0, z: coop.z, cls: "ts-bubble round-pin", html: `🥚${state.eggs > 0 ? `<span class="ts-count-pill">${state.eggs}</span>` : ""}`, show: state.hens > 0, ready: state.eggs > 0, sx: 50, sy: 50, onClick: (sx, sy) => { if (state.eggs > 0) { const n = state.eggs; handleZoneSignAction("coop"); spawnHarvestFx(sx, sy, `+${n} 🥚`); } else { openPopoverZoneId = "coop"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
+      { id: "cows", x: COW_PEN.x + 1.15, y: 3.1, z: COW_PEN.z - 2.3, cls: "ts-bubble round-pin", html: `🥛${state.milk > 0 ? `<span class="ts-count-pill">${state.milk}</span>` : ""}`, show: state.cows > 0, ready: state.milk > 0, onClick: (sx, sy) => { if (state.milk > 0) { const n = state.milk; handleZoneSignAction("cows"); spawnHarvestFx(sx, sy, `+${n} 🥛`); } else { openPopoverZoneId = "cows"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
+      { id: "sheep", x: SHEEP_PEN.x + 1.15, y: 2.6, z: SHEEP_PEN.z - 2.3, cls: "ts-bubble round-pin", html: `🧶${state.wool > 0 ? `<span class="ts-count-pill">${state.wool}</span>` : ""}`, show: state.sheep > 0, ready: state.wool > 0, onClick: (sx, sy) => { if (state.wool > 0) { const n = state.wool; handleZoneSignAction("sheep"); spawnHarvestFx(sx, sy, `+${n} 🧶`); } else { openPopoverZoneId = "sheep"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
+      { id: "market", x: 18, y: 3.2, z: 0, cls: `ts-bubble round-pin${invTotal > 0 ? " ready-craft" : ""}`, html: `💰${invTotal > 0 ? `<span class="ts-count-pill">${invTotal}</span>` : ""}`, show: true, ready: invTotal > 0, onClick: (sx, sy) => { if (invTotal > 0) { handleZoneSignAction("market"); spawnHarvestFx(sx, sy, "💰 ¡Vendido!"); } else { openPopoverZoneId = "market"; elements.zonePopover.hidden = false; renderZonePopover(); } } },
       {
         id: "train",
         x: 20,
@@ -4868,9 +5671,9 @@
       const ready = canFulfillComanda(kind);
       defs.push({
         id: kind,
-        x: s.x,
-        y: 2.95,
-        z: s.z,
+        x: s.x - 5,
+        y: 0.2,
+        z: s.z + 0.2,
         cls: `ts-bubble shop-need-pin${ready ? " ready-craft" : ""}`,
         html: shopNeedBubbleHtml(kind),
         show: true,
@@ -4895,9 +5698,9 @@
       const ready = canFulfillComanda(kind);
       defs.push({
         id: kind,
-        x: b.x,
-        y: 3.35,
-        z: b.z,
+        x: b.x + 5,
+        y: 0.4,
+        z: b.z + 0.4,
         cls: `ts-bubble shop-need-pin${ready ? " ready-craft" : ""}`,
         html: shopNeedBubbleHtml(kind),
         show: true,
